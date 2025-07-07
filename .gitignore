@@ -232,6 +232,7 @@ debug/
 scratch/
 playground/
 test_outputs/
+test_artifacts/
 
 # Configuration overrides (keep templates, ignore instances)
 config_local.py
