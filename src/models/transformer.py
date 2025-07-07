@@ -2,6 +2,7 @@
 Minimal Transformer implementation for Mercury diffusion model.
 Following KISS principle - basic transformer with diffusion conditioning.
 """
+
 import math
 from typing import Optional
 

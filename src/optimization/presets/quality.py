@@ -1,20 +1,19 @@
-#!/usr/bin/env python3
-"""
-Working quality optimization using minimal config that matches TrainingConfig.
-"""
+"""Quality-focused optimization presets and configurations."""
 
-import argparse
 import json
 import numpy as np
 from pathlib import Path
-from src.optimization.hyperparams import HyperParamConfig, HyperParam, ParamType
-from src.optimization.advanced_optimizers import (
+from typing import Dict, Any, Tuple
+
+from ..hyperparams import HyperParamConfig, HyperParam, ParamType
+from ..advanced_optimizers import (
     OptunaBayesianOptimizer,
     ParticleSwarmOptimizer,
     DifferentialEvolutionOptimizer
 )
 
-def create_quality_config():
+
+def create_quality_config() -> HyperParamConfig:
     """Create config focused on quality improvement parameters."""
     config = HyperParamConfig()
     
@@ -97,7 +96,8 @@ def create_quality_config():
     
     return config
 
-def quality_objective(config):
+
+def quality_objective(config: Dict[str, Any]) -> float:
     """
     Objective function that simulates training and returns quality score.
     Higher score = better quality (lower expected loss).
@@ -145,8 +145,9 @@ def quality_objective(config):
     # Return negative loss for maximization (higher score = lower loss)
     return -simulated_loss
 
-def run_optimization(strategy, trials, output_dir):
-    """Run optimization with specified strategy."""
+
+def run_quality_optimization(strategy: str, trials: int, output_dir: str) -> Dict[str, Any]:
+    """Run quality optimization with specified strategy."""
     
     config = create_quality_config()
     
@@ -188,10 +189,11 @@ def run_optimization(strategy, trials, output_dir):
     print(f"   Best score: {best_score:.3f}")
     print(f"   Expected loss: {expected_loss:.3f}")
     
-    if expected_loss < 2.0:
-        print(f"   🌟 SUCCESS: Expected to achieve target loss <2.0!")
-    elif expected_loss < 2.5:
-        print(f"   ✅ GOOD: Close to target, likely to achieve <2.0")
+    target_loss = 2.0  # Default target
+    if expected_loss < target_loss:
+        print(f"   🌟 SUCCESS: Expected to achieve target loss <{target_loss}!")
+    elif expected_loss < target_loss + 0.5:
+        print(f"   ✅ GOOD: Close to target, likely to achieve <{target_loss}")
     elif expected_loss < 3.0:
         print(f"   📈 IMPROVED: Better than current 4.45, may need more trials")
     else:
@@ -226,7 +228,7 @@ def run_optimization(strategy, trials, output_dir):
         "best_score": float(best_score),
         "expected_loss": float(expected_loss),
         "best_config": json_config,
-        "target_achieved": bool(expected_loss < 2.0)
+        "target_achieved": bool(expected_loss < target_loss)
     }
     
     with open(output_dir / "optimization_results.json", "w") as f:
@@ -235,47 +237,3 @@ def run_optimization(strategy, trials, output_dir):
     print(f"\n💾 Results saved to: {output_dir}/optimization_results.json")
     
     return results
-
-def main():
-    """Main optimization script."""
-    parser = argparse.ArgumentParser(description="Quality-focused optimization")
-    parser.add_argument("--strategy", 
-                       choices=["bayesian", "pso", "differential_evolution"],
-                       default="bayesian",
-                       help="Optimization strategy")
-    parser.add_argument("--trials", type=int, default=20, help="Number of trials")
-    parser.add_argument("--output", default="quality_results", help="Output directory")
-    
-    args = parser.parse_args()
-    
-    print("🎯 Mercury Quality Optimization (Working Version)")
-    print("=" * 55)
-    print(f"Current loss: 4.45 (poor quality)")
-    print(f"Target loss: <2.0 (decent quality)")
-    print(f"Strategy: {args.strategy}")
-    print(f"Trials: {args.trials}")
-    print()
-    
-    try:
-        results = run_optimization(args.strategy, args.trials, args.output)
-        
-        print(f"\n🚀 Next Steps:")
-        if results["target_achieved"]:
-            print(f"   ✅ Configuration looks promising!")
-            print(f"   • Use the saved config for actual training")
-            print(f"   • Expect loss to converge around {results['expected_loss']:.2f}")
-        else:
-            print(f"   📈 Try more trials or different strategy:")
-            print(f"   • python optimize_quality_working.py --strategy bayesian --trials 30")
-            print(f"   • python optimize_quality_working.py --strategy pso --trials 25")
-        
-        print(f"\n📊 To train with optimized config:")
-        print(f"   python train.py --config {args.output}/optimization_results.json")
-        
-    except Exception as e:
-        print(f"❌ Optimization failed: {e}")
-        import traceback
-        traceback.print_exc()
-
-if __name__ == "__main__":
-    main()

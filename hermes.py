@@ -224,8 +224,8 @@ def optimize_quality(strategy, trials, output, target_loss, current_loss):
     
     try:
         if strategy in ['bayesian', 'pso', 'differential_evolution']:
-            from optimize_quality_working import run_optimization
-            results = run_optimization(strategy, trials, output)
+            from src.optimization.presets.quality import run_quality_optimization
+            results = run_quality_optimization(strategy, trials, output)
         else:
             # For grid/random, use simplified implementation
             if not OPTIMIZATION_AVAILABLE:
@@ -357,7 +357,7 @@ def optimize_performance(strategy, trials, output, target_throughput):
     click.echo()
     
     try:
-        from optimize_performance_working import run_performance_optimization
+        from src.optimization.presets.performance import run_performance_optimization
         results = run_performance_optimization(strategy, trials, output)
         
         click.echo(f"\n🎉 Optimization complete!")

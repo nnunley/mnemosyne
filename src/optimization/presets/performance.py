@@ -1,21 +1,19 @@
-#!/usr/bin/env python3
-"""
-Working performance optimization using compatible parameters.
-Focuses on throughput and efficiency metrics.
-"""
+"""Performance-focused optimization presets and configurations."""
 
-import argparse
 import json
 import numpy as np
 from pathlib import Path
-from src.optimization.hyperparams import HyperParamConfig, HyperParam, ParamType
-from src.optimization.advanced_optimizers import (
+from typing import Dict, Any, Tuple
+
+from ..hyperparams import HyperParamConfig, HyperParam, ParamType
+from ..advanced_optimizers import (
     OptunaBayesianOptimizer,
     ParticleSwarmOptimizer,
     DifferentialEvolutionOptimizer
 )
 
-def create_performance_config():
+
+def create_performance_config() -> HyperParamConfig:
     """Create config focused on performance optimization."""
     config = HyperParamConfig()
     
@@ -98,7 +96,8 @@ def create_performance_config():
     
     return config
 
-def performance_objective(config):
+
+def performance_objective(config: Dict[str, Any]) -> Tuple[float, Dict[str, float]]:
     """
     Objective function that simulates performance metrics.
     Higher score = better performance (higher throughput, lower memory).
@@ -164,7 +163,8 @@ def performance_objective(config):
     
     return final_score, simulated_metrics
 
-def run_performance_optimization(strategy, trials, output_dir):
+
+def run_performance_optimization(strategy: str, trials: int, output_dir: str) -> Dict[str, Any]:
     """Run performance-focused optimization."""
     
     config = create_performance_config()
@@ -219,9 +219,10 @@ def run_performance_optimization(strategy, trials, output_dir):
     
     # Performance assessment
     throughput = best_metrics['estimated_throughput']
+    target_throughput = 100.0
     if throughput > 120:
         print(f"   🚀 EXCELLENT: High throughput expected!")
-    elif throughput > 100:
+    elif throughput > target_throughput:
         print(f"   ✅ GOOD: Decent throughput expected!")
     elif throughput > 80:
         print(f"   📈 FAIR: Reasonable throughput expected!")
@@ -264,7 +265,7 @@ def run_performance_optimization(strategy, trials, output_dir):
         "best_score": float(result['best_score']),
         "best_config": json_config,
         "estimated_metrics": json_metrics,
-        "target_throughput_achieved": throughput > 100
+        "target_throughput_achieved": throughput > target_throughput
     }
     
     with open(output_dir / "performance_results.json", "w") as f:
@@ -273,46 +274,3 @@ def run_performance_optimization(strategy, trials, output_dir):
     print(f"\n💾 Results saved to: {output_dir}/performance_results.json")
     
     return results
-
-def main():
-    """Main performance optimization script."""
-    parser = argparse.ArgumentParser(description="Performance-focused optimization")
-    parser.add_argument("--strategy", 
-                       choices=["bayesian", "pso", "differential_evolution"],
-                       default="differential_evolution",
-                       help="Optimization strategy")
-    parser.add_argument("--trials", type=int, default=25, help="Number of trials")
-    parser.add_argument("--output", default="performance_results", help="Output directory")
-    
-    args = parser.parse_args()
-    
-    print("⚡ Mercury Performance Optimization (Working Version)")
-    print("=" * 60)
-    print(f"Goal: Maximize throughput and efficiency")
-    print(f"Target: >100 tokens/sec throughput")
-    print(f"Strategy: {args.strategy}")
-    print(f"Trials: {args.trials}")
-    print()
-    
-    try:
-        results = run_performance_optimization(args.strategy, args.trials, args.output)
-        
-        print(f"\n🚀 Next Steps:")
-        metrics = results["estimated_metrics"]
-        if metrics["estimated_throughput"] > 100:
-            print(f"   ✅ Configuration looks fast!")
-            print(f"   • Expected throughput: {metrics['estimated_throughput']:.1f} tokens/sec")
-        else:
-            print(f"   📈 Try optimizing further:")
-            print(f"   • python optimize_performance_working.py --strategy bayesian --trials 30")
-        
-        print(f"\n📊 To train with optimized config:")
-        print(f"   python train.py --config {args.output}/performance_results.json")
-        
-    except Exception as e:
-        print(f"❌ Optimization failed: {e}")
-        import traceback
-        traceback.print_exc()
-
-if __name__ == "__main__":
-    main()

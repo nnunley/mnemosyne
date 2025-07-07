@@ -2,6 +2,7 @@
 Minimal diffusion components for Mercury model.
 Supports linear and cosine noise schedules.
 """
+
 import math
 from typing import Tuple
 
@@ -14,16 +15,26 @@ class NoiseSchedule:
     Supports linear and cosine schedules.
     """
 
-    def __init__(self, timesteps: int = 1000, schedule_type: str = "linear"):
+    def __init__(
+        self, 
+        timesteps: int = 1000, 
+        schedule_type: str = "linear",
+        beta_start: float = 1e-4,
+        beta_end: float = 0.02,
+    ):
         """
         Initialize noise schedule.
 
         Args:
             timesteps: Number of diffusion timesteps
             schedule_type: Type of schedule ("linear" or "cosine")
+            beta_start: Starting beta value
+            beta_end: Ending beta value
         """
         self.timesteps = timesteps
         self.schedule_type = schedule_type
+        self.beta_start = beta_start
+        self.beta_end = beta_end
 
         # Initialize schedules
         self._betas = None
@@ -34,8 +45,8 @@ class NoiseSchedule:
     def _setup_schedules(self):
         """Setup beta, alpha, and alpha_bar schedules."""
         if self.schedule_type == "linear":
-            # Linear schedule from 0.0001 to 0.02 (common values)
-            self._betas = torch.linspace(0.0001, 0.02, self.timesteps)
+            # Linear schedule using provided beta values
+            self._betas = torch.linspace(self.beta_start, self.beta_end, self.timesteps)
         elif self.schedule_type == "cosine":
             # Cosine schedule as described in "Improved Denoising Diffusion
             # Probabilistic Models"
