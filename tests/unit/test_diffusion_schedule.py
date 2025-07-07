@@ -83,3 +83,64 @@ class TestNoiseSchedule:
         
         assert torch.allclose(xt1, xt2)
         assert torch.allclose(noise1, noise2)
+
+
+class TestCosineNoiseSchedule:
+    """Test cases for cosine noise schedule."""
+    
+    def test_init_with_cosine_schedule(self):
+        """Test initialization with cosine schedule."""
+        schedule = NoiseSchedule(timesteps=100, schedule_type="cosine")
+        assert schedule.timesteps == 100
+        assert schedule.schedule_type == "cosine"
+    
+    def test_cosine_beta_schedule_shape(self):
+        """Test that cosine beta schedule has correct shape."""
+        schedule = NoiseSchedule(timesteps=100, schedule_type="cosine")
+        betas = schedule.get_betas()
+        assert betas.shape == (100,)
+        assert isinstance(betas, torch.Tensor)
+    
+    def test_cosine_beta_schedule_range(self):
+        """Test that cosine beta values are in valid range [0, 1]."""
+        schedule = NoiseSchedule(timesteps=100, schedule_type="cosine")
+        betas = schedule.get_betas()
+        assert torch.all(betas >= 0)
+        assert torch.all(betas <= 1)
+    
+    def test_cosine_vs_linear_differences(self):
+        """Test that cosine and linear schedules produce different beta values."""
+        linear_schedule = NoiseSchedule(timesteps=100, schedule_type="linear")
+        cosine_schedule = NoiseSchedule(timesteps=100, schedule_type="cosine")
+        
+        linear_betas = linear_schedule.get_betas()
+        cosine_betas = cosine_schedule.get_betas()
+        
+        # They should be different
+        assert not torch.allclose(linear_betas, cosine_betas)
+    
+    def test_cosine_schedule_properties(self):
+        """Test mathematical properties of cosine schedule."""
+        schedule = NoiseSchedule(timesteps=100, schedule_type="cosine")
+        alpha_bar = schedule.get_alpha_bar()
+        
+        # Alpha_bar should start near 1 and end near 0
+        assert alpha_bar[0] > 0.9  # Should start high
+        assert alpha_bar[-1] < 0.1  # Should end low
+        
+        # Should be monotonically decreasing
+        for i in range(1, len(alpha_bar)):
+            assert alpha_bar[i] <= alpha_bar[i-1]
+    
+    def test_cosine_forward_diffusion(self):
+        """Test forward diffusion with cosine schedule works."""
+        schedule = NoiseSchedule(timesteps=10, schedule_type="cosine")
+        x0 = torch.tensor([1.0, 2.0, 3.0])
+        t = torch.tensor([5])
+        
+        xt, noise = schedule.forward_diffusion(x0, t)
+        
+        assert xt.shape == x0.shape
+        assert noise.shape == x0.shape
+        assert isinstance(xt, torch.Tensor)
+        assert isinstance(noise, torch.Tensor)

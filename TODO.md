@@ -7,19 +7,22 @@
 - [x] Create docs directory and save paper documentation
 - [x] Create design document with TDD approach
 - [x] Set up basic project structure
-- [x] Create first failing test for NoiseSchedule (RED phase)
+- [x] NoiseSchedule TDD Cycle Complete:
+  - [x] RED: Write failing tests for linear schedule
+  - [x] GREEN: Implement minimal linear schedule
+  - [x] REFACTOR: Add cosine schedule with tests (14/14 tests passing)
 
 ### 🔄 In Progress
-- [ ] **Current**: Implement NoiseSchedule class (GREEN phase)
-  - Location: `src/models/diffusion.py`
-  - Tests: `tests/unit/test_diffusion_schedule.py`
-  - Status: Tests written, ready to implement minimal passing code
+- [ ] **Current**: Start next TDD component - Transformer backbone
+  - Location: `src/models/transformer.py` (to be created)
+  - Tests: `tests/unit/test_transformer.py` (to be created)
+  - Status: Ready to begin RED phase for transformer
 
 ### 📋 Next Steps (TDD Cycle)
-1. **GREEN Phase**: Implement minimal NoiseSchedule to pass tests
-2. **REFACTOR Phase**: Improve NoiseSchedule implementation
-3. **Next Component**: Write failing tests for Transformer
-4. **Repeat TDD Cycle**: Continue with remaining components
+1. **RED Phase**: Write failing tests for Transformer backbone
+2. **GREEN Phase**: Implement minimal Transformer to pass tests
+3. **REFACTOR Phase**: Improve Transformer implementation
+4. **Repeat TDD Cycle**: Continue with Mercury model class
 
 ### 📦 Components Remaining
 - [ ] Transformer backbone (minimal implementation)
@@ -42,6 +45,7 @@ Following KISS/YAGNI principles:
 - Paper: `docs/paper.pdf`
 
 ### 🚀 Next Session Resume Point
-**Resume from**: Implementing NoiseSchedule class in `src/models/diffusion.py`
-**Current Test File**: `tests/unit/test_diffusion_schedule.py`
-**TDD Phase**: GREEN (make failing tests pass)
+**Resume from**: Writing failing tests for Transformer backbone
+**Current Status**: NoiseSchedule complete (14/14 tests passing)
+**Next File**: `tests/unit/test_transformer.py` (to be created)
+**TDD Phase**: RED (write failing tests for Transformer)

@@ -1,16 +1,17 @@
 """
 Minimal diffusion components for Mercury model.
-Following KISS principle - starting with linear schedule only.
+Supports linear and cosine noise schedules.
 """
 import torch
 import torch.nn as nn
+import math
 from typing import Tuple
 
 
 class NoiseSchedule:
     """
-    Minimal noise schedule implementation for diffusion process.
-    Currently supports linear schedule only (KISS principle).
+    Noise schedule implementation for diffusion process.
+    Supports linear and cosine schedules.
     """
     
     def __init__(self, timesteps: int = 1000, schedule_type: str = "linear"):
@@ -19,7 +20,7 @@ class NoiseSchedule:
         
         Args:
             timesteps: Number of diffusion timesteps
-            schedule_type: Type of schedule ("linear" only for now)
+            schedule_type: Type of schedule ("linear" or "cosine")
         """
         self.timesteps = timesteps
         self.schedule_type = schedule_type
@@ -35,6 +36,9 @@ class NoiseSchedule:
         if self.schedule_type == "linear":
             # Linear schedule from 0.0001 to 0.02 (common values)
             self._betas = torch.linspace(0.0001, 0.02, self.timesteps)
+        elif self.schedule_type == "cosine":
+            # Cosine schedule as described in "Improved Denoising Diffusion Probabilistic Models"
+            self._betas = self._cosine_beta_schedule()
         else:
             raise NotImplementedError(f"Schedule type {self.schedule_type} not implemented")
         
@@ -43,6 +47,23 @@ class NoiseSchedule:
         
         # alpha_bar_t = prod(alpha_s) for s = 1 to t
         self._alpha_bar = torch.cumprod(self._alphas, dim=0)
+    
+    def _cosine_beta_schedule(self, s: float = 0.008) -> torch.Tensor:
+        """
+        Create cosine beta schedule as described in "Improved Denoising Diffusion Probabilistic Models".
+        
+        Args:
+            s: Small offset to prevent beta from being too small near t=0
+            
+        Returns:
+            Beta schedule tensor
+        """
+        steps = self.timesteps + 1
+        x = torch.linspace(0, self.timesteps, steps)
+        alphas_cumprod = torch.cos(((x / self.timesteps) + s) / (1 + s) * math.pi * 0.5) ** 2
+        alphas_cumprod = alphas_cumprod / alphas_cumprod[0]
+        betas = 1 - (alphas_cumprod[1:] / alphas_cumprod[:-1])
+        return torch.clip(betas, 0, 0.999)
     
     def get_betas(self) -> torch.Tensor:
         """Get beta schedule."""
