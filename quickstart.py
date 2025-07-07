@@ -1,22 +1,23 @@
 #!/usr/bin/env python3
 """
-Mercury Diffusion Model - Quick Start Demo
-Minimal example showing training and inference in one script.
+Hermes Diffusion Model - Quick Start Demo
+Minimal example showing model creation and basic functionality.
 """
 
 import torch
-from src.config import ModelConfig
+import numpy as np
+from src.config import ModelConfig, TrainingConfig
+from src.models.mercury import MercuryModel
 from src.training.trainer import MercuryTrainer
-from transformers import AutoTokenizer
 
 
 def quickstart_demo():
-    """Quick demonstration of Mercury model training and inference."""
+    """Quick demonstration of Hermes model creation and basic functionality."""
     
-    print("🪐 Mercury Diffusion Model - Quick Start Demo")
+    print("🔥 Hermes Diffusion Model - Quick Start Demo")
     print("=" * 60)
-    print("This demo shows minimal training and inference.")
-    print("For full training, use train.py and generate.py")
+    print("This demo shows model creation and CLI usage.")
+    print("For full training, use the Hermes CLI interface.")
     print()
     
     # Very small config for quick demo
@@ -37,46 +38,44 @@ def quickstart_demo():
     print(f"   • Sequence length: {config.max_seq_len}")
     print(f"   • Diffusion steps: {config.timesteps}")
     
-    # Create trainer with very small dataset
-    print(f"\n🏋️ Creating trainer...")
-    trainer = MercuryTrainer(
-        learning_rate=1e-3,
-        batch_size=2,
-        num_epochs=1,  # Just 1 epoch
-        device="cpu",  # Force CPU for compatibility
-        log_interval=5,
-    )
-    
-    # Setup with tiny dataset (uses mock data)
-    print(f"📥 Setting up dataset (using mock data)...")
-    trainer.setup_dataset(max_samples=20, max_length=32)  # Tiny dataset
-    
-    # Setup model
-    print(f"🧠 Setting up model...")
-    trainer.setup_model(config=config)
-    trainer.setup_optimizer()
-    
-    actual_params = sum(p.numel() for p in trainer.model.parameters())
-    print(f"   ✅ Model created: {actual_params:,} parameters")
-    
-    # Quick training
-    print(f"\n🚀 Training (this will be quick)...")
+    # Create model directly
+    print(f"\n🧠 Creating model...")
     try:
-        losses = trainer.train()
-        print(f"   ✅ Training completed! Final loss: {losses[0]:.4f}")
+        model = MercuryModel(config=config)
+        actual_params = sum(p.numel() for p in model.parameters())
+        print(f"   ✅ Model created: {actual_params:,} parameters")
+        
+        # Test model forward pass
+        print(f"\n🧪 Testing model forward pass...")
+        batch_size = 2
+        seq_len = 16
+        
+        # Create dummy input
+        input_ids = torch.randint(0, config.vocab_size, (batch_size, seq_len))
+        timesteps = torch.randint(0, config.timesteps, (batch_size,))
+        
+        with torch.no_grad():
+            output = model(input_ids, timesteps)
+            print(f"   ✅ Forward pass successful!")
+            print(f"   Input shape: {input_ids.shape}")
+            print(f"   Output shape: {output.shape}")
+            print(f"   Output range: {output.min().item():.3f} to {output.max().item():.3f}")
+        
     except Exception as e:
-        print(f"   ⚠️ Training had issues: {e}")
-        print("   Continuing with inference demo...")
+        print(f"   ❌ Model creation failed: {e}")
+        import traceback
+        print(f"   Error details: {traceback.format_exc()[-200:]}")
     
     # Inference demo
-    print(f"\n🎯 Inference demo...")
+    print(f"\n🎯 Sample generation demo...")
     try:
-        # Generate a few samples
-        samples = trainer.model.sample(
-            batch_size=3,
-            seq_len=16,  # Very short
-            num_steps=5   # Very few steps
-        )
+        # Generate a few samples using the diffusion process
+        with torch.no_grad():
+            samples = model.sample(
+                batch_size=3,
+                seq_len=16,  # Very short
+                num_steps=5   # Very few steps
+            )
         
         print(f"   ✅ Generated {samples.shape[0]} samples")
         print(f"   Sample shapes: {samples.shape}")
@@ -88,12 +87,33 @@ def quickstart_demo():
             print(f"   Sample {i+1}: {tokens}")
             
     except Exception as e:
-        print(f"   ❌ Inference failed: {e}")
+        print(f"   ⚠️ Sample generation had issues: {e}")
+        print("   This is expected with an untrained model.")
+    
+    # CLI Demo
+    print(f"\n🖥️  CLI Interface Demo:")
+    print(f"   The Hermes CLI provides unified access to all features:")
+    print(f"   ")
+    print(f"   # Check system info")
+    print(f"   python hermes.py utils info")
+    print(f"   ")
+    print(f"   # Optimize for quality")
+    print(f"   python hermes.py optimize quality --strategy bayesian --trials 20")
+    print(f"   ")
+    print(f"   # Train with optimized config")
+    print(f"   python hermes.py train from-config quality_results/optimization_results.json")
+    print(f"   ")
+    print(f"   # Generate samples")
+    print(f"   python hermes.py demo generate --prompt 'def hello():' --length 50")
+    print(f"   ")
+    print(f"   # See full help")
+    print(f"   python hermes.py --help")
     
     print(f"\n✅ Quick start demo completed!")
-    print(f"\nFor full training and better results:")
-    print(f"   python train.py      # Train a real model")
-    print(f"   python generate.py   # Generate code samples")
+    print(f"\n🚀 Next Steps:")
+    print(f"   1. python hermes.py optimize quality --strategy bayesian --trials 15")
+    print(f"   2. python hermes.py train from-config quality_results/optimization_results.json")
+    print(f"   3. python hermes.py demo generate --prompt 'import torch' --length 100")
 
 
 def estimate_params(config):
