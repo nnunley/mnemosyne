@@ -3,16 +3,22 @@ Mercury main diffusion model class.
 Combines NoiseSchedule and Transformer for diffusion-based language generation.
 """
 
+from typing import Union
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from typing import Union
 
+from ..config import ModelConfig
+from ..utils import (
+    ConversationalContext,
+    IntelligentTextChunker,
+    TextChunk,
+    ValidationError,
+    move_to_device,
+)
 from .diffusion import NoiseSchedule
 from .transformer import MercuryTransformer
-from ..config import ModelConfig
-from ..utils import (ValidationError, move_to_device, IntelligentTextChunker, 
-                     ConversationalContext, TextChunk)
 
 
 class MercuryModel(nn.Module):
@@ -52,40 +58,40 @@ class MercuryModel(nn.Module):
             beta_end: Beta end value (fallback)
         """
         super().__init__()
-        
+
         # Use config if provided, otherwise use individual parameters
         if config is not None:
             config.validate()
             self.vocab_size = config.vocab_size
-            self.d_model = config.d_model
+            self.d_model = config.model_dim  # Use internal d_model but read from model_dim
             self.num_layers = config.num_layers
             self.num_heads = config.num_heads
             self.max_seq_len = config.max_seq_len
             self.timesteps = config.timesteps
             self.schedule_type = config.schedule_type
-            self.dropout = config.dropout
+            self.dropout = config.dropout_rate  # Use internal dropout but read from dropout_rate
             self.beta_start = config.beta_start
             self.beta_end = config.beta_end
         else:
             # Fallback to individual parameters with defaults
             default_config = ModelConfig()
             self.vocab_size = vocab_size or default_config.vocab_size
-            self.d_model = d_model or default_config.d_model
+            self.d_model = d_model or default_config.model_dim
             self.num_layers = num_layers or default_config.num_layers
             self.num_heads = num_heads or default_config.num_heads
             self.max_seq_len = max_seq_len or default_config.max_seq_len
             self.timesteps = timesteps or default_config.timesteps
             self.schedule_type = schedule_type or default_config.schedule_type
-            self.dropout = dropout or default_config.dropout
+            self.dropout = dropout or default_config.dropout_rate
             self.beta_start = beta_start or default_config.beta_start
             self.beta_end = beta_end or default_config.beta_end
 
         # Noise schedule for diffusion process
         self.noise_schedule = NoiseSchedule(
-            timesteps=self.timesteps, 
+            timesteps=self.timesteps,
             schedule_type=self.schedule_type,
             beta_start=self.beta_start,
-            beta_end=self.beta_end
+            beta_end=self.beta_end,
         )
 
         # Transformer backbone
@@ -129,17 +135,13 @@ class MercuryModel(nn.Module):
         clean_embeddings = self.transformer.token_embeddings(clean_text)
 
         # Apply forward diffusion to embeddings
-        noisy_embeddings, noise = self.noise_schedule.forward_diffusion(
-            clean_embeddings, timesteps
-        )
+        noisy_embeddings, noise = self.noise_schedule.forward_diffusion(clean_embeddings, timesteps)
 
         # Convert back to discrete tokens (simple approach)
         # In practice, this is more complex - for now, use embedding similarity
         with torch.no_grad():
             # Compute similarity to all token embeddings
-            all_embeddings = (
-                self.transformer.token_embeddings.weight
-            )  # (vocab, d_model)
+            all_embeddings = self.transformer.token_embeddings.weight  # (vocab, d_model)
             similarities = torch.matmul(
                 noisy_embeddings, all_embeddings.t()
             )  # (batch, seq_len, vocab)
@@ -161,9 +163,7 @@ class MercuryModel(nn.Module):
         device = clean_text.device
 
         # Sample random timesteps
-        timesteps = torch.randint(
-            0, self.timesteps, (batch_size,), device=device, dtype=torch.long
-        )
+        timesteps = torch.randint(0, self.timesteps, (batch_size,), device=device, dtype=torch.long)
 
         # Add noise to clean text
         noisy_text, _ = self.add_noise(clean_text, timesteps)
@@ -172,9 +172,7 @@ class MercuryModel(nn.Module):
         predicted_logits = self(noisy_text, timesteps)
 
         # Compute cross-entropy loss
-        loss = F.cross_entropy(
-            predicted_logits.view(-1, self.vocab_size), clean_text.view(-1)
-        )
+        loss = F.cross_entropy(predicted_logits.view(-1, self.vocab_size), clean_text.view(-1))
 
         return loss
 
@@ -208,25 +206,27 @@ class MercuryModel(nn.Module):
             # Validate prompt
             if prompt_tokens.device != device:
                 prompt_tokens = prompt_tokens.to(device)
-            
+
             if prompt_length is None:
                 prompt_length = prompt_tokens.shape[1]
-            
+
             # Ensure prompt fits in sequence
             if prompt_length >= seq_len:
-                raise ValueError(f"Prompt length ({prompt_length}) must be less than sequence length ({seq_len})")
-            
+                raise ValueError(
+                    f"Prompt length ({prompt_length}) must be less than sequence length ({seq_len})"
+                )
+
             # Expand prompt to batch size if needed
             if prompt_tokens.shape[0] == 1 and batch_size > 1:
                 prompt_tokens = prompt_tokens.expand(batch_size, -1)
             elif prompt_tokens.shape[0] != batch_size:
-                raise ValueError(f"Prompt batch size ({prompt_tokens.shape[0]}) must match requested batch size ({batch_size})")
+                raise ValueError(
+                    f"Prompt batch size ({prompt_tokens.shape[0]}) must match requested batch size ({batch_size})"
+                )
 
         # Start from random noise (random tokens)
-        current_tokens = torch.randint(
-            0, self.vocab_size, (batch_size, seq_len), device=device
-        )
-        
+        current_tokens = torch.randint(0, self.vocab_size, (batch_size, seq_len), device=device)
+
         # Apply prompt conditioning if provided
         if prompt_tokens is not None:
             current_tokens[:, :prompt_length] = prompt_tokens[:, :prompt_length]
@@ -237,9 +237,7 @@ class MercuryModel(nn.Module):
 
         for i, t in enumerate(timesteps_to_sample):
             # Current timestep tensor
-            timestep_tensor = torch.full(
-                (batch_size,), t, device=device, dtype=torch.long
-            )
+            timestep_tensor = torch.full((batch_size,), t, device=device, dtype=torch.long)
 
             # Predict clean text
             with torch.no_grad():
@@ -251,10 +249,10 @@ class MercuryModel(nn.Module):
 
                 # Sample from predicted distribution
                 probs = F.softmax(predicted_logits, dim=-1)
-                new_tokens = torch.multinomial(
-                    probs.view(-1, self.vocab_size), num_samples=1
-                ).view(batch_size, seq_len)
-                
+                new_tokens = torch.multinomial(probs.view(-1, self.vocab_size), num_samples=1).view(
+                    batch_size, seq_len
+                )
+
                 # Preserve prompt conditioning during denoising
                 if prompt_tokens is not None:
                     current_tokens = new_tokens.clone()
@@ -275,7 +273,7 @@ class MercuryModel(nn.Module):
     ) -> str:
         """
         Continue text from a prompt string.
-        
+
         Args:
             prompt_text: Input text to continue
             tokenizer: Tokenizer instance (must have encode/decode methods)
@@ -283,27 +281,29 @@ class MercuryModel(nn.Module):
             num_steps: Number of diffusion denoising steps
             temperature: Sampling temperature
             batch_size: Number of completions to generate
-            
+
         Returns:
             Generated continuation text
         """
         # Tokenize prompt
         prompt_tokens = tokenizer.encode(prompt_text, return_tensors="pt")
         prompt_length = prompt_tokens.shape[1]
-        
+
         # Calculate total sequence length
         total_seq_len = prompt_length + max_new_tokens
-        
+
         # Ensure we don't exceed model limits
         if total_seq_len > self.max_seq_len:
             # Truncate prompt if necessary
             max_prompt_len = self.max_seq_len - max_new_tokens
             if max_prompt_len <= 0:
-                raise ValueError(f"max_new_tokens ({max_new_tokens}) too large for model max_seq_len ({self.max_seq_len})")
+                raise ValueError(
+                    f"max_new_tokens ({max_new_tokens}) too large for model max_seq_len ({self.max_seq_len})"
+                )
             prompt_tokens = prompt_tokens[:, -max_prompt_len:]
             prompt_length = prompt_tokens.shape[1]
             total_seq_len = prompt_length + max_new_tokens
-        
+
         # Generate continuation
         generated_tokens = self.sample(
             batch_size=batch_size,
@@ -313,10 +313,10 @@ class MercuryModel(nn.Module):
             prompt_tokens=prompt_tokens,
             prompt_length=prompt_length,
         )
-        
+
         # Extract only the new tokens (after prompt)
         new_tokens = generated_tokens[:, prompt_length:]
-        
+
         # Decode to text
         if batch_size == 1:
             continuation = tokenizer.decode(new_tokens[0], skip_special_tokens=True)
@@ -341,7 +341,7 @@ class MercuryModel(nn.Module):
     ) -> str:
         """
         Generate long text using intelligent chunking with context preservation.
-        
+
         Args:
             prompt_text: Initial prompt text
             tokenizer: Tokenizer instance
@@ -351,7 +351,7 @@ class MercuryModel(nn.Module):
             num_steps: Diffusion denoising steps
             temperature: Sampling temperature
             preserve_context: Whether to preserve context between chunks
-            
+
         Returns:
             Generated long text
         """
@@ -361,41 +361,41 @@ class MercuryModel(nn.Module):
                 tokenizer=tokenizer,
                 max_new_tokens=target_length,
                 num_steps=num_steps,
-                temperature=temperature
+                temperature=temperature,
             )
-        
+
         generated_text = prompt_text
         remaining_tokens = target_length
-        
+
         while remaining_tokens > 0:
             tokens_to_generate = min(remaining_tokens, chunk_size)
-            
+
             if preserve_context:
                 context_start = max(0, len(generated_text) - overlap_size * 10)
                 context_prompt = generated_text[context_start:]
             else:
                 context_prompt = generated_text
-            
+
             chunk_continuation = self.continue_text(
                 prompt_text=context_prompt,
                 tokenizer=tokenizer,
                 max_new_tokens=tokens_to_generate,
                 num_steps=num_steps,
-                temperature=temperature
+                temperature=temperature,
             )
-            
+
             if preserve_context and len(generated_text) > len(prompt_text):
                 generated_text += chunk_continuation
             else:
                 generated_text = context_prompt + chunk_continuation
-                
+
             remaining_tokens -= tokens_to_generate
-            
+
             if len(chunk_continuation.strip()) == 0:
                 break
-                
+
         return generated_text
-    
+
     def conversational_generate(
         self,
         user_input: str,
@@ -408,7 +408,7 @@ class MercuryModel(nn.Module):
     ) -> str:
         """
         Generate conversational response with context awareness.
-        
+
         Args:
             user_input: User's input text
             tokenizer: Tokenizer instance
@@ -417,34 +417,34 @@ class MercuryModel(nn.Module):
             num_steps: Diffusion denoising steps
             temperature: Sampling temperature
             use_chunking: Whether to use chunking for long responses
-            
+
         Returns:
             Generated response text
         """
         contextual_prompt = context.get_context_for_generation(user_input)
-        
+
         if use_chunking and max_response_length > self.max_seq_len:
             response = self.generate_long_text(
                 prompt_text=contextual_prompt,
                 tokenizer=tokenizer,
                 target_length=max_response_length,
                 num_steps=num_steps,
-                temperature=temperature
+                temperature=temperature,
             )
-            
-            response = response[len(contextual_prompt):].strip()
+
+            response = response[len(contextual_prompt) :].strip()
         else:
             response = self.continue_text(
                 prompt_text=contextual_prompt,
                 tokenizer=tokenizer,
                 max_new_tokens=max_response_length,
                 num_steps=num_steps,
-                temperature=temperature
+                temperature=temperature,
             )
-        
+
         context.add_turn(user_input, response)
         return response
-    
+
     def chunk_and_generate(
         self,
         text_chunks: list[TextChunk],
@@ -455,32 +455,32 @@ class MercuryModel(nn.Module):
     ) -> list[str]:
         """
         Generate text for multiple chunks with context preservation.
-        
+
         Args:
             text_chunks: List of text chunks to process
             tokenizer: Tokenizer instance
             generation_length: Length to generate for each chunk
             num_steps: Diffusion denoising steps
             temperature: Sampling temperature
-            
+
         Returns:
             List of generated texts for each chunk
         """
         generated_chunks = []
-        
+
         for chunk in text_chunks:
             contextual_text = chunk.get_contextual_text()
-            
+
             generated = self.continue_text(
                 prompt_text=contextual_text,
                 tokenizer=tokenizer,
                 max_new_tokens=generation_length,
                 num_steps=num_steps,
-                temperature=temperature
+                temperature=temperature,
             )
-            
+
             generated_chunks.append(generated)
-            
+
         return generated_chunks
 
     def to(self, device):

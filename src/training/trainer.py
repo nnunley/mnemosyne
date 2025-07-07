@@ -3,24 +3,24 @@ Training script for Mercury diffusion model.
 Implements the training loop with proper checkpointing and logging.
 """
 
-import torch
-from torch.utils.data import DataLoader
-from pathlib import Path
-from typing import Optional, List, Tuple, Union
 import logging
 import time
+from pathlib import Path
+from typing import List, Optional, Tuple, Union
 
+import torch
+from torch.utils.data import DataLoader
+
+from src.config import DatasetConfig, ModelConfig, TrainingConfig
 from src.models.mercury import MercuryModel
 from src.training.dataset import CodeDataset
-from src.config import ModelConfig, TrainingConfig, DatasetConfig
 from src.utils import (
-    ComponentValidator, 
-    FileUtils, 
+    ComponentValidator,
+    FileUtils,
     ModelUtils,
     ensure_directory,
-    validate_components
+    validate_components,
 )
-
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +60,7 @@ class MercuryTrainer:
         self.dataset = None
         self.train_dataloader = None
         self.optimizer = None
-    
+
     def _resolve_device(self, device: str) -> str:
         """Resolve device string to actual device."""
         if device == "auto":
@@ -68,7 +68,7 @@ class MercuryTrainer:
             if torch.cuda.is_available():
                 resolved = "cuda"
                 logger.info("Auto-detected device: CUDA")
-            elif hasattr(torch.backends, 'mps') and torch.backends.mps.is_available():
+            elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
                 resolved = "mps"
                 logger.info("Auto-detected device: MPS (Apple Silicon)")
             else:
@@ -82,8 +82,9 @@ class MercuryTrainer:
 
     def setup_model(
         self,
+        config: Optional[ModelConfig] = None,
         vocab_size: Optional[int] = None,
-        d_model: int = 256,
+        model_dim: Optional[int] = None,
         num_layers: int = 6,
         timesteps: int = 1000,
         **kwargs,
@@ -92,26 +93,58 @@ class MercuryTrainer:
         Set up the Mercury model.
 
         Args:
+            config: ModelConfig object (takes precedence over individual params)
             vocab_size: Size of the vocabulary (if None, inferred from dataset)
-            d_model: Model dimension
+            model_dim: Model dimension (renamed from d_model)
             num_layers: Number of transformer layers
             timesteps: Number of diffusion timesteps
             **kwargs: Additional model parameters
         """
+        # Handle legacy d_model parameter from tests
+        if "d_model" in kwargs and model_dim is None:
+            model_dim = kwargs.pop("d_model")
+
+        # Use config object if provided, otherwise use individual parameters
+        if config is not None:
+            # Extract parameters from config
+            final_vocab_size = vocab_size if vocab_size is not None else config.vocab_size
+            final_model_dim = config.model_dim
+            final_num_layers = config.num_layers
+            final_timesteps = config.timesteps
+
+            # Handle additional config parameters
+            model_kwargs = {
+                "num_heads": getattr(config, "num_heads", 8),
+                "max_seq_len": getattr(config, "max_seq_len", 1024),
+                "dropout": getattr(
+                    config, "dropout_rate", 0.1
+                ),  # Map dropout_rate to dropout for MercuryModel
+                "schedule_type": getattr(config, "schedule_type", "cosine"),
+                "beta_start": getattr(config, "beta_start", 1e-4),
+                "beta_end": getattr(config, "beta_end", 0.02),
+                **kwargs,
+            }
+        else:
+            final_vocab_size = vocab_size
+            final_model_dim = model_dim if model_dim is not None else 256
+            final_num_layers = num_layers
+            final_timesteps = timesteps
+            model_kwargs = kwargs
+
         # Auto-infer vocab size from dataset if not provided
-        if vocab_size is None:
+        if final_vocab_size is None:
             if self.dataset is None:
                 raise ValueError(
                     "Dataset must be set up before model if vocab_size is not provided"
                 )
-            vocab_size = self.dataset.tokenizer.vocab_size
+            final_vocab_size = self.dataset.tokenizer.vocab_size
 
         self.model = MercuryModel(
-            vocab_size=vocab_size,
-            d_model=d_model,
-            num_layers=num_layers,
-            timesteps=timesteps,
-            **kwargs,
+            vocab_size=final_vocab_size,
+            d_model=final_model_dim,  # Note: MercuryModel still uses d_model internally
+            num_layers=final_num_layers,
+            timesteps=final_timesteps,
+            **model_kwargs,
         )
         self.model.to(self.device)
 
@@ -149,10 +182,10 @@ class MercuryTrainer:
             """Collate function to pad sequences to the same length."""
             # Extract input_ids from batch dictionaries
             input_ids_list = [item["input_ids"] for item in batch]
-            
+
             # Get the maximum length in the batch
             max_len = max(len(ids) for ids in input_ids_list)
-            
+
             # Pad all sequences to max_len
             padded_batch = []
             for ids in input_ids_list:
@@ -163,10 +196,10 @@ class MercuryTrainer:
                 else:
                     padded_ids = ids[:max_len]  # Truncate if needed
                 padded_batch.append(padded_ids)
-            
+
             # Return in the same format as the dataset
             return {"input_ids": torch.stack(padded_batch)}
-        
+
         self.train_dataloader = DataLoader(
             self.dataset,
             batch_size=self.batch_size,
@@ -187,9 +220,7 @@ class MercuryTrainer:
         if self.model is None:
             raise ValueError("Model must be set up before optimizer")
 
-        self.optimizer = optimizer_class(
-            self.model.parameters(), lr=self.learning_rate, **kwargs
-        )
+        self.optimizer = optimizer_class(self.model.parameters(), lr=self.learning_rate, **kwargs)
 
     def training_step(self, batch) -> torch.Tensor:
         """

@@ -2,14 +2,15 @@
 Shared test fixtures and utilities to eliminate code duplication.
 """
 
-import pytest
-import torch
 from pathlib import Path
 
-from src.config import ModelConfig, TrainingConfig, DatasetConfig
+import pytest
+import torch
+
+from src.config import DatasetConfig, ModelConfig, TrainingConfig
+from src.models.diffusion import NoiseSchedule
 from src.models.mercury import MercuryModel
 from src.models.transformer import MercuryTransformer
-from src.models.diffusion import NoiseSchedule
 from src.training.dataset import CodeDataset
 from src.training.trainer import MercuryTrainer
 
@@ -67,11 +68,11 @@ def mercury_model(model_config):
     """MercuryModel instance for testing."""
     return MercuryModel(
         vocab_size=model_config.vocab_size,
-        d_model=model_config.d_model,
+        d_model=model_config.model_dim,
         num_layers=model_config.num_layers,
         num_heads=model_config.num_heads,
         max_seq_len=model_config.max_seq_len,
-        dropout=model_config.dropout,
+        dropout=model_config.dropout_rate,
         timesteps=model_config.timesteps,
         schedule_type=model_config.schedule_type,
         beta_start=model_config.beta_start,
@@ -150,9 +151,7 @@ class TensorAssertions:
     @staticmethod
     def assert_valid_loss(loss: torch.Tensor):
         """Assert loss tensor is valid."""
-        assert isinstance(
-            loss, torch.Tensor
-        ), f"Expected torch.Tensor, got {type(loss)}"
+        assert isinstance(loss, torch.Tensor), f"Expected torch.Tensor, got {type(loss)}"
         assert loss.dim() == 0, f"Loss should be scalar, got shape {loss.shape}"
         assert loss.item() > 0, f"Loss should be positive, got {loss.item()}"
         assert torch.isfinite(loss), "Loss should be finite"
@@ -160,9 +159,7 @@ class TensorAssertions:
     @staticmethod
     def assert_valid_tokens(tokens: torch.Tensor, vocab_size: int):
         """Assert token tensor is valid."""
-        assert isinstance(
-            tokens, torch.Tensor
-        ), f"Expected torch.Tensor, got {type(tokens)}"
+        assert isinstance(tokens, torch.Tensor), f"Expected torch.Tensor, got {type(tokens)}"
         assert tokens.dtype == torch.long, f"Expected dtype long, got {tokens.dtype}"
         assert torch.all(tokens >= 0), "All token IDs should be non-negative"
         assert torch.all(tokens < vocab_size), f"All token IDs should be < {vocab_size}"
@@ -170,9 +167,7 @@ class TensorAssertions:
     @staticmethod
     def assert_valid_probabilities(probs: torch.Tensor):
         """Assert probability tensor is valid."""
-        assert isinstance(
-            probs, torch.Tensor
-        ), f"Expected torch.Tensor, got {type(probs)}"
+        assert isinstance(probs, torch.Tensor), f"Expected torch.Tensor, got {type(probs)}"
         assert torch.all(probs >= 0), "All probabilities should be non-negative"
         assert torch.all(probs <= 1), "All probabilities should be <= 1"
         assert torch.allclose(
@@ -206,18 +201,14 @@ class ModelValidators:
                 assert model.d_model == expected_d_model
 
     @staticmethod
-    def validate_trainer_setup(
-        trainer, has_model=False, has_dataset=False, has_optimizer=False
-    ):
+    def validate_trainer_setup(trainer, has_model=False, has_dataset=False, has_optimizer=False):
         """Validate trainer setup state."""
         if has_model:
             assert trainer.model is not None, "Trainer should have model"
 
         if has_dataset:
             assert trainer.dataset is not None, "Trainer should have dataset"
-            assert (
-                trainer.train_dataloader is not None
-            ), "Trainer should have dataloader"
+            assert trainer.train_dataloader is not None, "Trainer should have dataloader"
 
         if has_optimizer:
             assert trainer.optimizer is not None, "Trainer should have optimizer"

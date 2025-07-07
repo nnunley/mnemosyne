@@ -1,14 +1,14 @@
 """
-Example of DRY refactored tests using shared fixtures and utilities.
-This demonstrates the improvements made to eliminate code duplication.
+Integration tests for shared fixtures and utilities.
+Tests that our common test infrastructure works correctly.
 """
 
 from src.config import ModelConfig
 from src.models.mercury import MercuryModel
 
 
-class TestDRYRefactoredExamples:
-    """Examples showing how DRY refactoring eliminates code duplication."""
+class TestFixturesIntegration:
+    """Integration tests for shared test fixtures and utilities."""
 
     def test_model_creation_with_config(self, model_config):
         """Test model creation using shared config fixture."""
@@ -17,7 +17,7 @@ class TestDRYRefactoredExamples:
         model = MercuryModel(config=model_config)
 
         assert model.vocab_size == model_config.vocab_size
-        assert model.d_model == model_config.d_model
+        assert model.d_model == model_config.model_dim
 
     def test_model_forward_pass(
         self, mercury_model, sample_tokens, sample_timesteps, assert_tensor
@@ -49,9 +49,7 @@ class TestDRYRefactoredExamples:
         # Before DRY: Hardcoded parameters in every generation test
         # After DRY: Use config for consistent parameters
 
-        samples = mercury_model.sample(
-            batch_size=2, seq_len=32, num_steps=5  # Reduced for testing
-        )
+        samples = mercury_model.sample(batch_size=2, seq_len=32, num_steps=5)  # Reduced for testing
 
         assert_tensor.assert_valid_tokens(samples, model_config.vocab_size)
 
@@ -60,7 +58,7 @@ class TestDRYRefactoredExamples:
         # Before DRY: Repeated validation logic
         # After DRY: Centralized validation in config class
 
-        config = ModelConfig(d_model=63, num_heads=8)  # Invalid: not divisible
+        config = ModelConfig(model_dim=63, num_heads=8)  # Invalid: not divisible
 
         try:
             config.validate()

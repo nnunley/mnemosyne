@@ -13,11 +13,11 @@ class ModelConfig:
 
     # Core model parameters
     vocab_size: int = 50257  # GPT-2 tokenizer size
-    d_model: int = 512
+    model_dim: int = 512  # Renamed from d_model for clarity
     num_layers: int = 6
     num_heads: int = 8
     max_seq_len: int = 1024
-    dropout: float = 0.1
+    dropout_rate: float = 0.1  # Renamed from dropout for clarity
 
     # Diffusion parameters
     timesteps: int = 1000
@@ -29,7 +29,7 @@ class ModelConfig:
         """Return a small configuration for testing/debugging."""
         return ModelConfig(
             vocab_size=self.vocab_size,
-            d_model=64,
+            model_dim=64,
             num_layers=2,
             num_heads=4,
             max_seq_len=128,
@@ -38,9 +38,9 @@ class ModelConfig:
 
     def validate(self):
         """Validate configuration parameters."""
-        if self.d_model % self.num_heads != 0:
+        if self.model_dim % self.num_heads != 0:
             raise ValueError(
-                f"d_model ({self.d_model}) must be divisible by num_heads ({self.num_heads})"
+                f"model_dim ({self.model_dim}) must be divisible by num_heads ({self.num_heads})"
             )
 
         if self.vocab_size <= 0:
@@ -80,9 +80,7 @@ class TrainingConfig:
     def validate(self):
         """Validate training configuration."""
         if self.learning_rate <= 0:
-            raise ValueError(
-                f"learning_rate must be positive, got {self.learning_rate}"
-            )
+            raise ValueError(f"learning_rate must be positive, got {self.learning_rate}")
 
         if self.batch_size <= 0:
             raise ValueError(f"batch_size must be positive, got {self.batch_size}")

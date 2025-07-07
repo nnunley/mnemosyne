@@ -1,7 +1,7 @@
 import torch
 
-from src.models.mercury import MercuryModel
 from src.config import ModelConfig
+from src.models.mercury import MercuryModel
 
 
 class TestMercuryModel:
@@ -23,7 +23,7 @@ class TestMercuryModel:
             vocab_size=16000,
             timesteps=500,
             schedule_type="linear",
-            d_model=256,
+            model_dim=256,
             num_layers=4,
         )
         model = MercuryModel(config=config)
