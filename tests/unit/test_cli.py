@@ -35,13 +35,13 @@ class TestHermesCLI:
         assert "Train" in result.output
         assert "--epochs" in result.output
         assert "--batch-size" in result.output
-        assert "--model-dim" in result.output  # Better than d_model
+        assert "--d-model" in result.output  # Standard transformer notation
 
     def test_train_with_config_file(self):
         """Test training with a config file parameter."""
         # Create a temporary config file
         config_data = {
-            "model_dim": 256,
+            "d_model": 256,
             "num_layers": 4,
             "num_heads": 8,
             "learning_rate": 1e-4,
@@ -75,12 +75,12 @@ class TestHermesCLI:
     def test_train_separates_model_and_training_configs(self):
         """Test that train command properly separates model and training parameters."""
         # This test defines the expected behavior:
-        # Model params: model_dim, num_layers, num_heads, max_seq_len, etc.
+        # Model params: d_model, num_layers, num_heads, max_seq_len, etc.
         # Training params: learning_rate, batch_size, num_epochs, device, etc.
 
         config_data = {
             # Model configuration
-            "model_dim": 512,  # Renamed from d_model
+            "d_model": 512,  # Standard transformer notation
             "num_layers": 6,
             "num_heads": 8,
             "max_seq_len": 1024,
@@ -109,7 +109,7 @@ class TestHermesCLI:
 
             # Should show model and training config separation in dry run
             assert result.exit_code == 0 and (
-                "model_dim=512" in result.output or "dry run" in result.output.lower()
+                "d_model=512" in result.output or "dry run" in result.output.lower()
             )
         finally:
             Path(config_file).unlink()
@@ -125,7 +125,7 @@ class TestHermesCLI:
 
     def test_config_parameter_overrides(self):
         """Test that CLI parameters can override config file values."""
-        config_data = {"model_dim": 256, "batch_size": 8, "num_epochs": 10}
+        config_data = {"d_model": 256, "batch_size": 8, "num_epochs": 10}
 
         with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
             json.dump(config_data, f)
@@ -157,30 +157,22 @@ class TestHermesCLI:
 class TestModelConfigNaming:
     """Test that model configuration uses clear parameter names."""
 
-    def test_model_dim_instead_of_d_model(self):
-        """Test that we use model_dim instead of confusing d_model."""
-        from src.config import ModelConfig
-
-        # Should accept model_dim as parameter
-        config = ModelConfig(model_dim=512)
-        assert config.model_dim == 512
-
     def test_clear_parameter_names(self):
         """Test that all model parameters have clear, descriptive names."""
         from src.config import ModelConfig
 
         config = ModelConfig(
-            model_dim=512,  # Clear: dimension of model
+            d_model=512,  # Standard: model dimension
             num_layers=6,  # Clear: number of layers
             num_heads=8,  # Clear: number of attention heads
             max_seq_len=1024,  # Clear: maximum sequence length
             vocab_size=50257,  # Clear: vocabulary size
-            dropout_rate=0.1,  # Clear: dropout rate (not just 'dropout')
+            dropout=0.1,  # Standard: dropout probability
         )
 
-        assert config.model_dim == 512
+        assert config.d_model == 512
         assert config.num_layers == 6
-        assert config.dropout_rate == 0.1
+        assert config.dropout == 0.1
 
 
 class TestCLIStructure:
