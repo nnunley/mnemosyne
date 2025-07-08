@@ -66,18 +66,7 @@ def transformer(model_config):
 @pytest.fixture
 def mercury_model(model_config):
     """MercuryModel instance for testing."""
-    return MercuryModel(
-        vocab_size=model_config.vocab_size,
-        d_model=model_config.model_dim,
-        num_layers=model_config.num_layers,
-        num_heads=model_config.num_heads,
-        max_seq_len=model_config.max_seq_len,
-        dropout=model_config.dropout_rate,
-        timesteps=model_config.timesteps,
-        schedule_type=model_config.schedule_type,
-        beta_start=model_config.beta_start,
-        beta_end=model_config.beta_end,
-    )
+    return MercuryModel(config=model_config)
 
 
 @pytest.fixture

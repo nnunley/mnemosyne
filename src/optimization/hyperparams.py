@@ -7,25 +7,19 @@ import itertools
 import json
 import logging
 import random
-from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
-import torch
 import yaml
 
 logger = logging.getLogger(__name__)
 
 # Advanced non-linear optimizers
 try:
-    from .advanced_optimizers import (
-        DifferentialEvolutionOptimizer,
-        OptunaBayesianOptimizer,
-        ParticleSwarmOptimizer,
-    )
+    from .advanced_optimizers import DifferentialEvolutionOptimizer, ParticleSwarmOptimizer
 
     ADVANCED_OPTIMIZERS_AVAILABLE = True
 except ImportError:
@@ -96,7 +90,7 @@ class HyperParam:
             return np.random.choice(self.choices)
 
         elif self.param_type == ParamType.BOOLEAN:
-            return np.random.choice([True, False])
+            return bool(np.random.choice([True, False]))
 
         else:
             raise ValueError(f"Unknown parameter type: {self.param_type}")
@@ -387,12 +381,30 @@ class HyperParamConfig:
 
     def save_config(self, path: Path, format: str = "yaml"):
         """Save hyperparameter configuration to file."""
+
+        def _convert_enum(obj):
+            """Convert enums to their string values for serialization."""
+            if isinstance(obj, dict):
+                return {k: _convert_enum(v) for k, v in obj.items()}
+            elif isinstance(obj, list):
+                return [_convert_enum(v) for v in obj]
+            elif isinstance(obj, Enum):
+                return obj.value
+            else:
+                return obj
+
         config_dict = {
-            "model_params": {k: asdict(v) for k, v in self.model_params.items()},
-            "training_params": {k: asdict(v) for k, v in self.training_params.items()},
-            "optimizer_params": {k: asdict(v) for k, v in self.optimizer_params.items()},
-            "diffusion_params": {k: asdict(v) for k, v in self.diffusion_params.items()},
-            "dataset_params": {k: asdict(v) for k, v in self.dataset_params.items()},
+            "model_params": {k: _convert_enum(asdict(v)) for k, v in self.model_params.items()},
+            "training_params": {
+                k: _convert_enum(asdict(v)) for k, v in self.training_params.items()
+            },
+            "optimizer_params": {
+                k: _convert_enum(asdict(v)) for k, v in self.optimizer_params.items()
+            },
+            "diffusion_params": {
+                k: _convert_enum(asdict(v)) for k, v in self.diffusion_params.items()
+            },
+            "dataset_params": {k: _convert_enum(asdict(v)) for k, v in self.dataset_params.items()},
         }
 
         if format.lower() == "yaml":
@@ -648,19 +660,51 @@ class HyperParameterOptimizer:
             )
             # Sample random combinations instead
             for i in range(self.n_trials):
-                config = {}
+                # Start with a complete sample config
+                config = self.hyperparams.sample_config()
+
+                # Override with grid search values
                 for name in param_names:
-                    config[name] = np.random.choice(reduced_params[name])
+                    if name in reduced_params:
+                        config[name] = np.random.choice(reduced_params[name])
+
+                # Apply same adjustments as sample_config
+                if "d_model" in config and "num_heads" in config:
+                    d_model = config["d_model"]
+                    num_heads = config["num_heads"]
+                    # Adjust d_model to be divisible by num_heads
+                    config["d_model"] = (d_model // num_heads) * num_heads
+                    if config["d_model"] < 64:  # Minimum reasonable d_model
+                        config["d_model"] = 64
+
                 score, metrics = self._evaluate_config(config)
-                logger.info(f"Trial {i+1}/{self.n_trials}: score={score:.4f}")
+                if score != float("-inf") and score != float("inf"):
+                    logger.info(f"Trial {i+1}/{self.n_trials}: score={score:.4f}")
         else:
             # Generate all combinations
             for i, combination in enumerate(itertools.product(*param_values)):
                 if i >= self.n_trials:
                     break
-                config = dict(zip(param_names, combination))
+
+                # Start with a complete sample config
+                config = self.hyperparams.sample_config()
+
+                # Override with grid values
+                grid_config = dict(zip(param_names, combination))
+                config.update(grid_config)
+
+                # Apply same adjustments as sample_config
+                if "d_model" in config and "num_heads" in config:
+                    d_model = config["d_model"]
+                    num_heads = config["num_heads"]
+                    # Adjust d_model to be divisible by num_heads
+                    config["d_model"] = (d_model // num_heads) * num_heads
+                    if config["d_model"] < 64:  # Minimum reasonable d_model
+                        config["d_model"] = 64
+
                 score, metrics = self._evaluate_config(config)
-                logger.info(f"Trial {i+1}: score={score:.4f}")
+                if score != float("-inf") and score != float("inf"):
+                    logger.info(f"Trial {i+1}: score={score:.4f}")
 
     def _bayesian_search(self):
         """Simple Bayesian optimization (placeholder - would need scikit-optimize)."""
@@ -894,8 +938,11 @@ def create_quick_test_config() -> HyperParamConfig:
     config = HyperParamConfig()
 
     # Very limited ranges for quick testing
+    # Use d_model values that are divisible by common num_heads values
     config.model_params["d_model"].choices = [128, 256]
     config.model_params["d_model"].param_type = ParamType.CATEGORICAL
+    config.model_params["num_heads"].choices = [4, 8, 16]  # All divide evenly into 128 and 256
+    config.model_params["num_heads"].param_type = ParamType.CATEGORICAL
     config.model_params["num_layers"].min_val = 2
     config.model_params["num_layers"].max_val = 4
     config.training_params["batch_size"].choices = [2, 4]

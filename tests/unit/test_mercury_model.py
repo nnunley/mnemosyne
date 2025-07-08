@@ -23,7 +23,7 @@ class TestMercuryModel:
             vocab_size=16000,
             timesteps=500,
             schedule_type="linear",
-            model_dim=256,
+            d_model=256,
             num_layers=4,
         )
         model = MercuryModel(config=config)

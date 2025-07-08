@@ -91,7 +91,7 @@ class TestConversationalInterface:
         updated_settings = conversational_interface.get_settings()
         assert updated_settings["temperature"] == 0.7
         assert updated_settings["num_steps"] == 25
-        assert updated_settings["use_chunking"] == False
+        assert updated_settings["use_chunking"] is False
 
     def test_invalid_setting_update(self, conversational_interface):
         """Test updating invalid settings."""
@@ -227,7 +227,7 @@ class TestConversationalInterface:
             assert call_args[1]["temperature"] == 0.5
             assert call_args[1]["num_steps"] == 10
             assert call_args[1]["max_response_length"] == 100
-            assert call_args[1]["use_chunking"] == False
+            assert call_args[1]["use_chunking"] is False
 
 
 class TestConversationalCLI:
@@ -237,7 +237,7 @@ class TestConversationalCLI:
         """Test CLI initialization."""
         cli = ConversationalCLI(conversational_interface)
         assert cli.interface == conversational_interface
-        assert cli.running == False
+        assert cli.running is False
 
     def test_help_command(self, conversational_interface, capsys):
         """Test help command."""
@@ -285,7 +285,7 @@ class TestConversationalCLI:
         cli._handle_settings("settings use_chunking=false")
 
         # Verify boolean conversion
-        assert conversational_interface.get_settings()["use_chunking"] == False
+        assert conversational_interface.get_settings()["use_chunking"] is False
 
     def test_settings_update_error(self, conversational_interface, capsys):
         """Test settings update error handling."""
@@ -442,7 +442,8 @@ class TestConversationalContext:
 
     def test_context_for_generation(self):
         """Test context generation for prompts."""
-        context = ConversationalContext(max_context_length=200)
+        # Use larger context to accommodate conversation history
+        context = ConversationalContext(max_context_length=500)
 
         # Add conversation history
         context.add_turn("Hello", "Hi there!")

@@ -47,85 +47,55 @@ def create_simple_config():
     return config
 
 
-def test_optimizer(optimizer_class, name, **kwargs):
-    """Test a specific optimizer."""
-    print(f"\n🧪 Testing {name}")
-    print("-" * 30)
-
+def test_optimizer():
+    """Test all optimizers with a simple objective."""
     config = create_simple_config()
 
-    try:
-        optimizer = optimizer_class(
-            hyperparams=config, objective_function=simple_objective, **kwargs
-        )
-
-        result = optimizer.optimize()
-
-        best_x = result["best_config"]["x"]
-        best_y = result["best_config"]["y"]
-        best_score = result["best_score"]
-
-        print(f"✅ {name} succeeded!")
-        print(f"   Best point: ({best_x:.3f}, {best_y:.3f})")
-        print(f"   Best score: {best_score:.3f}")
-        print(f"   Distance from optimal (2,3): {np.sqrt((best_x-2)**2 + (best_y-3)**2):.3f}")
-
-        return True
-
-    except Exception as e:
-        print(f"❌ {name} failed: {e}")
-        return False
-
-
-def main():
-    """Test all optimizers."""
-    print("🚀 Testing Advanced Optimizers")
-    print("=" * 40)
-    print("Objective: Minimize (x-2)² + (y-3)²")
-    print("Optimal point: (2, 3)")
-    print("Search space: x,y ∈ [-5, 5]")
-
-    results = {}
-
     # Test Bayesian Optimization
-    results["bayesian"] = test_optimizer(
-        OptunaBayesianOptimizer, "Bayesian Optimization (Optuna)", n_trials=20, maximize=True
+    optimizer = OptunaBayesianOptimizer(
+        hyperparams=config, objective_function=simple_objective, n_trials=20, maximize=True
     )
+    result = optimizer.optimize()
+    best_x = result["best_config"]["x"]
+    best_y = result["best_config"]["y"]
+    distance = np.sqrt((best_x - 2) ** 2 + (best_y - 3) ** 2)
+    assert distance < 1.0, f"Bayesian optimizer too far from optimal: {distance:.3f}"
 
     # Test Particle Swarm Optimization
-    results["pso"] = test_optimizer(
-        ParticleSwarmOptimizer,
-        "Particle Swarm Optimization",
+    optimizer = ParticleSwarmOptimizer(
+        hyperparams=config,
+        objective_function=simple_objective,
         n_particles=10,
         n_iterations=10,
         maximize=True,
     )
+    result = optimizer.optimize()
+    best_x = result["best_config"]["x"]
+    best_y = result["best_config"]["y"]
+    distance = np.sqrt((best_x - 2) ** 2 + (best_y - 3) ** 2)
+    assert distance < 1.0, f"PSO too far from optimal: {distance:.3f}"
 
     # Test Differential Evolution
-    results["de"] = test_optimizer(
-        DifferentialEvolutionOptimizer,
-        "Differential Evolution",
+    optimizer = DifferentialEvolutionOptimizer(
+        hyperparams=config,
+        objective_function=simple_objective,
         population_size=8,
         max_generations=10,
         maximize=True,
     )
-
-    # Summary
-    print(f"\n📊 Summary")
-    print("=" * 20)
-    for optimizer, success in results.items():
-        status = "✅ PASS" if success else "❌ FAIL"
-        print(f"   {optimizer}: {status}")
-
-    total_passed = sum(results.values())
-    print(f"\nTotal: {total_passed}/{len(results)} optimizers working")
-
-    if total_passed == len(results):
-        print("\n🎉 All optimizers are working correctly!")
-        print("You can now use them for hyperparameter optimization.")
-    else:
-        print("\n⚠️ Some optimizers need fixes before use.")
+    result = optimizer.optimize()
+    best_x = result["best_config"]["x"]
+    best_y = result["best_config"]["y"]
+    distance = np.sqrt((best_x - 2) ** 2 + (best_y - 3) ** 2)
+    assert distance < 1.0, f"DE too far from optimal: {distance:.3f}"
 
 
-if __name__ == "__main__":
-    main()
+def test_config_creation():
+    """Test simple config creation."""
+    config = create_simple_config()
+    assert "x" in config.model_params
+    assert "y" in config.model_params
+
+    sample = config.sample_config()
+    assert -5 <= sample["x"] <= 5
+    assert -5 <= sample["y"] <= 5

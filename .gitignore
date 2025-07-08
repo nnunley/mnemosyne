@@ -134,7 +134,6 @@ dmypy.json
 
 # Model checkpoints and trained models
 checkpoints/
-models/
 *.pt
 *.pth
 *.ckpt

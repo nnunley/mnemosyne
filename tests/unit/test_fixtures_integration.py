@@ -17,7 +17,7 @@ class TestFixturesIntegration:
         model = MercuryModel(config=model_config)
 
         assert model.vocab_size == model_config.vocab_size
-        assert model.d_model == model_config.model_dim
+        assert model.d_model == model_config.d_model
 
     def test_model_forward_pass(
         self, mercury_model, sample_tokens, sample_timesteps, assert_tensor
@@ -58,7 +58,7 @@ class TestFixturesIntegration:
         # Before DRY: Repeated validation logic
         # After DRY: Centralized validation in config class
 
-        config = ModelConfig(model_dim=63, num_heads=8)  # Invalid: not divisible
+        config = ModelConfig(d_model=63, num_heads=8)  # Invalid: not divisible
 
         try:
             config.validate()

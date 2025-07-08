@@ -97,20 +97,26 @@ class TreeSitterMaskGenerator:
         parser = Parser()
 
         # Load language library (requires tree-sitter-{language} package)
-        if language == "python":
-            from tree_sitter_python import language_python
+        try:
+            if language == "python":
+                from tree_sitter_python import language_python
 
-            parser.set_language(language_python())
-        elif language == "javascript":
-            from tree_sitter_javascript import language_javascript
+                parser.set_language(language_python())
+            elif language == "javascript":
+                from tree_sitter_javascript import language_javascript
 
-            parser.set_language(language_javascript())
-        elif language == "java":
-            from tree_sitter_java import language_java
+                parser.set_language(language_javascript())
+            elif language == "java":
+                from tree_sitter_java import language_java
 
-            parser.set_language(language_java())
-        else:
-            raise ValueError(f"Unsupported language: {language}")
+                parser.set_language(language_java())
+            else:
+                raise ValueError(f"Unsupported language: {language}")
+        except ImportError as e:
+            # If tree-sitter language library is not available, raise error
+            raise ImportError(
+                f"tree-sitter-{language} not installed. Run: pip install tree-sitter-{language}"
+            ) from e
 
         return parser
 
@@ -383,18 +389,18 @@ class CodeAwareMasking:
 
     def _docstring_strategy(self, tokens, mask_ratio, language):
         """Preferentially mask docstrings and comments."""
-        # Implementation would identify and mask documentation
-        pass
+        # For now, fall back to syntax-aware strategy
+        return self._syntax_aware_strategy(tokens, mask_ratio, language)
 
     def _function_body_strategy(self, tokens, mask_ratio, language):
         """Mask function bodies while preserving signatures."""
-        # Implementation would identify function bodies
-        pass
+        # For now, fall back to syntax-aware strategy
+        return self._syntax_aware_strategy(tokens, mask_ratio, language)
 
     def _import_aware_strategy(self, tokens, mask_ratio, language):
         """Preserve import statements while masking other code."""
-        # Implementation would avoid masking imports
-        pass
+        # For now, fall back to syntax-aware strategy
+        return self._syntax_aware_strategy(tokens, mask_ratio, language)
 
     def _mixed_strategy(self, tokens, mask_ratio, language):
         """Mix different strategies for robust training."""

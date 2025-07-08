@@ -3,10 +3,13 @@ Enhanced hyperparameter optimizers with state-of-the-art non-linear methods.
 """
 
 import logging
-from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
+
+try:
+    import optuna
+except ImportError:
+    optuna = None
 
 logger = logging.getLogger(__name__)
 
@@ -23,9 +26,7 @@ class OptunaBayesianOptimizer:
 
     def optimize(self):
         """Run Bayesian optimization with Optuna."""
-        try:
-            import optuna
-        except ImportError:
+        if optuna is None:
             raise ImportError("Please install optuna: pip install optuna")
 
         direction = "maximize" if self.maximize else "minimize"

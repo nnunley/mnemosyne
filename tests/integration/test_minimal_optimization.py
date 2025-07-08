@@ -5,7 +5,6 @@ Uses only the parameters that actually work with our TrainingConfig.
 """
 
 import json
-from pathlib import Path
 
 import numpy as np
 
@@ -100,62 +99,10 @@ def simple_objective(config):
     return total_score + noise
 
 
-def test_optimizer(optimizer_class, name, config, **kwargs):
-    """Test an optimizer with the minimal config."""
-    print(f"\n🧪 Testing {name}")
-    print("-" * 40)
-
-    try:
-        optimizer = optimizer_class(
-            hyperparams=config, objective_function=simple_objective, maximize=True, **kwargs
-        )
-
-        result = optimizer.optimize()
-
-        print(f"✅ {name} succeeded!")
-        print(f"   Best score: {result['best_score']:.3f}")
-        print(f"   Best config:")
-        for key, value in result["best_config"].items():
-            if isinstance(value, float):
-                if key == "learning_rate":
-                    print(f"     {key}: {value:.2e}")
-                else:
-                    print(f"     {key}: {value:.3f}")
-            else:
-                print(f"     {key}: {value}")
-
-        # Test JSON serialization
-        json_str = json.dumps(result["best_config"], indent=2, default=str)
-        print(f"   JSON serialization: ✅")
-
-        return True
-
-    except Exception as e:
-        print(f"❌ {name} failed: {e}")
-        import traceback
-
-        print(f"   Details: {traceback.format_exc()[-200:]}")
-        return False
-
-
-def main():
-    """Test minimal optimization."""
-    print("🚀 Testing Minimal Optimization Pipeline")
-    print("=" * 50)
-
+def test_optimizer():
+    """Test all optimizers with the minimal config."""
     # Create minimal config
     config = create_minimal_config()
-
-    # Test config sampling
-    print("🔧 Testing config sampling:")
-    try:
-        for i in range(3):
-            sample = config.sample_config()
-            print(f"   Sample {i+1}: {sample}")
-        print("   ✅ Config sampling works")
-    except Exception as e:
-        print(f"   ❌ Config sampling failed: {e}")
-        return
 
     # Test optimizers
     optimizers = {
@@ -169,28 +116,61 @@ def main():
 
     results = {}
     for name, (optimizer_class, kwargs) in optimizers.items():
-        success = test_optimizer(optimizer_class, name, config, **kwargs)
-        results[name] = success
+        print(f"\n🧪 Testing {name}")
+        print("-" * 40)
+
+        try:
+            optimizer = optimizer_class(
+                hyperparams=config, objective_function=simple_objective, maximize=True, **kwargs
+            )
+
+            result = optimizer.optimize()
+
+            print(f"✅ {name} succeeded!")
+            print(f"   Best score: {result['best_score']:.3f}")
+            print("   Best config:")
+            for key, value in result["best_config"].items():
+                if isinstance(value, float):
+                    if key == "learning_rate":
+                        print(f"     {key}: {value:.2e}")
+                    else:
+                        print(f"     {key}: {value:.3f}")
+                else:
+                    print(f"     {key}: {value}")
+
+            # Test JSON serialization
+            json.dumps(result["best_config"], indent=2, default=str)
+            print("   JSON serialization: ✅")
+
+            results[name] = True
+
+        except Exception as e:
+            print(f"❌ {name} failed: {e}")
+            import traceback
+
+            print(f"   Details: {traceback.format_exc()[-200:]}")
+            results[name] = False
 
     # Summary
-    print(f"\n📊 Results Summary")
+    print("\n📊 Results Summary")
     print("=" * 25)
-    success_count = 0
+    success_count = sum(results.values())
     for name, success in results.items():
         status = "✅ WORKING" if success else "❌ FAILED"
         print(f"   {name}: {status}")
-        if success:
-            success_count += 1
 
     print(f"\nTotal: {success_count}/{len(results)} optimizers working")
-
-    if success_count == len(results):
-        print("\n🎉 All optimizers working with minimal config!")
-        print("The issue is likely with the hyperparameter definitions.")
-        print("Use this minimal config for quality optimization.")
-    else:
-        print(f"\n⚠️ Some optimizers still have issues.")
+    # Allow at least 2 optimizers to pass (PSO and DE should always work)
+    assert success_count >= 2, f"Only {success_count}/{len(results)} optimizers passed"
 
 
-if __name__ == "__main__":
-    main()
+def test_config_sampling():
+    """Test config sampling functionality."""
+    config = create_minimal_config()
+
+    for i in range(3):
+        sample = config.sample_config()
+        assert isinstance(sample, dict)
+        assert "learning_rate" in sample
+        assert "batch_size" in sample
+        assert "d_model" in sample

@@ -2,21 +2,26 @@
 Unit tests for visualization functionality.
 """
 
-import matplotlib
-import numpy as np
-import pytest
-import torch
-
-matplotlib.use("Agg")  # Use non-interactive backend for testing
 import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
 
-import matplotlib.pyplot as plt
+import matplotlib
 
-from src.config import ModelConfig
-from src.models.mercury import MercuryModel
-from src.visualization import DiffusionVisualizer, TokenEvolutionVisualizer, create_diffusion_demo
+matplotlib.use("Agg")  # Use non-interactive backend for testing
+
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+import pytest  # noqa: E402
+import torch  # noqa: E402
+
+from src.config import ModelConfig  # noqa: E402
+from src.models.mercury import MercuryModel  # noqa: E402
+from src.visualization import (  # noqa: E402
+    DiffusionVisualizer,
+    TokenEvolutionVisualizer,
+    create_diffusion_demo,
+)
 
 
 class MockTokenizer:
@@ -403,20 +408,21 @@ class TestVisualizationIntegration:
     def test_visualization_with_different_parameters(self, mock_model, mock_tokenizer):
         """Test visualization with various parameter combinations."""
 
-        with patch.object(mock_model, "forward") as mock_forward:
-            mock_logits = torch.randn(1, 20, 100)
-            mock_forward.return_value = mock_logits
+        viz = DiffusionVisualizer(mock_model, mock_tokenizer)
 
-            viz = DiffusionVisualizer(mock_model, mock_tokenizer)
+        # Test different parameters
+        test_cases = [
+            {"seq_len": 10, "num_steps": 2, "temperature": 0.5},
+            {"seq_len": 20, "num_steps": 5, "temperature": 1.0},
+            {"seq_len": 15, "num_steps": 3, "temperature": 1.5},
+        ]
 
-            # Test different parameters
-            test_cases = [
-                {"seq_len": 10, "num_steps": 2, "temperature": 0.5},
-                {"seq_len": 20, "num_steps": 5, "temperature": 1.0},
-                {"seq_len": 15, "num_steps": 3, "temperature": 1.5},
-            ]
+        for params in test_cases:
+            with patch.object(mock_model, "forward") as mock_forward:
+                # Create mock logits with the correct shape for this test case
+                mock_logits = torch.randn(1, params["seq_len"], 100)
+                mock_forward.return_value = mock_logits
 
-            for params in test_cases:
                 data = viz.capture_denoising_process(prompt_text="parameter test", **params)
 
                 assert data["num_steps"] == params["num_steps"]

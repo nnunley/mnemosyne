@@ -123,7 +123,7 @@ class DiffusionVisualizer:
                 # Sample new tokens
                 new_tokens = torch.multinomial(
                     probs.view(-1, self.model.vocab_size), num_samples=1
-                ).view(1, seq_len)
+                ).view(1, -1)
 
                 # Preserve prompt
                 new_tokens[:, :prompt_length] = prompt_tokens[:, :prompt_length]
@@ -157,7 +157,7 @@ class DiffusionVisualizer:
         """Safely decode tokens to text."""
         try:
             return self.tokenizer.decode(tokens, skip_special_tokens=True)
-        except:
+        except Exception:
             # Fallback for mock tokenizers
             return " ".join([f"tok_{t.item()}" for t in tokens])
 
@@ -302,7 +302,7 @@ class DiffusionVisualizer:
         # Get token strings (fallback for mock tokenizer)
         try:
             top_tokens = [self.tokenizer.decode([idx]) for idx in top_5_indices]
-        except:
+        except Exception:
             top_tokens = [f"tok_{idx.item()}" for idx in top_5_indices]
 
         bars = self.ax_probs.bar(range(5), top_5_probs.numpy())
@@ -416,7 +416,7 @@ class DiffusionVisualizer:
             top_k = 10
             top_probs, _ = torch.topk(probs, k=top_k, dim=-1)
 
-            im = ax.imshow(top_probs.numpy().T, cmap=self.cmap, aspect="auto")
+            ax.imshow(top_probs.numpy().T, cmap=self.cmap, aspect="auto")
             ax.set_title(f"Step {step_idx + 1}\nTimestep: {step_data['timestep']}")
             ax.set_xlabel("Position")
             ax.set_ylabel("Top Tokens")
@@ -504,9 +504,10 @@ class TokenEvolutionVisualizer:
                         evolution_data[pos]["probs"].append(prob_dist)
 
                 # Sample next tokens
+                # probs shape is (1, seq_len, vocab_size)
                 new_tokens = torch.multinomial(
                     probs.view(-1, self.model.vocab_size), num_samples=1
-                ).view(1, seq_len)
+                ).view(1, -1)
 
                 new_tokens[:, :prompt_length] = prompt_tokens[:, :prompt_length]
                 current_tokens = new_tokens
@@ -585,14 +586,12 @@ def create_diffusion_demo(
 
     # Create static summary
     print("Creating static summary...")
-    summary_fig = visualizer.create_static_summary(
-        data, save_path=f"{output_dir}/diffusion_summary.png"
-    )
+    visualizer.create_static_summary(data, save_path=f"{output_dir}/diffusion_summary.png")
 
     # Save animated GIF
     print("Creating animated visualization...")
     if interactive:
-        interactive_fig = visualizer.create_interactive_visualization(data)
+        visualizer.create_interactive_visualization(data)
         plt.show()
 
     # Create GIF
