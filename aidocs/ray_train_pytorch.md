@@ -8,12 +8,12 @@ def train_func():
     # Your model training code here
     model = ...
     model = ray.train.torch.prepare_model(model)
-    
+
     # Data preparation
     data_loader = ray.train.torch.prepare_data_loader(data_loader)
-    
+
     # Training loop with metrics reporting
-    ray.train.report(metrics={"loss": loss.item()}, 
+    ray.train.report(metrics={"loss": loss.item()},
                      checkpoint=ray.train.Checkpoint.from_directory(checkpoint_dir))
 
 # Launch distributed training

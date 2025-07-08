@@ -16,9 +16,7 @@ class TestMercuryTransformer:
 
     def test_init_with_custom_params(self):
         """Test initialization with custom parameters."""
-        model = MercuryTransformer(
-            vocab_size=16000, d_model=256, num_layers=4, num_heads=4
-        )
+        model = MercuryTransformer(vocab_size=16000, d_model=256, num_layers=4, num_heads=4)
         assert model.vocab_size == 16000
         assert model.d_model == 256
         assert model.num_layers == 4

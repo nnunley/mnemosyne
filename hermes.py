@@ -83,7 +83,7 @@ def cli(verbose):
 )
 @click.option("--data-path", type=click.Path(exists=True), help="Path to training data (optional)")
 @click.option("--resume", type=click.Path(exists=True), help="Resume from checkpoint")
-@click.option("--model-dim", type=int, default=512, help="Model dimension (default: 512)")
+@click.option("--d-model", type=int, default=512, help="Model dimension (default: 512)")
 @click.option("--num-layers", type=int, default=6, help="Number of transformer layers (default: 6)")
 @click.option("--num-heads", type=int, default=8, help="Number of attention heads (default: 8)")
 @click.option("--max-seq-len", type=int, default=512, help="Maximum sequence length (default: 512)")
@@ -103,7 +103,7 @@ def train(
     save_dir,
     data_path,
     resume,
-    model_dim,
+    d_model,
     num_layers,
     num_heads,
     max_seq_len,
@@ -140,7 +140,7 @@ def train(
     # Override config with CLI parameters (CLI takes precedence)
     final_config = config_data.copy()
     cli_overrides = {
-        "model_dim": model_dim,
+        "d_model": d_model,
         "num_layers": num_layers,
         "num_heads": num_heads,
         "max_seq_len": max_seq_len,
@@ -160,25 +160,25 @@ def train(
     if "max_seq_len" in final_config and "max_length" not in final_config:
         final_config["max_length"] = final_config["max_seq_len"]
 
-    # Handle legacy d_model -> model_dim conversion from old optimization results
-    if "d_model" in final_config and "model_dim" not in final_config:
-        final_config["model_dim"] = final_config["d_model"]
-        del final_config["d_model"]
+    # Handle legacy model_dim -> d_model conversion from old configs
+    if "model_dim" in final_config and "d_model" not in final_config:
+        final_config["d_model"] = final_config["model_dim"]
+        del final_config["model_dim"]
 
-    # Handle legacy dropout -> dropout_rate conversion
-    if "dropout" in final_config and "dropout_rate" not in final_config:
-        final_config["dropout_rate"] = final_config["dropout"]
-        del final_config["dropout"]
+    # Handle legacy dropout_rate -> dropout conversion
+    if "dropout_rate" in final_config and "dropout" not in final_config:
+        final_config["dropout"] = final_config["dropout_rate"]
+        del final_config["dropout_rate"]
 
     # Separate model and training parameters
     model_params = {
-        "model_dim",
+        "d_model",
         "num_layers",
         "num_heads",
         "max_seq_len",
         "timesteps",
         "schedule_type",
-        "dropout_rate",
+        "dropout",
         "vocab_size",
         "beta_start",
         "beta_end",
@@ -207,7 +207,7 @@ def train(
         click.echo("🔍 Dry run - showing configuration:")
         click.echo("=" * 40)
         click.echo(
-            f"Model: model_dim={model_config_data.get('model_dim', 512)}, layers={model_config_data.get('num_layers', 6)}, heads={model_config_data.get('num_heads', 8)}"
+            f"Model: d_model={model_config_data.get('d_model', 512)}, layers={model_config_data.get('num_layers', 6)}, heads={model_config_data.get('num_heads', 8)}"
         )
         click.echo(
             f"Training: epochs={training_config_data.get('num_epochs', epochs)}, batch_size={training_config_data.get('batch_size', batch_size)}, lr={training_config_data.get('learning_rate', learning_rate)}"
@@ -220,7 +220,7 @@ def train(
 
         model_config = ModelConfig(**model_config_data)
         click.echo(
-            f"📊 Model: model_dim={model_config.model_dim}, layers={model_config.num_layers}, heads={model_config.num_heads}"
+            f"📊 Model: d_model={model_config.d_model}, layers={model_config.num_layers}, heads={model_config.num_heads}"
         )
     else:
         model_config = None
@@ -241,11 +241,24 @@ def train(
             num_epochs=training_config.num_epochs,
             device=training_config.device,
             log_interval=getattr(training_config, "log_interval", 100),
+            gradient_clip_norm=getattr(training_config, "gradient_clip_norm", 1.0),
         )
 
         # Set up dataset first (needed for vocab_size)
-        click.echo(f"📥 Setting up dataset...")
+        click.echo("📥 Setting up dataset...")
+        click.echo("   Loading from HuggingFace... (this may take a few minutes)")
+
+        # Show dataset config
+        click.echo(f"   Dataset: {training_config.dataset_name}")
+        click.echo(f"   Language: {getattr(training_config, 'language', 'python')}")
+        click.echo(f"   Split: {getattr(training_config, 'split', 'train')}")
+
+        import time
+
+        start_time = time.time()
         trainer.setup_dataset()
+        elapsed = time.time() - start_time
+        click.echo(f"   ✅ Dataset ready! ({elapsed:.1f}s)")
 
         # Set up model with dataset-derived vocab_size if needed
         if model_config:
@@ -312,7 +325,13 @@ def optimize():
     "--current-loss", type=float, default=4.45, help="Current baseline loss (default: 4.45)"
 )
 @click.option("--dry-run", is_flag=True, help="Show what would be done without actually optimizing")
-def optimize_quality(strategy, trials, output, target_loss, current_loss, dry_run):
+@click.option(
+    "--use-actual-eval",
+    is_flag=True,
+    default=False,
+    help="Train actual models for evaluation (slower but accurate)",
+)
+def optimize_quality(strategy, trials, output, target_loss, current_loss, dry_run, use_actual_eval):
     """Optimize for model quality (lower loss)."""
 
     click.echo("🎯 Hermes Quality Optimization")
@@ -334,7 +353,9 @@ def optimize_quality(strategy, trials, output, target_loss, current_loss, dry_ru
         if strategy in ["bayesian", "pso", "differential_evolution"]:
             from src.optimization.presets.quality import run_quality_optimization
 
-            results = run_quality_optimization(strategy, trials, output)
+            results = run_quality_optimization(
+                strategy, trials, output, use_actual_eval=use_actual_eval
+            )
         else:
             # For grid/random, use simplified implementation
             if not OPTIMIZATION_AVAILABLE:
@@ -470,7 +491,13 @@ def optimize_quality(strategy, trials, output, target_loss, current_loss, dry_ru
     default=100.0,
     help="Target throughput in tokens/sec (default: 100.0)",
 )
-def optimize_performance(strategy, trials, output, target_throughput):
+@click.option(
+    "--use-actual-eval",
+    is_flag=True,
+    default=False,
+    help="Train actual models for benchmarking (slower but accurate)",
+)
+def optimize_performance(strategy, trials, output, target_throughput, use_actual_eval):
     """Optimize for performance (higher throughput)."""
 
     click.echo("⚡ Hermes Performance Optimization")
@@ -483,7 +510,9 @@ def optimize_performance(strategy, trials, output, target_throughput):
     try:
         from src.optimization.presets.performance import run_performance_optimization
 
-        results = run_performance_optimization(strategy, trials, output)
+        results = run_performance_optimization(
+            strategy, trials, output, use_actual_eval=use_actual_eval
+        )
 
         click.echo(f"\n🎉 Optimization complete!")
         click.echo(f"📊 Results saved to: {output}/performance_results.json")
@@ -496,6 +525,162 @@ def optimize_performance(strategy, trials, output, target_throughput):
                 click.echo(
                     f"📈 Progress: Expected throughput {throughput:.1f} (target: >{target_throughput})"
                 )
+
+    except Exception as e:
+        click.echo(f"❌ Optimization failed: {e}", err=True)
+        sys.exit(1)
+
+
+@optimize.command("f1-quality")
+@click.option(
+    "--strategy",
+    "-s",
+    type=click.Choice(["bayesian", "pso", "differential_evolution"]),
+    default="bayesian",
+    help="Optimization strategy (default: bayesian)",
+)
+@click.option(
+    "--trials", "-t", type=int, default=20, help="Number of optimization trials (default: 20)"
+)
+@click.option(
+    "--output",
+    "-o",
+    type=click.Path(),
+    default="f1_results",
+    help="Output directory for results (default: f1_results)",
+)
+@click.option(
+    "--target-f1",
+    type=float,
+    default=0.7,
+    help="Target F1 score (default: 0.7)",
+)
+def optimize_f1_quality(strategy, trials, output, target_f1):
+    """Optimize for F1 score by training actual models."""
+
+    click.echo("🎯 Hermes F1 Quality Optimization")
+    click.echo("=" * 40)
+    click.echo(f"Target F1: >{target_f1}")
+    click.echo(f"Strategy: {strategy}")
+    click.echo(f"Trials: {trials}")
+    click.echo()
+    click.echo("⚠️  Note: This will train actual models - may take significant time!")
+    click.echo()
+
+    try:
+        from src.optimization.presets.f1_quality import run_f1_optimization
+
+        results = run_f1_optimization(strategy, trials, output)
+
+        click.echo(f"\n🎉 Optimization complete!")
+        click.echo(f"📊 Results saved to: {output}/f1_optimization_results.json")
+
+        if "best_f1_score" in results:
+            f1_score = results["best_f1_score"]
+            if f1_score > target_f1:
+                click.echo(f"🌟 SUCCESS: Best F1 score {f1_score:.4f} > {target_f1}")
+            else:
+                click.echo(f"📈 Progress: Best F1 score {f1_score:.4f} (target: >{target_f1})")
+
+    except Exception as e:
+        click.echo(f"❌ Optimization failed: {e}", err=True)
+        sys.exit(1)
+
+
+@optimize.command("unified")
+@click.option(
+    "--strategy",
+    "-s",
+    type=click.Choice(["bayesian", "pso", "differential_evolution"]),
+    default="bayesian",
+    help="Optimization strategy (default: bayesian)",
+)
+@click.option(
+    "--trials", "-t", type=int, default=20, help="Number of optimization trials (default: 20)"
+)
+@click.option(
+    "--output",
+    "-o",
+    type=click.Path(),
+    default="unified_results",
+    help="Output directory for results (default: unified_results)",
+)
+@click.option(
+    "--focus",
+    type=click.Choice(["quality", "performance", "balanced"]),
+    default="balanced",
+    help="Optimization focus (default: balanced)",
+)
+@click.option(
+    "--objectives",
+    "-obj",
+    multiple=True,
+    default=["loss", "f1_score", "throughput"],
+    help="Objectives to optimize (can specify multiple)",
+)
+@click.option(
+    "--weights",
+    "-w",
+    type=str,
+    help='Weights for objectives as JSON string, e.g. \'{"loss": 0.3, "f1_score": 0.4, "throughput": 0.3}\'',
+)
+def optimize_unified(strategy, trials, output, focus, objectives, weights):
+    """Multi-objective optimization with actual model evaluation."""
+
+    click.echo("🔄 Hermes Unified Multi-Objective Optimization")
+    click.echo("=" * 40)
+    click.echo(f"Focus: {focus}")
+    click.echo(f"Strategy: {strategy}")
+    click.echo(f"Trials: {trials}")
+    click.echo(f"Objectives: {', '.join(objectives)}")
+
+    # Parse weights if provided
+    if weights:
+        try:
+            import json
+
+            weights_dict = json.loads(weights)
+        except json.JSONDecodeError:
+            click.echo("❌ Invalid weights format. Use JSON string.", err=True)
+            sys.exit(1)
+    else:
+        weights_dict = None
+
+    if weights_dict:
+        click.echo(f"Weights: {weights_dict}")
+    click.echo()
+    click.echo("⚠️  Note: This will train actual models - may take significant time!")
+    click.echo()
+
+    try:
+        from src.optimization.presets.unified import run_unified_optimization
+
+        results = run_unified_optimization(
+            strategy=strategy,
+            trials=trials,
+            output_dir=output,
+            objectives=list(objectives),
+            weights=weights_dict,
+            focus=focus,
+        )
+
+        click.echo(f"\n🎉 Optimization complete!")
+        click.echo(f"📊 Results saved to: {output}/unified_optimization_results.json")
+
+        if "best_combined_score" in results:
+            score = results["best_combined_score"]
+            click.echo(f"🏆 Best combined score: {score:.4f}")
+
+            if "metrics" in results:
+                metrics = results["metrics"]
+                for obj in objectives:
+                    if obj in metrics:
+                        if obj == "loss":
+                            click.echo(f"   Loss: {metrics[obj]:.4f}")
+                        elif obj == "f1_score":
+                            click.echo(f"   F1: {metrics[obj]:.4f}")
+                        elif obj == "throughput":
+                            click.echo(f"   Throughput: {metrics[obj]:.1f} tokens/sec")
 
     except Exception as e:
         click.echo(f"❌ Optimization failed: {e}", err=True)

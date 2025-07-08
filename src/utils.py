@@ -3,9 +3,10 @@ Utility functions to eliminate code duplication.
 Provides common validation, device management, and tensor operations.
 """
 
-import torch
-from typing import Union
 from pathlib import Path
+from typing import Union
+
+import torch
 
 
 class ValidationError(Exception):
@@ -109,9 +110,7 @@ class TensorUtils:
     """Utilities for common tensor operations."""
 
     @staticmethod
-    def safe_sample_categorical(
-        logits: torch.Tensor, temperature: float = 1.0
-    ) -> torch.Tensor:
+    def safe_sample_categorical(logits: torch.Tensor, temperature: float = 1.0) -> torch.Tensor:
         """Safely sample from categorical distribution with temperature."""
         if temperature != 1.0:
             logits = logits / temperature
@@ -127,9 +126,7 @@ class TensorUtils:
         return torch.multinomial(probs, num_samples=1).squeeze(-1)
 
     @staticmethod
-    def create_padding_mask(
-        input_ids: torch.Tensor, pad_token_id: int = 0
-    ) -> torch.Tensor:
+    def create_padding_mask(input_ids: torch.Tensor, pad_token_id: int = 0) -> torch.Tensor:
         """Create padding mask for attention."""
         return (input_ids != pad_token_id).unsqueeze(1).unsqueeze(2)
 
@@ -145,9 +142,7 @@ class TensorUtils:
         elif current_length < target_length:
             pad_shape = list(tensor.shape)
             pad_shape[-1] = target_length - current_length
-            padding = torch.full(
-                pad_shape, pad_value, dtype=tensor.dtype, device=tensor.device
-            )
+            padding = torch.full(pad_shape, pad_value, dtype=tensor.dtype, device=tensor.device)
             return torch.cat([tensor, padding], dim=-1)
         else:
             return tensor
@@ -164,9 +159,7 @@ class FileUtils:
         return path
 
     @staticmethod
-    def safe_save_checkpoint(
-        state_dict: dict, checkpoint_path: Union[str, Path]
-    ) -> None:
+    def safe_save_checkpoint(state_dict: dict, checkpoint_path: Union[str, Path]) -> None:
         """Safely save checkpoint with atomic write."""
         checkpoint_path = Path(checkpoint_path)
         temp_path = checkpoint_path.with_suffix(".tmp")
@@ -180,9 +173,7 @@ class FileUtils:
             raise e
 
     @staticmethod
-    def safe_load_checkpoint(
-        checkpoint_path: Union[str, Path], map_location=None
-    ) -> dict:
+    def safe_load_checkpoint(checkpoint_path: Union[str, Path], map_location=None) -> dict:
         """Safely load checkpoint with validation."""
         checkpoint_path = Path(checkpoint_path)
 
@@ -262,9 +253,7 @@ class TextChunk:
         return f"{self.context_before}{self.text}{self.context_after}"
 
     def __repr__(self):
-        return (
-            f"TextChunk(id={self.chunk_id}/{self.total_chunks}, len={len(self.text)})"
-        )
+        return f"TextChunk(id={self.chunk_id}/{self.total_chunks}, len={len(self.text)})"
 
 
 class IntelligentTextChunker:
@@ -396,9 +385,7 @@ class IntelligentTextChunker:
 class ConversationalContext:
     """Manages conversational context for multi-turn interactions."""
 
-    def __init__(
-        self, max_context_length: int = 2048, context_window_ratio: float = 0.3
-    ):
+    def __init__(self, max_context_length: int = 2048, context_window_ratio: float = 0.3):
         self.max_context_length = max_context_length
         self.context_window_ratio = context_window_ratio
         self.conversation_history = []

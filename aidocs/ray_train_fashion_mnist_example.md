@@ -18,27 +18,27 @@ from ray.train.torch import TorchTrainer
 ```python
 def get_dataloaders(batch_size):
     transform = transforms.Compose([
-        transforms.ToTensor(), 
+        transforms.ToTensor(),
         transforms.Normalize((0.28604,), (0.32025,))
     ])
-    
+
     training_data = datasets.FashionMNIST(
         root="~/data",
         train=True,
         download=True,
         transform=transform,
     )
-    
+
     test_data = datasets.FashionMNIST(
         root="~/data",
         train=False,
         download=True,
         transform=transform,
     )
-    
+
     train_dataloader = DataLoader(training_data, batch_size=batch_size, shuffle=True)
     test_dataloader = DataLoader(test_data, batch_size=batch_size)
-    
+
     return train_dataloader, test_dataloader
 ```
 
@@ -71,22 +71,22 @@ def train_func_per_worker(config):
     batch_size = config["batch_size"]
     lr = config["lr"]
     epochs = config["epochs"]
-    
+
     # Get data loaders
     train_dataloader, test_dataloader = get_dataloaders(batch_size=batch_size)
-    
+
     # Prepare data loaders for distributed training
     train_dataloader = ray.train.torch.prepare_data_loader(train_dataloader)
     test_dataloader = ray.train.torch.prepare_data_loader(test_dataloader)
-    
+
     # Create model
     model = NeuralNetwork()
     model = ray.train.torch.prepare_model(model)
-    
+
     # Loss and optimizer
     criterion = nn.CrossEntropyLoss()
     optimizer = torch.optim.SGD(model.parameters(), lr=lr, momentum=0.9)
-    
+
     # Training loop
     for epoch in range(epochs):
         model.train()
@@ -94,12 +94,12 @@ def train_func_per_worker(config):
             # Forward pass
             pred = model(X)
             loss = criterion(pred, y)
-            
+
             # Backward pass
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
-        
+
         # Validation
         model.eval()
         test_loss, correct = 0, 0
@@ -108,10 +108,10 @@ def train_func_per_worker(config):
                 pred = model(X)
                 test_loss += criterion(pred, y).item()
                 correct += (pred.argmax(1) == y).type(torch.float).sum().item()
-        
+
         test_loss /= len(test_dataloader)
         accuracy = correct / len(test_dataloader.dataset)
-        
+
         # Report metrics
         ray.train.report(metrics={
             "loss": test_loss,
@@ -129,25 +129,25 @@ def train_fashion_mnist(num_workers=2, use_gpu=False):
         "epochs": 10,
         "batch_size": 64,
     }
-    
+
     # Scaling configuration
     scaling_config = ScalingConfig(
         num_workers=num_workers,
         use_gpu=use_gpu,
     )
-    
+
     # Create trainer
     trainer = TorchTrainer(
         train_loop_per_worker=train_func_per_worker,
         train_loop_config=train_config,
         scaling_config=scaling_config,
     )
-    
+
     # Start training
     result = trainer.fit()
-    
+
     print(f"Last result: {result.metrics}")
-    
+
     return result
 
 if __name__ == "__main__":

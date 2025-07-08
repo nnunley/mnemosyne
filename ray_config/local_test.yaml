@@ -1,0 +1,31 @@
+# Local Ray configuration for testing
+# This configuration is for local development and testing
+
+cluster_name: mercury-sedd-local
+
+# Simple local provider
+provider:
+    type: local
+
+# Local resources (adjust based on your machine)
+available_node_types:
+    local.default:
+        node_config:
+            resources:
+                CPU: 4
+                memory: 8000000000  # 8GB
+        min_workers: 0
+        max_workers: 0
+
+head_node_type: local.default
+
+# No file mounts needed for local
+file_mounts: {}
+
+# Simple setup
+setup_commands:
+    - echo "Local Ray cluster ready for testing"
+
+# Initialize with status check
+initialization_commands:
+    - ray status

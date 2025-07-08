@@ -63,26 +63,26 @@ class MercuryModel(nn.Module):
         if config is not None:
             config.validate()
             self.vocab_size = config.vocab_size
-            self.d_model = config.model_dim  # Use internal d_model but read from model_dim
+            self.d_model = config.d_model
             self.num_layers = config.num_layers
             self.num_heads = config.num_heads
             self.max_seq_len = config.max_seq_len
             self.timesteps = config.timesteps
             self.schedule_type = config.schedule_type
-            self.dropout = config.dropout_rate  # Use internal dropout but read from dropout_rate
+            self.dropout = config.dropout
             self.beta_start = config.beta_start
             self.beta_end = config.beta_end
         else:
             # Fallback to individual parameters with defaults
             default_config = ModelConfig()
             self.vocab_size = vocab_size or default_config.vocab_size
-            self.d_model = d_model or default_config.model_dim
+            self.d_model = d_model or default_config.d_model
             self.num_layers = num_layers or default_config.num_layers
             self.num_heads = num_heads or default_config.num_heads
             self.max_seq_len = max_seq_len or default_config.max_seq_len
             self.timesteps = timesteps or default_config.timesteps
             self.schedule_type = schedule_type or default_config.schedule_type
-            self.dropout = dropout or default_config.dropout_rate
+            self.dropout = dropout or default_config.dropout
             self.beta_start = beta_start or default_config.beta_start
             self.beta_end = beta_end or default_config.beta_end
 

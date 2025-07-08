@@ -38,6 +38,7 @@ class MercuryTrainer:
         num_epochs: int = 10,
         device: str = "cpu",
         log_interval: int = 100,
+        gradient_clip_norm: Optional[float] = 1.0,
     ):
         """
         Initialize Mercury trainer.
@@ -48,12 +49,14 @@ class MercuryTrainer:
             num_epochs: Number of training epochs
             device: Device to use (cpu, cuda, mps, auto)
             log_interval: How often to log training progress
+            gradient_clip_norm: Max norm for gradient clipping (None to disable)
         """
         self.learning_rate = learning_rate
         self.batch_size = batch_size
         self.num_epochs = num_epochs
         self.device = self._resolve_device(device)
         self.log_interval = log_interval
+        self.gradient_clip_norm = gradient_clip_norm
 
         # Initialize components
         self.model = None
@@ -84,7 +87,7 @@ class MercuryTrainer:
         self,
         config: Optional[ModelConfig] = None,
         vocab_size: Optional[int] = None,
-        model_dim: Optional[int] = None,
+        d_model: Optional[int] = None,
         num_layers: int = 6,
         timesteps: int = 1000,
         **kwargs,
@@ -95,20 +98,21 @@ class MercuryTrainer:
         Args:
             config: ModelConfig object (takes precedence over individual params)
             vocab_size: Size of the vocabulary (if None, inferred from dataset)
-            model_dim: Model dimension (renamed from d_model)
+            d_model: Model dimension
             num_layers: Number of transformer layers
             timesteps: Number of diffusion timesteps
             **kwargs: Additional model parameters
         """
         # Handle legacy d_model parameter from tests
-        if "d_model" in kwargs and model_dim is None:
-            model_dim = kwargs.pop("d_model")
+        # Handle legacy parameter names
+        if "model_dim" in kwargs and d_model is None:
+            d_model = kwargs.pop("model_dim")
 
         # Use config object if provided, otherwise use individual parameters
         if config is not None:
             # Extract parameters from config
             final_vocab_size = vocab_size if vocab_size is not None else config.vocab_size
-            final_model_dim = config.model_dim
+            final_model_dim = config.d_model
             final_num_layers = config.num_layers
             final_timesteps = config.timesteps
 
@@ -116,9 +120,7 @@ class MercuryTrainer:
             model_kwargs = {
                 "num_heads": getattr(config, "num_heads", 8),
                 "max_seq_len": getattr(config, "max_seq_len", 1024),
-                "dropout": getattr(
-                    config, "dropout_rate", 0.1
-                ),  # Map dropout_rate to dropout for MercuryModel
+                "dropout": config.dropout,
                 "schedule_type": getattr(config, "schedule_type", "cosine"),
                 "beta_start": getattr(config, "beta_start", 1e-4),
                 "beta_end": getattr(config, "beta_end", 0.02),
@@ -126,7 +128,7 @@ class MercuryTrainer:
             }
         else:
             final_vocab_size = vocab_size
-            final_model_dim = model_dim if model_dim is not None else 256
+            final_model_dim = d_model if d_model is not None else 256
             final_num_layers = num_layers
             final_timesteps = timesteps
             model_kwargs = kwargs
@@ -141,7 +143,7 @@ class MercuryTrainer:
 
         self.model = MercuryModel(
             vocab_size=final_vocab_size,
-            d_model=final_model_dim,  # Note: MercuryModel still uses d_model internally
+            d_model=final_model_dim,
             num_layers=final_num_layers,
             timesteps=final_timesteps,
             **model_kwargs,
@@ -244,6 +246,13 @@ class MercuryTrainer:
 
         # Backward pass
         loss.backward()
+
+        # Apply gradient clipping if configured
+        if self.gradient_clip_norm is not None:
+            torch.nn.utils.clip_grad_norm_(
+                self.model.parameters(), max_norm=self.gradient_clip_norm
+            )
+
         self.optimizer.step()
 
         return loss

@@ -95,7 +95,7 @@ L_DSE = E[∑_y w_xy * (s_θ(x)_y - p(y|x_0)/p(x|x_0) * log(s_θ(x)_y))]
 
 ### Distributed Training with Ray
 - **Framework**: Ray for distributed training and hyperparameter tuning
-- **Cluster Setup**: 
+- **Cluster Setup**:
   - Head node: Mac M2 (development & coordination)
   - Worker nodes: Linux workstation with 2 GPUs (heavy training)
 - **Data Parallel**: Automatic sharding across GPUs
@@ -109,6 +109,95 @@ Given M2 memory constraints, we'll use:
 2. **CodeSearchNet** - Python portion only
 3. **Synthetic Data** - Simple coding patterns for initial testing
 
+## Memory Optimization Strategy
+
+### M2 Hardware Constraints
+- **Available Memory**: 16GB unified memory (shared between CPU/GPU)
+- **Model Size Target**: 50M parameters (~200MB in fp32, ~100MB in fp16)
+- **Batch Processing**: Dynamic batching based on sequence length
+- **Memory Monitoring**: Real-time tracking during training
+
+### Optimization Techniques
+1. **Gradient Accumulation**:
+   ```python
+   # Effective batch size = micro_batch_size * accumulation_steps
+   accumulation_steps = 4  # For M2
+   micro_batch_size = 2    # Fits in memory
+   ```
+
+2. **Activation Checkpointing**:
+   ```python
+   # Trade compute for memory in transformer layers
+   from torch.utils.checkpoint import checkpoint
+
+   def forward(self, x):
+       for layer in self.layers:
+           x = checkpoint(layer, x)  # Recompute on backward
+       return x
+   ```
+
+3. **Mixed Precision Training**:
+   ```python
+   # Use fp16 for reduced memory usage
+   scaler = torch.cuda.amp.GradScaler()
+   with torch.cuda.amp.autocast():
+       loss = model(batch)
+   ```
+
+4. **Memory Profiling**:
+   ```python
+   # Profile memory usage
+   import torch.profiler
+   with torch.profiler.profile(
+       activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA],
+       profile_memory=True
+   ) as prof:
+       model.train_step(batch)
+   ```
+
+## Performance Benchmarking Framework
+
+### Baseline Metrics
+- **Current Implementation**: Establish baseline before optimization
+- **Target Metrics**:
+  - Perplexity: 25-75% reduction
+  - Speed: 100+ tokens/sec (M2), 500+ (GPU workstation)
+  - Memory: <8GB peak usage on M2
+  - Latency: <100ms for single token generation
+
+### Benchmarking Methodology
+1. **Per-Phase Metrics**:
+   ```python
+   metrics = {
+       'phase': 'score_entropy',
+       'perplexity': 45.2,
+       'tokens_per_sec': 125,
+       'memory_gb': 6.5,
+       'loss': 2.34
+   }
+   ```
+
+2. **A/B Testing Framework**:
+   ```python
+   # Compare implementations
+   results_a = benchmark(model_a, test_data)
+   results_b = benchmark(model_b, test_data)
+   compare_results(results_a, results_b)
+   ```
+
+3. **Automated Regression Detection**:
+   ```python
+   # CI/CD integration
+   if new_metrics['perplexity'] > baseline['perplexity'] * 1.05:
+       raise RegressionError("Performance regression detected")
+   ```
+
+4. **Profiling Tools**:
+   - PyTorch Profiler for GPU/CPU analysis
+   - Memory profiler for allocation tracking
+   - Ray Dashboard for distributed metrics
+   - Custom metrics collection with wandb/tensorboard
+
 ## Implementation Strategy - Test Driven Development (TDD)
 
 ### 1. TDD Approach
@@ -121,8 +210,38 @@ Given M2 memory constraints, we'll use:
 - **Integration Tests**: Test component interactions (model + sampler, training pipeline)
 - **Property Tests**: Test mathematical properties (noise schedule properties, loss convergence)
 - **Performance Tests**: Validate memory usage and speed constraints for M2
+- **Memory Leak Tests**: Detect memory leaks with tracemalloc
+- **Distributed System Tests**: Failure scenarios for Ray cluster
+- **Regression Tests**: Automated performance regression detection
 
-### 3. Test Structure
+### 3. Extended Testing Patterns
+```python
+# Property-based testing with Hypothesis
+from hypothesis import given, strategies as st
+
+@given(st.integers(min_value=1, max_value=1000))
+def test_noise_schedule_properties(timesteps):
+    schedule = NoiseSchedule(timesteps)
+    assert schedule.betas.min() >= 0
+    assert schedule.betas.max() <= 1
+    assert torch.allclose(schedule.alphas + schedule.betas, 1.0)
+
+# Memory leak detection
+import tracemalloc
+tracemalloc.start()
+# ... run training loop ...
+current, peak = tracemalloc.get_traced_memory()
+assert peak < 8 * 1024 * 1024 * 1024  # 8GB limit
+
+# Distributed failure testing
+@pytest.mark.distributed
+def test_worker_failure_recovery():
+    with simulate_worker_failure(worker_id=1):
+        result = distributed_train()
+        assert result.completed_successfully
+```
+
+### 4. Test Structure
 ```
 tests/
 ├── unit/
@@ -218,31 +337,172 @@ requirements.txt                      # Dependencies
 pytest.ini                          # Test configuration
 ```
 
+## Documentation Standards
+
+### Code Documentation
+1. **Module Docstrings**:
+   ```python
+   """
+   Module: diffusion.py
+
+   Implements discrete diffusion schedules using transition matrices.
+   Based on SEDD paper (Lou et al., 2023).
+
+   Key Classes:
+       - NoiseSchedule: Base class for diffusion schedules
+       - UniformSchedule: Q_uniform transition matrix
+       - AbsorbSchedule: Q_absorb with MASK state
+
+   Example:
+       schedule = UniformSchedule(timesteps=1000, vocab_size=32000)
+       noisy = schedule.forward_process(tokens, t=500)
+   """
+   ```
+
+2. **Function Documentation**:
+   ```python
+   def compute_transition_matrix(
+       self,
+       t: float,
+       x: torch.Tensor
+   ) -> torch.Tensor:
+       """
+       Compute transition probabilities exp(σ(t)Q).
+
+       Args:
+           t: Timestep in [0, 1]
+           x: Current token indices [batch_size, seq_len]
+
+       Returns:
+           Transition probabilities [batch_size, seq_len, vocab_size]
+
+       Raises:
+           ValueError: If t outside [0, 1]
+
+       Note:
+           Uses closed-form solution for efficiency.
+           Memory complexity: O(batch_size * seq_len * vocab_size)
+       """
+   ```
+
+3. **API Reference Format**:
+   - Clear type hints for all parameters
+   - Examples for complex functions
+   - Performance characteristics documented
+   - Mathematical formulas in docstrings
+
+### Code Style Guide
+- Follow PEP 8 with 88-character line limit (Black formatter)
+- Use type hints for all public APIs
+- Prefer descriptive names over comments
+- Group imports: stdlib, third-party, local
+- Use dataclasses for configuration objects
+
+## Error Handling and Resilience
+
+### Exception Hierarchy
+```python
+class DiffusionError(Exception):
+    """Base exception for diffusion model errors."""
+
+class TrainingError(DiffusionError):
+    """Errors during training process."""
+
+class SamplingError(DiffusionError):
+    """Errors during generation/sampling."""
+
+class DistributedError(DiffusionError):
+    """Errors in distributed training."""
+```
+
+### Error Handling Patterns
+1. **Graceful Degradation**:
+   ```python
+   try:
+       # Try distributed training
+       result = ray_train(model, data)
+   except DistributedError:
+       logger.warning("Distributed training failed, falling back to single GPU")
+       result = local_train(model, data)
+   ```
+
+2. **Exponential Backoff with Jitter**:
+   ```python
+   @retry(
+       stop=stop_after_attempt(3),
+       wait=wait_exponential(multiplier=1, min=4, max=10),
+       retry=retry_if_exception_type(TransientError)
+   )
+   def fetch_batch(self):
+       return self.data_loader.next()
+   ```
+
+3. **Circuit Breaker Pattern**:
+   ```python
+   class WorkerCircuitBreaker:
+       def __init__(self, failure_threshold=3, timeout=60):
+           self.failures = 0
+           self.threshold = failure_threshold
+           self.timeout = timeout
+           self.last_failure = None
+
+       def call(self, func, *args, **kwargs):
+           if self.is_open():
+               raise CircuitOpenError("Worker circuit breaker is open")
+           try:
+               result = func(*args, **kwargs)
+               self.reset()
+               return result
+           except Exception as e:
+               self.record_failure()
+               raise
+   ```
+
+4. **Health Checks**:
+   ```python
+   @ray.remote
+   class WorkerHealthCheck:
+       async def check_health(self):
+           checks = {
+               'gpu_available': torch.cuda.is_available(),
+               'memory_available': psutil.virtual_memory().percent < 90,
+               'model_loaded': self.model is not None,
+               'last_heartbeat': time.time()
+           }
+           return all(checks.values()), checks
+   ```
+
 ## Next Steps (Enhanced TDD Implementation)
 1. **Phase 1 - Transition Matrices** (Red-Green-Refactor):
    - Write tests for Q_uniform and Q_absorb properties
    - Implement matrices with efficient exp(σQ) computation
    - Refactor for memory efficiency
-   
+   - Add memory profiling tests
+
 2. **Phase 2 - Score Entropy Loss** (Red-Green-Refactor):
    - Write tests for loss positivity and gradients
    - Implement denoising score entropy
    - Refactor for numerical stability
-   
+   - Add gradient clipping and monitoring
+
 3. **Phase 3 - Tweedie Sampling** (Red-Green-Refactor):
    - Write tests for sampling distribution
    - Implement discrete Tweedie formula
    - Refactor for speed optimization
-   
+   - Benchmark against baseline sampling
+
 4. **Phase 4 - Infilling** (Red-Green-Refactor):
    - Write tests for arbitrary masking
    - Implement Bayes rule conditioning
    - Refactor for clean API
-   
+   - Add integration tests for various mask patterns
+
 5. **Integration Testing**:
    - End-to-end training with score entropy
    - Generation quality benchmarks
    - Speed vs quality trade-offs
+   - Distributed system failure scenarios
+   - Memory leak detection across all components
 
 ## Key Innovations from Paper Integration
 - **From Mercury**: Parallel token generation architecture for speed
@@ -258,7 +518,7 @@ pytest.ini                          # Test configuration
 
 ## Expected Performance
 - **Quality**: 25-75% perplexity reduction vs standard diffusion
-- **Speed**: 
+- **Speed**:
   - 100+ tokens/sec on M2 (single device)
   - 500+ tokens/sec on 2x GPU workstation
 - **Scaling**: Near-linear with Ray distributed training

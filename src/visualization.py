@@ -3,15 +3,16 @@ Diffusion process visualization for Mercury model.
 Shows how the model progressively refines responses through denoising.
 """
 
-import numpy as np
-import matplotlib.pyplot as plt
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
 import matplotlib.animation as animation
-from matplotlib.widgets import Slider, Button
+import matplotlib.pyplot as plt
+import numpy as np
+import seaborn as sns
 import torch
 import torch.nn.functional as F
-from typing import List, Dict, Optional, Tuple
-import seaborn as sns
-from pathlib import Path
+from matplotlib.widgets import Button, Slider
 
 from .models.mercury import MercuryModel
 from .utils import ValidationError
@@ -91,9 +92,7 @@ class DiffusionVisualizer:
         self.prompt_tokens = prompt_tokens
 
         # Start from random noise
-        current_tokens = torch.randint(
-            0, self.model.vocab_size, (1, seq_len), device=device
-        )
+        current_tokens = torch.randint(0, self.model.vocab_size, (1, seq_len), device=device)
         current_tokens[:, :prompt_length] = prompt_tokens[:, :prompt_length]
 
         # Clear previous data
@@ -183,9 +182,7 @@ class DiffusionVisualizer:
         )
 
         # Create grid layout
-        gs = self.fig.add_gridspec(
-            3, 2, height_ratios=[2, 1, 0.5], hspace=0.3, wspace=0.3
-        )
+        gs = self.fig.add_gridspec(3, 2, height_ratios=[2, 1, 0.5], hspace=0.3, wspace=0.3)
 
         # Token probability heatmap
         self.ax_heatmap = self.fig.add_subplot(gs[0, :])
@@ -263,9 +260,7 @@ class DiffusionVisualizer:
         prompt_text = self._decode_tokens(self.prompt_tokens[0])
 
         # Highlight prompt vs generated
-        self.ax_text.text(
-            0.02, 0.7, "Prompt:", fontweight="bold", transform=self.ax_text.transAxes
-        )
+        self.ax_text.text(0.02, 0.7, "Prompt:", fontweight="bold", transform=self.ax_text.transAxes)
         self.ax_text.text(
             0.02,
             0.5,
@@ -346,9 +341,7 @@ class DiffusionVisualizer:
         self.step_slider.set_val(frame)
         return []
 
-    def save_visualization_gif(
-        self, output_path: str, fps: int = 2, quality: str = "medium"
-    ):
+    def save_visualization_gif(self, output_path: str, fps: int = 2, quality: str = "medium"):
         """
         Save the visualization as an animated GIF.
 
@@ -400,9 +393,7 @@ class DiffusionVisualizer:
 
         # Select key steps to show
         num_steps_to_show = min(6, len(self.denoising_steps))
-        step_indices = np.linspace(
-            0, len(self.denoising_steps) - 1, num_steps_to_show, dtype=int
-        )
+        step_indices = np.linspace(0, len(self.denoising_steps) - 1, num_steps_to_show, dtype=int)
 
         fig, axes = plt.subplots(2, 3, figsize=(18, 12))
         fig.suptitle(
@@ -489,9 +480,7 @@ class TokenEvolutionVisualizer:
         evolution_data = {pos: {"tokens": [], "probs": []} for pos in target_positions}
 
         # Start from noise
-        current_tokens = torch.randint(
-            0, self.model.vocab_size, (1, seq_len), device=device
-        )
+        current_tokens = torch.randint(0, self.model.vocab_size, (1, seq_len), device=device)
         current_tokens[:, :prompt_length] = prompt_tokens[:, :prompt_length]
 
         # Denoising steps
@@ -524,9 +513,7 @@ class TokenEvolutionVisualizer:
 
         return evolution_data
 
-    def visualize_token_evolution(
-        self, evolution_data: Dict, save_path: Optional[str] = None
-    ):
+    def visualize_token_evolution(self, evolution_data: Dict, save_path: Optional[str] = None):
         """Create visualization of token evolution."""
         num_positions = len(evolution_data)
         fig, axes = plt.subplots(num_positions, 2, figsize=(15, 4 * num_positions))
@@ -622,9 +609,7 @@ def create_diffusion_demo(
     prompt_len = len(tokenizer.encode(prompt))
     target_positions = [prompt_len, prompt_len + 2, prompt_len + 4]
 
-    evolution_data = token_viz.track_token_evolution(
-        prompt, target_positions, num_steps=15
-    )
+    evolution_data = token_viz.track_token_evolution(prompt, target_positions, num_steps=15)
 
     evolution_fig = token_viz.visualize_token_evolution(
         evolution_data, save_path=f"{output_dir}/token_evolution.png"

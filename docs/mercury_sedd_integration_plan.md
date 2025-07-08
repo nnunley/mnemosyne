@@ -28,7 +28,7 @@ We're combining Mercury's ultra-fast parallel generation (1000+ tokens/sec) with
 ```python
 # Add to NoiseSchedule class:
 - Q_uniform matrix (fully connected graph)
-- Q_absorb matrix (MASK absorbing state)  
+- Q_absorb matrix (MASK absorbing state)
 - Efficient exp(σ(t)Q) computation
 - Forward transition probabilities p(x_t|x_0)
 ```
@@ -146,7 +146,7 @@ python -m pytest tests/test_diffusion.py::test_transition_matrices
 # Phase 2 - Train with score entropy
 python train.py --loss=score_entropy --schedule=absorb
 
-# Phase 3 - Compare sampling strategies  
+# Phase 3 - Compare sampling strategies
 python evaluate.py --sampling=tweedie --baseline=current
 
 # Phase 4 - Test infilling

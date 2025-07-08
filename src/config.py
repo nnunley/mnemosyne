@@ -13,11 +13,11 @@ class ModelConfig:
 
     # Core model parameters
     vocab_size: int = 50257  # GPT-2 tokenizer size
-    model_dim: int = 512  # Renamed from d_model for clarity
+    d_model: int = 512  # Model dimension (hidden size)
     num_layers: int = 6
     num_heads: int = 8
     max_seq_len: int = 1024
-    dropout_rate: float = 0.1  # Renamed from dropout for clarity
+    dropout: float = 0.1  # Dropout probability
 
     # Diffusion parameters
     timesteps: int = 1000
@@ -29,7 +29,7 @@ class ModelConfig:
         """Return a small configuration for testing/debugging."""
         return ModelConfig(
             vocab_size=self.vocab_size,
-            model_dim=64,
+            d_model=64,
             num_layers=2,
             num_heads=4,
             max_seq_len=128,
@@ -38,9 +38,9 @@ class ModelConfig:
 
     def validate(self):
         """Validate configuration parameters."""
-        if self.model_dim % self.num_heads != 0:
+        if self.d_model % self.num_heads != 0:
             raise ValueError(
-                f"model_dim ({self.model_dim}) must be divisible by num_heads ({self.num_heads})"
+                f"d_model ({self.d_model}) must be divisible by num_heads ({self.num_heads})"
             )
 
         if self.vocab_size <= 0:
@@ -76,6 +76,9 @@ class TrainingConfig:
     # Checkpointing
     save_interval: int = 1
     checkpoint_dir: str = "checkpoints"
+
+    # Gradient clipping
+    gradient_clip_norm: Optional[float] = 1.0  # None to disable clipping
 
     def validate(self):
         """Validate training configuration."""

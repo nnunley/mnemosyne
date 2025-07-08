@@ -22,7 +22,7 @@ python hermes.py [COMMAND] [OPTIONS]
 
 - `train` - Train diffusion models with various configurations
 - `optimize` - Hyperparameter optimization for quality or performance
-- `demo` - Run demonstrations and visualizations  
+- `demo` - Run demonstrations and visualizations
 - `utils` - Utility commands for setup and maintenance
 
 ## Training Commands

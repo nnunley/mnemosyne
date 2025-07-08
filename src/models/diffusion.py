@@ -16,8 +16,8 @@ class NoiseSchedule:
     """
 
     def __init__(
-        self, 
-        timesteps: int = 1000, 
+        self,
+        timesteps: int = 1000,
         schedule_type: str = "linear",
         beta_start: float = 1e-4,
         beta_end: float = 0.02,
@@ -52,9 +52,7 @@ class NoiseSchedule:
             # Probabilistic Models"
             self._betas = self._cosine_beta_schedule()
         else:
-            raise NotImplementedError(
-                f"Schedule type {self.schedule_type} not implemented"
-            )
+            raise NotImplementedError(f"Schedule type {self.schedule_type} not implemented")
 
         # alpha_t = 1 - beta_t
         self._alphas = 1.0 - self._betas
@@ -75,9 +73,7 @@ class NoiseSchedule:
         """
         steps = self.timesteps + 1
         x = torch.linspace(0, self.timesteps, steps)
-        alphas_cumprod = (
-            torch.cos(((x / self.timesteps) + s) / (1 + s) * math.pi * 0.5) ** 2
-        )
+        alphas_cumprod = torch.cos(((x / self.timesteps) + s) / (1 + s) * math.pi * 0.5) ** 2
         alphas_cumprod = alphas_cumprod / alphas_cumprod[0]
         betas = 1 - (alphas_cumprod[1:] / alphas_cumprod[:-1])
         return torch.clip(betas, 0, 0.999)

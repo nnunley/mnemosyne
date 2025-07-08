@@ -1,0 +1,79 @@
+# Ray cluster configuration for Mercury-SEDD distributed training
+# This configuration sets up a cluster with Mac as head node and Linux workstation as worker
+
+cluster_name: mercury-sedd
+
+# Docker configuration (optional, for containerized deployment)
+docker:
+    image: "rayproject/ray:2.9.0-gpu"
+    container_name: "mercury-sedd-ray"
+    pull_before_run: True
+    run_options:
+        - --gpus all
+
+# Provider configuration
+provider:
+    type: local
+    head_ip: mac.local
+    worker_ips: [workstation.local]
+
+# Authentication (update with your SSH key path)
+auth:
+    ssh_user: ubuntu
+    ssh_private_key: ~/.ssh/id_rsa
+
+# Ray start commands
+head_start_ray_commands:
+    - ray stop
+    - ray start --head --port=6379 --object-manager-port=8076 --autoscaling-config=~/ray_bootstrap_config.yaml
+
+worker_start_ray_commands:
+    - ray stop
+    - ray start --address=$RAY_HEAD_IP:6379 --object-manager-port=8076
+
+# Cluster specification
+available_node_types:
+    ray.head.default:
+        # Head node configuration (Mac M2)
+        node_config:
+            # No GPU on Mac head node
+            resources:
+                CPU: 8
+                memory: 16000000000  # 16GB
+        min_workers: 0
+        max_workers: 0
+
+    ray.worker.gpu:
+        # Worker node configuration (Linux workstation with GPUs)
+        node_config:
+            resources:
+                CPU: 16
+                GPU: 2
+                memory: 64000000000  # 64GB
+        min_workers: 1
+        max_workers: 1
+        # Use GPU instance type
+        worker_setup_commands:
+            - pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu118
+
+# Specify head node type
+head_node_type: ray.head.default
+
+# File mounts (shared directories between nodes)
+file_mounts: {
+    "/home/ray/diffusion_model": "~/development/diffusion_model",
+}
+
+# Cluster-wide setup commands
+setup_commands:
+    - pip install -r /home/ray/diffusion_model/requirements.txt
+    - cd /home/ray/diffusion_model && python scripts/setup_tree_sitter.py
+
+# Commands to run on head node
+head_setup_commands:
+    - pip install jupyter lab
+
+# Initialize commands (run on `ray up`)
+initialization_commands:
+    - echo "Mercury-SEDD Ray cluster initialized"
+    - ray status

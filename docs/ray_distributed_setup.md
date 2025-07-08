@@ -13,7 +13,7 @@ Ray enables distributed training across your Mac M2 and Linux workstation with 2
 ### Head Node (Mac M2)
 - **Role**: Development, coordination, light training
 - **Resources**: 8 CPU cores, 16GB RAM
-- **Use cases**: 
+- **Use cases**:
   - Code development and testing
   - Ray cluster coordination
   - Small-scale experiments

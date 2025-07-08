@@ -57,7 +57,7 @@ def load_data(data_dir="./data"):
 ```python
 def train_cifar(config):
     net = Net(config["l1"], config["l2"])
-    
+
     device = "cpu"
     if torch.cuda.is_available():
         device = "cuda:0"
@@ -71,10 +71,10 @@ def train_cifar(config):
     trainset, testset = load_data()
 
     trainloader = torch.utils.data.DataLoader(
-        trainset, batch_size=config["batch_size"], 
+        trainset, batch_size=config["batch_size"],
         shuffle=True, num_workers=2)
     valloader = torch.utils.data.DataLoader(
-        testset, batch_size=config["batch_size"], 
+        testset, batch_size=config["batch_size"],
         shuffle=False, num_workers=2)
 
     for epoch in range(10):  # Loop over the dataset multiple times
@@ -152,7 +152,7 @@ def main(num_samples=10, max_num_epochs=10, gpus_per_trial=0):
         ),
         param_space=config,
     )
-    
+
     results = tuner.fit()
 
     best_result = results.get_best_result("loss", "min")

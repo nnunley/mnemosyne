@@ -3,13 +3,14 @@ Conversational interface system for Mercury diffusion model.
 Provides high-level interfaces for conversational AI interactions.
 """
 
-import torch
-from typing import Optional, Dict, Any, List
 from pathlib import Path
+from typing import Any, Dict, List, Optional
 
+import torch
+
+from .config import ModelConfig
 from .models.mercury import MercuryModel
 from .utils import ConversationalContext, IntelligentTextChunker, ValidationError
-from .config import ModelConfig
 
 
 class ConversationalInterface:
@@ -94,9 +95,7 @@ class ConversationalInterface:
         temp = temperature if temperature is not None else self.settings["temperature"]
         steps = num_steps if num_steps is not None else self.settings["num_steps"]
         max_len = max_length if max_length is not None else self.max_response_length
-        chunking = (
-            use_chunking if use_chunking is not None else self.settings["use_chunking"]
-        )
+        chunking = use_chunking if use_chunking is not None else self.settings["use_chunking"]
 
         # Validate inputs
         if not user_input.strip():

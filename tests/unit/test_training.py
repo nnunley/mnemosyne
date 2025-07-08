@@ -3,12 +3,13 @@ Test cases for the training script functionality.
 Following TDD approach - these tests will initially fail.
 """
 
-import torch
 from pathlib import Path
 
-from src.training.trainer import MercuryTrainer
+import torch
+
 from src.models.mercury import MercuryModel
 from src.training.dataset import CodeDataset
+from src.training.trainer import MercuryTrainer
 
 
 class TestMercuryTrainer:
@@ -70,9 +71,7 @@ class TestMercuryTrainer:
         """Test that trainer can perform a single training step."""
         trainer = MercuryTrainer(batch_size=2)
         trainer.setup_dataset(max_samples=5, max_length=32)
-        trainer.setup_model(
-            d_model=64, num_layers=2, timesteps=10
-        )  # Auto-infer vocab size
+        trainer.setup_model(d_model=64, num_layers=2, timesteps=10)  # Auto-infer vocab size
         trainer.setup_optimizer()
 
         # Get a batch
@@ -89,9 +88,7 @@ class TestMercuryTrainer:
         """Test that trainer can perform validation."""
         trainer = MercuryTrainer(batch_size=2)
         trainer.setup_dataset(max_samples=5, max_length=32)
-        trainer.setup_model(
-            d_model=64, num_layers=2, timesteps=10
-        )  # Auto-infer vocab size
+        trainer.setup_model(d_model=64, num_layers=2, timesteps=10)  # Auto-infer vocab size
 
         # Get a batch
         batch = next(iter(trainer.train_dataloader))
@@ -213,9 +210,7 @@ class TestTrainingIntegration:
 
         # Use real dataset but small sample
         trainer.setup_dataset(max_samples=8, max_length=32)
-        trainer.setup_model(
-            d_model=64, num_layers=2, timesteps=10
-        )  # Auto-infer vocab size
+        trainer.setup_model(d_model=64, num_layers=2, timesteps=10)  # Auto-infer vocab size
         trainer.setup_optimizer()
 
         # Should be able to train

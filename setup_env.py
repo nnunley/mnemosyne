@@ -3,9 +3,9 @@
 Setup script for Mercury diffusion model development environment using uv.
 """
 
+import os
 import subprocess
 import sys
-import os
 from pathlib import Path
 
 
@@ -33,7 +33,7 @@ def check_uv_installed():
             return True
     except FileNotFoundError:
         pass
-    
+
     print("❌ uv is not installed")
     print("💡 Install uv with: curl -LsSf https://astral.sh/uv/install.sh | sh")
     return False
@@ -43,30 +43,26 @@ def setup_virtual_environment():
     """Set up virtual environment using uv."""
     print("🚀 Setting up Mercury development environment with uv")
     print("=" * 60)
-    
+
     # Check if uv is installed
     if not check_uv_installed():
         return False
-    
+
     # Create virtual environment
     if not run_command("uv venv", "Creating virtual environment"):
         return False
-    
+
     # Install dependencies
     if not run_command("uv pip install -r requirements.txt", "Installing dependencies"):
         return False
-    
+
     # Install development dependencies
-    dev_deps = [
-        "jupyter",
-        "ipykernel", 
-        "notebook"
-    ]
-    
+    dev_deps = ["jupyter", "ipykernel", "notebook"]
+
     for dep in dev_deps:
         if not run_command(f"uv pip install {dep}", f"Installing {dep}"):
             print(f"⚠️  Warning: Failed to install {dep}")
-    
+
     print("\n🎉 Environment setup completed!")
     print("\n📋 Next steps:")
     print("   1. Activate the environment:")
@@ -77,13 +73,13 @@ def setup_virtual_environment():
     print("      uv run python visualization_demo.py --demo basic")
     print("   3. Run tests:")
     print("      uv run pytest tests/ -v")
-    
+
     return True
 
 
 def create_activation_scripts():
     """Create convenience scripts for environment activation."""
-    
+
     # Unix/macOS activation script
     unix_script = """#!/bin/bash
 # Mercury development environment activation script
@@ -113,7 +109,7 @@ else
     exit 1
 fi
 """
-    
+
     # Windows activation script
     windows_script = """@echo off
 REM Mercury development environment activation script
@@ -143,17 +139,17 @@ if exist ".venv" (
     exit /b 1
 )
 """
-    
+
     # Write scripts
     Path("activate_env.sh").write_text(unix_script)
     Path("activate_env.bat").write_text(windows_script)
-    
+
     # Make Unix script executable
     try:
         os.chmod("activate_env.sh", 0o755)
     except:
         pass
-    
+
     print("✅ Created activation scripts:")
     print("   - activate_env.sh (Unix/macOS)")
     print("   - activate_env.bat (Windows)")
@@ -166,8 +162,11 @@ def main():
         if Path(".venv").exists():
             print("✅ Virtual environment exists")
             try:
-                result = subprocess.run([".venv/bin/python", "-c", "import torch; print('✅ PyTorch available')"], 
-                                      capture_output=True, text=True)
+                result = subprocess.run(
+                    [".venv/bin/python", "-c", "import torch; print('✅ PyTorch available')"],
+                    capture_output=True,
+                    text=True,
+                )
                 if result.returncode == 0:
                     print(result.stdout.strip())
                 else:
@@ -177,13 +176,13 @@ def main():
         else:
             print("❌ Virtual environment not found")
         return
-    
+
     # Set up environment
     success = setup_virtual_environment()
-    
+
     if success:
         create_activation_scripts()
-        
+
         print("\n🎯 Quick test - running a simple import check...")
         test_cmd = "uv run python -c \"import torch; import matplotlib; print('✅ Core dependencies working!')\""
         if run_command(test_cmd, "Testing core dependencies"):

@@ -22,22 +22,22 @@ with tempfile.TemporaryDirectory() as temp_checkpoint_dir:
     checkpoint = None
     if train.get_context().get_world_rank() == 0:
         # Save model state
-        torch.save(model.state_dict(), 
+        torch.save(model.state_dict(),
                    os.path.join(temp_checkpoint_dir, "model.pt"))
-        
+
         # Save optimizer state (optional)
-        torch.save(optimizer.state_dict(), 
+        torch.save(optimizer.state_dict(),
                    os.path.join(temp_checkpoint_dir, "optimizer.pt"))
-        
+
         # Save other training state (optional)
         torch.save({
             "epoch": epoch,
             "lr": lr,
             "global_step": global_step
         }, os.path.join(temp_checkpoint_dir, "state.pt"))
-        
+
         checkpoint = Checkpoint.from_directory(temp_checkpoint_dir)
-    
+
     # Report metrics with checkpoint
     train.report({"loss": loss, "accuracy": accuracy}, checkpoint=checkpoint)
 ```
@@ -63,19 +63,19 @@ checkpoint_config = CheckpointConfig(
 def train_func(config):
     # Get checkpoint if resuming
     checkpoint = train.get_checkpoint()
-    
+
     if checkpoint:
         with checkpoint.as_directory() as checkpoint_dir:
             # Load model state
             model.load_state_dict(
                 torch.load(os.path.join(checkpoint_dir, "model.pt"))
             )
-            
+
             # Load optimizer state
             optimizer.load_state_dict(
                 torch.load(os.path.join(checkpoint_dir, "optimizer.pt"))
             )
-            
+
             # Load training state
             state = torch.load(os.path.join(checkpoint_dir, "state.pt"))
             start_epoch = state["epoch"] + 1

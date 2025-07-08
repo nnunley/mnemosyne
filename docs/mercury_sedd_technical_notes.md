@@ -101,7 +101,7 @@ for t in reversed(range(T)):
 ## Common Pitfalls
 
 1. **Numerical Instability**: Log of small ratios → use log_softmax tricks
-2. **Memory Explosion**: Full V×V ratio matrix → compute only needed entries  
+2. **Memory Explosion**: Full V×V ratio matrix → compute only needed entries
 3. **Slow Sampling**: Too many denoising steps → use DDIM-style skipping
 
 ## Validation Checklist
