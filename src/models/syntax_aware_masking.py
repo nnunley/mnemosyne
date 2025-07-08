@@ -3,6 +3,7 @@ Syntax-aware masking using tree-sitter for code generation.
 Based on DiffuCoder's approach to preserving code structure during diffusion.
 """
 
+import logging
 import random
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
@@ -11,6 +12,18 @@ import numpy as np
 import torch
 import tree_sitter
 from tree_sitter import Language, Parser
+
+from src.config import SyntaxMaskingConfig
+
+logger = logging.getLogger(__name__)
+
+# Optional plugin architecture support
+try:
+    from src.models.language_plugins import LanguageParserRegistry, get_registry
+
+    PLUGIN_SUPPORT = True
+except ImportError:
+    PLUGIN_SUPPORT = False
 
 
 @dataclass
@@ -29,70 +42,40 @@ class SyntaxNode:
 class TreeSitterMaskGenerator:
     """Generate syntax-aware masks using tree-sitter parsing."""
 
-    def __init__(self, language: str = "python"):
+    def __init__(self, language: str = "python", config: Optional[SyntaxMaskingConfig] = None):
         self.language = language
+        self.config = config or SyntaxMaskingConfig()
+
+        # Validate that the language is supported in configuration
+        if not self.config.is_language_supported(language):
+            raise ValueError(
+                f"Language '{language}' not supported in configuration. "
+                f"Supported languages: {list(self.config.supported_languages.keys())}"
+            )
+
         self.parser = self._init_parser(language)
 
-        # Define which node types should be masked as complete units
-        self.semantic_units = {
-            "python": {
-                "function_definition",
-                "class_definition",
-                "if_statement",
-                "for_statement",
-                "while_statement",
-                "with_statement",
-                "try_statement",
-                "match_statement",
-                "assignment",
-                "call",
-                "binary_operator",
-                "list_comprehension",
-                "dictionary_comprehension",
-                "lambda",
-                "decorator",
-            },
-            "javascript": {
-                "function_declaration",
-                "class_declaration",
-                "if_statement",
-                "for_statement",
-                "while_statement",
-                "try_statement",
-                "variable_declaration",
-                "call_expression",
-                "arrow_function",
-                "object",
-                "array",
-            },
-            "java": {
-                "method_declaration",
-                "class_declaration",
-                "if_statement",
-                "for_statement",
-                "while_statement",
-                "try_statement",
-                "local_variable_declaration",
-                "method_invocation",
-                "lambda_expression",
-            },
-        }
-
-        # Define node types that should rarely be split
-        self.atomic_units = {
-            "python": {
-                "identifier",
-                "string",
-                "integer",
-                "float",
-                "import_statement",
-                "import_from_statement",
-            }
-        }
+        # Get language-specific configuration
+        lang_config = self.config.get_language_config(language)
+        self.semantic_units = {language: set(lang_config["semantic_units"])}
+        self.atomic_units = {language: set(lang_config["atomic_units"])}
 
     def _init_parser(self, language: str) -> Parser:
         """Initialize tree-sitter parser for the specified language."""
-        # Load language library (requires tree-sitter-{language} package)
+        # Try plugin architecture first if available
+        if PLUGIN_SUPPORT:
+            registry = get_registry()
+            parser = registry.get_parser(language)
+            if parser is not None:
+                logger.debug(
+                    f"Successfully initialized tree-sitter parser for {language} via plugin"
+                )
+                return parser
+            logger.debug(
+                f"Plugin architecture available but no parser for {language}, falling back to direct loading"
+            )
+
+        # Fallback to direct loading
         try:
             if language == "python":
                 from tree_sitter_python import language
@@ -110,11 +93,13 @@ class TreeSitterMaskGenerator:
                 raise ValueError(f"Unsupported language: {language}")
         except ImportError as e:
             # If tree-sitter language library is not available, raise error
+            logger.warning(f"tree-sitter-{language} not available: {e}")
             raise ImportError(
                 f"tree-sitter-{language} not installed. Run: pip install tree-sitter-{language}"
             ) from e
 
         # Create parser with the language
+        logger.debug(f"Successfully initialized tree-sitter parser for {language}")
         parser = Parser(lang)
         return parser
 
@@ -349,17 +334,47 @@ class TreeSitterMaskGenerator:
 class CodeAwareMasking:
     """High-level interface for code-aware masking strategies."""
 
-    def __init__(self, tokenizer, languages=["python", "javascript", "java"]):
+    def __init__(
+        self,
+        tokenizer,
+        config: Optional[SyntaxMaskingConfig] = None,
+        languages: Optional[List[str]] = None,
+    ):
         self.tokenizer = tokenizer
+        self.config = config or SyntaxMaskingConfig()
         self.mask_generators = {}
 
+        # Use provided languages or default from config
+        target_languages = languages or self.config.default_languages
+
+        # Configure logging level
+        log_level = getattr(logging, self.config.log_level)
+        logger.setLevel(log_level)
+
         # Only initialize mask generators for available languages
-        for lang in languages:
+        for lang in target_languages:
             try:
-                self.mask_generators[lang] = TreeSitterMaskGenerator(lang)
+                self.mask_generators[lang] = TreeSitterMaskGenerator(lang, self.config)
+                if self.config.log_language_availability:
+                    logger.info(f"Enabled syntax-aware masking for {lang}")
             except ImportError:
                 # Skip languages without tree-sitter support
+                if self.config.log_language_availability:
+                    logger.debug(f"Skipping {lang}: tree-sitter-{lang} not available")
                 pass
+            except ValueError as e:
+                # Language not configured
+                if self.config.log_language_availability:
+                    logger.warning(f"Skipping {lang}: {e}")
+                pass
+
+        if not self.mask_generators:
+            logger.warning("No tree-sitter parsers available - syntax-aware masking disabled")
+        else:
+            if self.config.log_language_availability:
+                logger.info(
+                    f"Initialized syntax-aware masking for languages: {list(self.mask_generators.keys())}"
+                )
 
         # Masking strategies
         self.strategies = {

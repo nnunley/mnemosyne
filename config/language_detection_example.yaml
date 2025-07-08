@@ -1,0 +1,25 @@
+# Example configuration for language detection from datasets
+
+# Dataset configuration
+dataset:
+  name: "code-search-net/code_search_net"
+  # subset: null  # Optional subset name
+  split: "train"
+  max_samples: 1000
+  language_field: "language"
+
+# Installation preferences
+installation:
+  min_frequency: 5  # Only install if language appears ≥5 times
+  dry_run: false   # Set to true to see what would be installed
+
+# Output configuration
+output:
+  config_file: "detected_languages.yaml"
+  verbose: true
+
+# Manual language overrides (if detection fails)
+manual_languages:
+  - python
+  - javascript
+  - java
