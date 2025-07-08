@@ -92,24 +92,20 @@ class TreeSitterMaskGenerator:
 
     def _init_parser(self, language: str) -> Parser:
         """Initialize tree-sitter parser for the specified language."""
-        # In practice, you'd load the compiled language library
-        # For now, we'll create a placeholder
-        parser = Parser()
-
         # Load language library (requires tree-sitter-{language} package)
         try:
             if language == "python":
-                from tree_sitter_python import language_python
+                from tree_sitter_python import language
 
-                parser.set_language(language_python())
+                lang = tree_sitter.Language(language())
             elif language == "javascript":
-                from tree_sitter_javascript import language_javascript
+                from tree_sitter_javascript import language
 
-                parser.set_language(language_javascript())
+                lang = tree_sitter.Language(language())
             elif language == "java":
-                from tree_sitter_java import language_java
+                from tree_sitter_java import language
 
-                parser.set_language(language_java())
+                lang = tree_sitter.Language(language())
             else:
                 raise ValueError(f"Unsupported language: {language}")
         except ImportError as e:
@@ -118,6 +114,8 @@ class TreeSitterMaskGenerator:
                 f"tree-sitter-{language} not installed. Run: pip install tree-sitter-{language}"
             ) from e
 
+        # Create parser with the language
+        parser = Parser(lang)
         return parser
 
     def create_syntax_aware_mask(
@@ -353,7 +351,15 @@ class CodeAwareMasking:
 
     def __init__(self, tokenizer, languages=["python", "javascript", "java"]):
         self.tokenizer = tokenizer
-        self.mask_generators = {lang: TreeSitterMaskGenerator(lang) for lang in languages}
+        self.mask_generators = {}
+
+        # Only initialize mask generators for available languages
+        for lang in languages:
+            try:
+                self.mask_generators[lang] = TreeSitterMaskGenerator(lang)
+            except ImportError:
+                # Skip languages without tree-sitter support
+                pass
 
         # Masking strategies
         self.strategies = {

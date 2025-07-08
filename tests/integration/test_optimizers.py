@@ -53,18 +53,14 @@ def test_optimizer():
     config = create_simple_config()
 
     # Test Bayesian Optimization
-    try:
-        optimizer = OptunaBayesianOptimizer(
-            hyperparams=config, objective_function=simple_objective, n_trials=20, maximize=True
-        )
-        result = optimizer.optimize()
-        best_x = result["best_config"]["x"]
-        best_y = result["best_config"]["y"]
-        distance = np.sqrt((best_x - 2) ** 2 + (best_y - 3) ** 2)
-        assert distance < 1.0, f"Bayesian optimizer too far from optimal: {distance:.3f}"
-    except ImportError as e:
-        if "optuna" in str(e):
-            pytest.skip("Optuna not installed")
+    optimizer = OptunaBayesianOptimizer(
+        hyperparams=config, objective_function=simple_objective, n_trials=20, maximize=True
+    )
+    result = optimizer.optimize()
+    best_x = result["best_config"]["x"]
+    best_y = result["best_config"]["y"]
+    distance = np.sqrt((best_x - 2) ** 2 + (best_y - 3) ** 2)
+    assert distance < 1.0, f"Bayesian optimizer too far from optimal: {distance:.3f}"
 
     # Test Particle Swarm Optimization
     optimizer = ParticleSwarmOptimizer(
