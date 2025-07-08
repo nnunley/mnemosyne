@@ -17,7 +17,7 @@ Expected outcome: 25-75% perplexity reduction with 100-500+ tokens/sec generatio
 - **Authors**: Samar Khanna, Siddhant Kharbanda, Shufan Li, Harshit Varma, Eric Wang, Sawyer Birnbaum, Ziyang Luo, Yanis Miraoui, Akash Palrecha, Stefano Ermon, Aditya Grover, Volodymyr Kuleshov
 - **Organization**: Inception Labs
 - **ArXiv**: arXiv:2506.17298v1
-- **Key Contributions**: 
+- **Key Contributions**:
   - Parallel token generation architecture
   - 1000+ tokens/sec on H100 GPUs
   - Coarse-to-fine generation approach

@@ -2,11 +2,11 @@
 
 **Inception Labs**
 
-Samar Khanna*, Siddhant Kharbanda*, Shufan Li*, Harshit Varma*, Eric Wang*  
-Sawyer Birnbaum∧, Ziyang Luo∧, Yanis Miraoui∧, Akash Palrecha∧  
-Stefano Ermon♯, Aditya Grover♯, Volodymyr Kuleshov♯  
+Samar Khanna*, Siddhant Kharbanda*, Shufan Li*, Harshit Varma*, Eric Wang*
+Sawyer Birnbaum∧, Ziyang Luo∧, Yanis Miraoui∧, Akash Palrecha∧
+Stefano Ermon♯, Aditya Grover♯, Volodymyr Kuleshov♯
 
-*∧♯equal core, cross-function, senior contributors listed alphabetically.  
+*∧♯equal core, cross-function, senior contributors listed alphabetically.
 hello@inceptionlabs.ai
 
 ## Abstract

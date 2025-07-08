@@ -2,7 +2,7 @@
 
 Aaron Lou¹, Chenlin Meng¹², Stefano Ermon¹
 
-¹Stanford University ²Pika Labs  
+¹Stanford University ²Pika Labs
 Correspondence to: Aaron Lou <aaronlou@stanford.edu>
 
 ## Abstract
