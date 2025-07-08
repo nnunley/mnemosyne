@@ -1,41 +1,72 @@
 # Mercury Diffusion Language Model - Design Document
 
 ## Overview
-Based on the paper "Mercury: Ultra-Fast Language Models Based on Diffusion" by Inception Labs, we'll implement a simplified version of their diffusion-based language model architecture.
+Based on the paper "Mercury: Ultra-Fast Language Models Based on Diffusion" by Inception Labs, we'll implement a simplified version of their diffusion-based language model architecture. Additionally, we'll integrate state-of-the-art techniques from the SEDD (Score Entropy Discrete Diffusion) paper to achieve GPT-2 level quality while maintaining Mercury's speed advantages.
 
-## Key Concepts from the Paper
+## Key Concepts from the Papers
 
-### 1. Diffusion Process
-- **Forward Process**: Starts with clean text data and progressively adds noise over T timesteps
-- **Reverse Process**: Starts with noise and iteratively denoises to generate clean text
+### 1. Mercury - Ultra-Fast Generation
 - **Parallel Generation**: Unlike autoregressive models, generates multiple tokens simultaneously
+- **Coarse-to-Fine**: Iterative refinement process for quality generation
+- **Speed Focus**: 1000+ tokens/sec on modern hardware
 
-### 2. Architecture
+### 2. SEDD - State-of-the-Art Quality
+- **Score Entropy Loss**: Novel training objective specifically designed for discrete diffusion
+- **Concrete Scores**: Models probability ratios p_t(y)/p_t(x) instead of clean data
+- **Discrete Tweedie**: Optimal denoising strategy using learned ratios
+- **Arbitrary Infilling**: Generate from any position without special training
+
+### 3. Unified Architecture
 - **Base**: Transformer architecture (ensures compatibility with existing optimizations)
-- **Training**: Denoising diffusion objective instead of autoregressive loss
+- **Training**: Score entropy loss instead of cross-entropy
+- **Diffusion**: Discrete transition matrices (Q_uniform, Q_absorb) instead of continuous schedules
 - **Context Length**: Support for up to 32k tokens (we'll start smaller)
 
-### 3. Training Objective
-The model minimizes a denoising loss:
+### 4. Training Objectives
+**Mercury's Denoising Loss**:
 ```
 L(x) = -E_t[γ(t) · E_z_t~q log p_θ(x|z_t)]
 ```
 
-## Simplified Implementation Plan
+**SEDD's Score Entropy Loss** (we'll use this):
+```
+L_DSE = E[∑_y w_xy * (s_θ(x)_y - p(y|x_0)/p(x|x_0) * log(s_θ(x)_y))]
+```
 
-### Phase 1: Core Components
-1. **Diffusion Schedule**: Implement noise scheduling (linear/cosine)
-2. **Transformer Backbone**: Use a small transformer for proof-of-concept
-3. **Denoising Network**: Transformer that predicts clean text from noisy input
+## Enhanced Implementation Plan (Mercury + SEDD + Ray)
 
-### Phase 2: Training Infrastructure
-1. **Data Preprocessing**: Tokenization and noise injection
-2. **Training Loop**: Implement diffusion training objective
-3. **Sampling**: Multi-step denoising for generation
+### Phase 0: Ray Infrastructure Setup (Week 0.5)
+1. **Ray Cluster**: Configure Mac as head node, Linux workstation as worker
+2. **Environment Sync**: Ensure consistent Python environments across nodes
+3. **Network Setup**: Configure SSH keys and Ray cluster YAML
+4. **Testing**: Verify Ray can see all GPUs and distribute work
 
-### Phase 3: Generation
-1. **Parallel Sampling**: Generate multiple tokens per step
-2. **Coarse-to-Fine**: Iterative refinement process
+### Phase 1: Foundation - Discrete Transition Matrices (Week 1)
+1. **Transition Matrices**: Implement Q_uniform and Q_absorb for discrete diffusion
+2. **Efficient Computation**: Closed-form solutions for exp(σ(t)Q)
+3. **Forward Process**: Replace continuous schedules with discrete transitions
+4. **Testing**: Verify matrix properties and transition probabilities
+5. **Ray Integration**: Wrap components in Ray actors for distributed compute
+
+### Phase 2: Core Innovation - Score Entropy Loss (Week 2)
+1. **Model Architecture**: Modify transformer to output log probability ratios
+2. **Score Entropy Loss**: Implement denoising score entropy (Eq. 10 from SEDD)
+3. **Training Loop**: Update training with new loss function
+4. **Stability**: Add gradient clipping and warmup strategies
+5. **Ray Train**: Integrate with Ray Train for distributed training
+
+### Phase 3: Optimal Sampling - Tweedie Methods (Week 3)
+1. **Discrete Tweedie**: Implement optimal denoising formula
+2. **τ-Leaping**: Parallel token updates using learned ratios
+3. **Sampling Comparison**: Benchmark vs standard methods
+4. **Quality Metrics**: MAUVE scores for generation evaluation
+5. **Ray Tune**: Hyperparameter search for sampling parameters
+
+### Phase 4: Advanced Features & Scaling (Week 4)
+1. **Arbitrary Infilling**: Conditional generation via Bayes rule
+2. **Flexible Masking**: Support for any position prompting
+3. **Multi-GPU Inference**: Distribute generation across available GPUs
+4. **Production Pipeline**: Ray Serve for model deployment
 
 ## Technical Specifications
 
@@ -45,18 +76,32 @@ L(x) = -E_t[γ(t) · E_z_t~q log p_θ(x|z_t)]
 - **Hidden Size**: 512
 - **Attention Heads**: 8
 - **Vocab Size**: 32k (using pre-trained tokenizer)
+- **Output**: Log probability ratios (not raw logits)
 
 ### Diffusion Parameters
 - **Timesteps**: 1000 (can be reduced for faster training)
-- **Noise Schedule**: Cosine schedule (better than linear)
-- **Sampling Steps**: 50-100 (fewer steps for faster inference)
+- **Transition Matrices**: Q_uniform (fully connected) or Q_absorb (MASK state)
+- **Sampling Steps**: 50-100 with Tweedie (10x fewer than standard)
+- **Score Network**: Outputs ratios p_t(y)/p_t(x) for all token pairs
 
 ### Training Setup
 - **Dataset**: Small coding dataset (The Stack, filtered for Python)
-- **Batch Size**: 8-16 (memory constraints on M2)
+- **Batch Size**: 8-16 (M2) or 32-64 (2x GPU workstation)
 - **Sequence Length**: 512 tokens
 - **Learning Rate**: 1e-4 with warmup
-- **Optimizer**: AdamW
+- **Optimizer**: AdamW with gradient clipping
+- **Loss Function**: Score Entropy (not cross-entropy)
+- **Loss Warmup**: Start with weight 0.1, increase to 1.0
+
+### Distributed Training with Ray
+- **Framework**: Ray for distributed training and hyperparameter tuning
+- **Cluster Setup**: 
+  - Head node: Mac M2 (development & coordination)
+  - Worker nodes: Linux workstation with 2 GPUs (heavy training)
+- **Data Parallel**: Automatic sharding across GPUs
+- **Fault Tolerance**: Automatic checkpointing and recovery
+- **Ray Tune**: Hyperparameter optimization across the cluster
+- **Ray Train**: Distributed training with PyTorch backend
 
 ## Dataset Selection for M2 Hardware
 Given M2 memory constraints, we'll use:
@@ -119,26 +164,37 @@ tests/
 
 ### 5. Test-Driven Evaluation Metrics
 - **Quality**: BLEU score on code generation (with comprehensive test suite)
-- **Speed**: Tokens per second during generation (performance test validation)
-- **Convergence**: Training loss and validation perplexity (property-based tests)
+- **Perplexity**: Target 25-75% reduction vs baseline (SEDD benchmark)
+- **Speed**: Maintain 1000+ tokens/sec (Mercury benchmark)
+- **MAUVE Score**: > 0.95 for conditional generation
+- **Convergence**: Score entropy loss and validation perplexity
 - **Correctness**: All mathematical properties verified through property tests
 
 ## File Structure
 ```
 src/
 ├── models/
-│   ├── transformer.py       # Base transformer
-│   ├── diffusion.py         # Diffusion components
-│   └── mercury.py           # Main model class
+│   ├── transformer.py       # Base transformer with ratio outputs
+│   ├── diffusion.py         # Transition matrices (Q_uniform, Q_absorb)
+│   ├── mercury.py           # Main model class
+│   └── losses.py            # Score entropy loss implementation
 ├── training/
-│   ├── dataset.py           # Data loading
-│   ├── train.py             # Training loop
+│   ├── dataset.py           # Ray-compatible distributed data loading
+│   ├── train.py             # Training loop with score entropy
+│   ├── distributed.py       # Ray Train integration
 │   └── utils.py             # Training utilities
 ├── inference/
-│   ├── sampler.py           # Diffusion sampling
-│   └── generate.py          # Generation interface
+│   ├── sampler.py           # Tweedie sampling methods
+│   ├── generate.py          # Generation interface
+│   ├── infilling.py         # Arbitrary position generation
+│   └── serve.py             # Ray Serve deployment
+├── ray_config/
+│   ├── cluster.yaml         # Ray cluster configuration
+│   ├── tune_config.py       # Hyperparameter search spaces
+│   └── train_config.py      # Distributed training settings
 └── experiments/
-    └── simple_test.py       # Basic functionality test
+    ├── simple_test.py       # Basic functionality test
+    └── distributed_test.py  # Multi-node training test
 
 tests/
 ├── unit/
@@ -162,24 +218,76 @@ requirements.txt                      # Dependencies
 pytest.ini                          # Test configuration
 ```
 
-## Next Steps (TDD Implementation)
-1. Set up the basic project structure with test framework
-2. **Red Phase**: Write failing tests for diffusion schedule
-3. **Green Phase**: Implement minimal diffusion schedule to pass tests
-4. **Refactor Phase**: Improve diffusion schedule implementation
-5. Repeat TDD cycle for each component:
-   - Transformer layers
-   - Mercury model
-   - Training pipeline
-   - Sampling/generation
-6. Integration testing with synthetic data
+## Next Steps (Enhanced TDD Implementation)
+1. **Phase 1 - Transition Matrices** (Red-Green-Refactor):
+   - Write tests for Q_uniform and Q_absorb properties
+   - Implement matrices with efficient exp(σQ) computation
+   - Refactor for memory efficiency
+   
+2. **Phase 2 - Score Entropy Loss** (Red-Green-Refactor):
+   - Write tests for loss positivity and gradients
+   - Implement denoising score entropy
+   - Refactor for numerical stability
+   
+3. **Phase 3 - Tweedie Sampling** (Red-Green-Refactor):
+   - Write tests for sampling distribution
+   - Implement discrete Tweedie formula
+   - Refactor for speed optimization
+   
+4. **Phase 4 - Infilling** (Red-Green-Refactor):
+   - Write tests for arbitrary masking
+   - Implement Bayes rule conditioning
+   - Refactor for clean API
+   
+5. **Integration Testing**:
+   - End-to-end training with score entropy
+   - Generation quality benchmarks
+   - Speed vs quality trade-offs
 
-## Simplifications from Original Paper
+## Key Innovations from Paper Integration
+- **From Mercury**: Parallel token generation architecture for speed
+- **From SEDD**: Score entropy loss for superior quality
+- **Combined**: State-of-the-art quality at unprecedented speed
+
+## Simplifications from Original Papers
 - Much smaller model size (50M vs billions)
-- Simplified noise schedule
-- Basic transformer instead of optimized architecture
 - Single GPU training instead of distributed
 - Limited context length (512 vs 32k)
-- No advanced inference optimizations
+- Simplified inference engine (no custom kernels yet)
+- Basic transformer instead of heavily optimized architecture
 
-This design provides a foundation for understanding diffusion-based language models while remaining feasible for M2 hardware constraints.
+## Expected Performance
+- **Quality**: 25-75% perplexity reduction vs standard diffusion
+- **Speed**: 
+  - 100+ tokens/sec on M2 (single device)
+  - 500+ tokens/sec on 2x GPU workstation
+- **Scaling**: Near-linear with Ray distributed training
+- **Flexibility**: Arbitrary position infilling without special training
+- **Efficiency**: 10x fewer sampling steps with Tweedie
+
+## Ray Configuration Examples
+
+### Cluster Setup (ray_config/cluster.yaml)
+```yaml
+cluster_name: mercury-sedd
+head_node:
+  node_ip: mac.local  # M2 Mac
+  resources: {"CPU": 8, "memory": 16e9}
+worker_nodes:
+  - node_ip: workstation.local
+    resources: {"CPU": 16, "GPU": 2, "memory": 64e9}
+```
+
+### Training Command
+```bash
+# Start Ray cluster
+ray start --head --node-ip-address=mac.local
+
+# Submit distributed training job
+ray submit ray_config/cluster.yaml train.py \
+  --num-gpus=2 \
+  --batch-size=64 \
+  --loss=score_entropy
+```
+
+This enhanced design combines Mercury's speed, SEDD's quality, and Ray's distributed capabilities - enabling efficient training across heterogeneous hardware while maintaining the simplicity needed for research and development.
