@@ -174,7 +174,7 @@ transformers_cache/
 *.jpeg
 *.gif
 *.svg
-*.pdf
+# *.pdf  # Commented out to allow research papers in docs/
 plots/
 figures/
 visualizations/
