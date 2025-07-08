@@ -50,13 +50,20 @@ def test_optimizer_with_preset():
 
     # Available optimizers
     optimizers = {
-        "Bayesian (Optuna)": (OptunaBayesianOptimizer, {"n_trials": 10}),
         "Particle Swarm": (ParticleSwarmOptimizer, {"n_particles": 8, "n_iterations": 5}),
         "Differential Evolution": (
             DifferentialEvolutionOptimizer,
             {"population_size": 6, "max_generations": 5},
         ),
     }
+
+    # Only add Optuna optimizer if available
+    try:
+        import optuna
+
+        optimizers["Bayesian (Optuna)"] = (OptunaBayesianOptimizer, {"n_trials": 10})
+    except ImportError:
+        pass
 
     failed_combinations = []
 

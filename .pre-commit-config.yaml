@@ -28,12 +28,12 @@ repos:
       - id: flake8
         args: ["--max-line-length=100", "--extend-ignore=E203,W503,F401,E501"]
 
-  # - repo: local
-  #   hooks:
-  #     - id: pytest-check
-  #       name: pytest-check
-  #       entry: python -m pytest tests/ -v
-  #       language: system
-  #       pass_filenames: false
-  #       always_run: true
-  #       stages: [pre-commit]
+  - repo: local
+    hooks:
+      - id: pytest-check
+        name: pytest-check
+        entry: python -m pytest tests/ -v
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
