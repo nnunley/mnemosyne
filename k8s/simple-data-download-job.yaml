@@ -1,0 +1,151 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: mnemosyne-simple-data-download
+  namespace: ray-cluster
+spec:
+  template:
+    metadata:
+      name: simple-data-downloader
+    spec:
+      restartPolicy: OnFailure
+      containers:
+      - name: downloader
+        image: python:3.11-slim
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          echo "🚀 Starting simplified Mnemosyne data download..."
+
+          # Install minimal requirements
+          pip install datasets boto3 tqdm
+
+          # Create download script
+          cat > /tmp/simple_download.py << 'EOF'
+          import os
+          import boto3
+          from datasets import load_dataset
+          from tqdm import tqdm
+
+          # S3 client for SeaweedFS
+          s3 = boto3.client(
+              's3',
+              endpoint_url=os.environ.get('S3_ENDPOINT_URL'),
+              aws_access_key_id=os.environ.get('AWS_ACCESS_KEY_ID'),
+              aws_secret_access_key=os.environ.get('AWS_SECRET_ACCESS_KEY')
+          )
+
+          # Create bucket
+          try:
+              s3.create_bucket(Bucket='mnemosyne-data')
+              print("✅ Created mnemosyne-data bucket")
+          except:
+              print("ℹ️ Bucket already exists")
+
+          print("\n📥 Downloading essential datasets...")
+
+          # 1. Tiny Shakespeare (quick test)
+          print("\n📚 Downloading Tiny Shakespeare...")
+          try:
+              import urllib.request
+              url = "https://raw.githubusercontent.com/karpathy/char-rnn/master/data/tinyshakespeare/input.txt"
+              response = urllib.request.urlopen(url)
+              text = response.read().decode('utf-8')
+
+              # Upload to S3
+              s3.put_object(
+                  Bucket='mnemosyne-data',
+                  Key='shakespeare/train.txt',
+                  Body=text.encode('utf-8')
+              )
+              print("✅ Tiny Shakespeare uploaded")
+          except Exception as e:
+              print(f"⚠️ Shakespeare failed: {e}")
+
+          # 2. WikiText-103 (if available)
+          print("\n📖 Downloading WikiText-103...")
+          try:
+              dataset = load_dataset("wikitext", "wikitext-103-v1", split="train")
+
+              # Save first 100k examples
+              texts = []
+              for i, example in enumerate(tqdm(dataset, desc="Processing")):
+                  if i >= 100000:
+                      break
+                  texts.append(example['text'])
+
+              # Upload to S3
+              content = '\n\n'.join(texts)
+              s3.put_object(
+                  Bucket='mnemosyne-data',
+                  Key='wikitext/train.txt',
+                  Body=content.encode('utf-8')
+              )
+              print("✅ WikiText-103 sample uploaded")
+          except Exception as e:
+              print(f"⚠️ WikiText failed: {e}")
+
+          # 3. Python code samples
+          print("\n💻 Downloading Python code samples...")
+          try:
+              dataset = load_dataset("codeparrot/github-code",
+                                   streaming=True,
+                                   split="train",
+                                   languages=["Python"])
+
+              # Collect some Python files
+              codes = []
+              for i, example in enumerate(dataset):
+                  if i >= 10000:
+                      break
+                  if len(example['code']) > 100:  # Skip tiny files
+                      codes.append(example['code'])
+
+              # Upload to S3
+              content = '\n\n# --- NEW FILE ---\n\n'.join(codes)
+              s3.put_object(
+                  Bucket='mnemosyne-data',
+                  Key='code/python_samples.py',
+                  Body=content.encode('utf-8')
+              )
+              print("✅ Python code samples uploaded")
+          except Exception as e:
+              print(f"⚠️ Code samples failed: {e}")
+
+          print("\n📊 Download complete!")
+
+          # List uploaded files
+          try:
+              response = s3.list_objects_v2(Bucket='mnemosyne-data')
+              if 'Contents' in response:
+                  print("\n📦 Available datasets:")
+                  for obj in response['Contents']:
+                      size_mb = obj['Size'] / 1024 / 1024
+                      print(f"  - {obj['Key']} ({size_mb:.1f} MB)")
+          except Exception as e:
+              print(f"Failed to list objects: {e}")
+
+          EOF
+
+          # Run the download
+          python /tmp/simple_download.py
+
+          echo "✅ Data download job completed!"
+
+        resources:
+          requests:
+            cpu: 100m
+            memory: 1Gi
+          limits:
+            cpu: 500m
+            memory: 2Gi
+
+        env:
+        - name: S3_ENDPOINT_URL
+          value: "http://seaweedfs-s3.seaweedfs.svc.cluster.local:8333"
+        - name: AWS_ACCESS_KEY_ID
+          value: "admin"
+        - name: AWS_SECRET_ACCESS_KEY
+          value: "admin_secret"
+        - name: HF_HUB_DISABLE_PROGRESS_BARS
+          value: "0"
