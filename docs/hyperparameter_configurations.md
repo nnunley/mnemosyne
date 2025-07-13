@@ -15,7 +15,7 @@ This document provides a comprehensive overview of all available hyperparameter 
 - **Use Case**: Baseline comparison, initial development
 
 ### 2. Memory Configuration
-- **Purpose**: Titans memory system enabled (Phase 2)
+- **Purpose**: Mnemosyne memory system enabled (Phase 2)
 - **Features**: Test-time learning, episodic memory
 - **Config**: `get_memory_hyperparams()`
 - **Memory Layers**: [2, 5, 8, 11]

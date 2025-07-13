@@ -400,8 +400,8 @@ class RLMemoryController(nn.Module):
 
 
 # Integration with Titans Memory System
-class TitansMemoryWithRL(nn.Module):
-    """Titans memory system with optional RL controller."""
+class MnemosyneMemoryWithRL(nn.Module):
+    """Mnemosyne memory system with optional RL controller."""
 
     def __init__(
         self, memory_config, rl_config: RLMemoryConfig, hidden_dim: int, device: torch.device
@@ -410,7 +410,7 @@ class TitansMemoryWithRL(nn.Module):
         self.memory_config = memory_config
         self.rl_config = rl_config
 
-        # Standard Titans memory components
+        # Standard Mnemosyne memory components
         self.memory_bank = []  # Simplified for example
         self.memory_network = nn.Linear(hidden_dim, hidden_dim)
 
@@ -543,7 +543,7 @@ if __name__ == "__main__":
 
     # Create memory system
     memory_config = type("MemConfig", (), {"capacity": 1000})()
-    memory_system = TitansMemoryWithRL(
+    memory_system = MnemosyneMemoryWithRL(
         memory_config=memory_config, rl_config=rl_config, hidden_dim=768, device=torch.device("cpu")
     )
 

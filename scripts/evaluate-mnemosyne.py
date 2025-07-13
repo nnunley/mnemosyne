@@ -252,7 +252,7 @@ class MnemosyneEvaluator:
         return {"test_cases": results, "overall_accuracy": overall_accuracy}
 
     def evaluate_memory_coherence(self, context_sizes: List[int] = [512, 1024, 2048]) -> Dict:
-        """Evaluate long-term memory coherence using Titans memory."""
+        """Evaluate long-term memory coherence using Mnemosyne memory."""
         print(f"\n🧠 Evaluating memory coherence...")
 
         results = {}
@@ -277,7 +277,7 @@ class MnemosyneEvaluator:
                 max_length=context_size + 200,
                 num_inference_steps=50,
                 temperature=0.8,
-                use_memory=True,  # Enable Titans memory
+                use_memory=True,  # Enable Mnemosyne memory
             )
 
             # Extract continuation

@@ -31,7 +31,7 @@ python scripts/setup_networking.py
 
 ```python
 # This automatically uses the best available connection
-from src.config.titans_config_networked import create_titans_config
+from src.config.mnemosyne_config_networked import create_titans_config
 
 config = create_titans_config("balanced")
 # Ray, MLflow, storage all auto-configured!
@@ -63,7 +63,7 @@ config = create_titans_config("balanced")
 ```
 ~/.titans/network_config.json    # Discovered endpoints
 .env.titans                      # Environment variables
-configs/titans_*.yaml            # Pre-configured setups
+configs/mnemosyne_*.yaml            # Pre-configured setups
 ```
 
 ### Environment Variables
@@ -95,21 +95,21 @@ DOCKER_HOST=ssh://<user>@best-discovered-ip
 
 ```bash
 # Everything uses <lan-subnet> addresses
-python scripts/train_titans.py --config configs/titans_balanced.yaml
+python scripts/train_titans.py --config configs/mnemosyne_balanced.yaml
 ```
 
 ### Working Remotely (Tailscale)
 
 ```bash
 # Same command, but uses 100.x.x.x addresses automatically
-python scripts/train_titans.py --config configs/titans_balanced.yaml
+python scripts/train_titans.py --config configs/mnemosyne_balanced.yaml
 ```
 
 ### Switching Networks
 
 ```python
 # Force refresh network discovery
-from src.config.titans_config_networked import create_titans_config
+from src.config.mnemosyne_config_networked import create_titans_config
 
 config = create_titans_config("balanced")
 config.refresh_networking()  # Rediscover best endpoints
@@ -153,7 +153,7 @@ python scripts/setup_networking.py
 
 ```python
 # Override specific endpoints
-from src.config.titans_config_networked import NetworkAwareTitansConfig
+from src.config.mnemosyne_config_networked import NetworkAwareTitansConfig
 from src.config.network_config import NetworkEndpoint
 
 config = NetworkAwareTitansConfig()

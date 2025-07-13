@@ -58,10 +58,10 @@ This paper introduces a novel neurosymbolic method to improve large language mod
 
 ### 1. Memory-Enhanced Reasoning
 ```python
-# Potential integration with Titans memory system
+# Potential integration with Mnemosyne memory system
 class NeurosymbolicTitansMemory:
     def __init__(self, memory_config, neurosymbolic_dim=512):
-        self.memory = TitansMemory(memory_config)
+        self.memory = MnemosyneMemory(memory_config)
         self.neurosymbolic_encoder = NeurosymbolicEncoder(neurosymbolic_dim)
         self.reasoning_engine = VectorSpaceReasoner()
 
@@ -82,7 +82,7 @@ class NeurosymbolicTitansMemory:
 ```
 
 ### 2. Diffusion + Neurosymbolic Integration
-- **Test-Time Learning**: Combine Titans memory updates with neurosymbolic reasoning
+- **Test-Time Learning**: Combine Mnemosyne memory updates with neurosymbolic reasoning
 - **Rule-Guided Generation**: Use neurosymbolic constraints in diffusion sampling
 - **Enhanced Infilling**: Better logical consistency for arbitrary position generation
 

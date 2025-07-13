@@ -20,7 +20,7 @@ from sentence_transformers import SentenceTransformer
 from torch.utils.data import DataLoader, Dataset
 from tqdm import tqdm
 
-from ..config.titans_config import BenchmarkConfig
+from ..config.mnemosyne_config import BenchmarkConfig
 
 
 @dataclass
@@ -195,9 +195,9 @@ class LongRangeCoherenceDataset(Dataset):
         return {"parts": parts, "values": values, "template_type": idx % len(self.templates)}
 
 
-class TitansBenchmarkSuite:
+class MnemosyneBenchmarkSuite:
     """
-    Comprehensive benchmark suite for evaluating Titans-augmented models.
+    Comprehensive benchmark suite for evaluating Mnemosyne models.
 
     Includes:
     - Standard LLM benchmarks (MMLU, GSM8K, etc.)
@@ -644,7 +644,7 @@ class TitansBenchmarkSuite:
 
 if __name__ == "__main__":
     # Test the benchmark suite
-    from ..config.titans_config import BenchmarkConfig
+    from ..config.mnemosyne_config import BenchmarkConfig
 
     # Create test configuration
     config = BenchmarkConfig(
@@ -657,7 +657,7 @@ if __name__ == "__main__":
     )
 
     # Create benchmark suite
-    benchmark_suite = TitansBenchmarkSuite(config)
+    benchmark_suite = MnemosyneBenchmarkSuite(config)
 
     # Create a dummy model for testing
     class DummyModel(nn.Module):

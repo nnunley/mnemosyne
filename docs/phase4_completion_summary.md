@@ -36,7 +36,7 @@
 # Complete Mnemosyne model now supports:
 config = get_full_hyperparams()
 # ✅ Phase 1: Discrete diffusion (SEDD)
-# ✅ Phase 2: Titans memory system
+# ✅ Phase 2: Mnemosyne memory system
 # ✅ Phase 3: Efficiency optimizations (MLA + MoE)
 # ✅ Phase 4: Neurosymbolic reasoning
 
@@ -179,7 +179,7 @@ python scripts/train-mnemosyne-ray-hpo.py \
 **Mnemosyne is now complete** with all four phases implemented:
 
 1. **Phase 1**: Discrete diffusion (SEDD + Mercury) ✅
-2. **Phase 2**: Titans memory system ✅
+2. **Phase 2**: Mnemosyne memory system ✅
 3. **Phase 3**: Efficiency optimizations (MLA + MoE) ✅
 4. **Phase 4**: Neurosymbolic reasoning ✅
 

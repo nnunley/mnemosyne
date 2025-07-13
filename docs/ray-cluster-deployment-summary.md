@@ -110,7 +110,7 @@ If KubeRay operator crashes:
 
 The Ray cluster is now ready to train the complete Mnemosyne model with:
 - ✅ Discrete diffusion (Phase 1)
-- ✅ Titans memory (Phase 2)
+- ✅ Mnemosyne memory (Phase 2)
 - ✅ Efficiency optimizations (Phase 3)
 - ✅ Neurosymbolic reasoning (Phase 4)
 

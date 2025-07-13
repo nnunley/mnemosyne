@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from scripts.train_mnemosyne import train_step
 from src.data import DiffusionDataCollator, TextDataset, create_dataloaders
 from src.models.mnemosyne_model import MnemosyneConfig, MnemosyneWithDiffusion, get_mnemosyne_small
-from src.models.titans_memory_integrated import IntegratedTitansConfig
+from src.models.mnemosyne_memory_integrated import IntegratedTitansConfig
 
 
 class TestTrainingPipeline:

@@ -59,7 +59,7 @@ class SimplifiedSurpriseConfig:
 
 
 @dataclass
-class SimplifiedTitansConfig:
+class SimplifiedMnemosyneConfig:
     """Streamlined Titans configuration focusing on essential parameters."""
 
     # Model Architecture
@@ -107,7 +107,7 @@ class SimplifiedTitansConfig:
         return cls()  # Uses defaults which are the large settings
 
 
-def migrate_from_complex_config(old_config) -> SimplifiedTitansConfig:
+def migrate_from_complex_config(old_config) -> SimplifiedMnemosyneConfig:
     """Migrate from complex configuration to simplified version."""
     # Map old surprise method to new unified approach
     surprise_method = "adaptive" if old_config.memory_decay_adaptive else "unified"
@@ -126,7 +126,7 @@ def migrate_from_complex_config(old_config) -> SimplifiedTitansConfig:
     memory_integration = integration_map.get(old_config.integration_method, "gate")
 
     # Create simplified config
-    return SimplifiedTitansConfig(
+    return SimplifiedMnemosyneConfig(
         model_dim=old_config.model_dim,
         vocab_size=old_config.vocab_size,
         num_layers=old_config.num_attention_layers,
@@ -145,7 +145,7 @@ def migrate_from_complex_config(old_config) -> SimplifiedTitansConfig:
 
 if __name__ == "__main__":
     # Example usage
-    config = SimplifiedTitansConfig.medium()
+    config = SimplifiedMnemosyneConfig.medium()
     print(f"Model config: {config.model_dim}D, {config.memory_capacity:,} memory slots")
     print(f"Surprise threshold: {config.surprise_config.surprise_threshold}")
 

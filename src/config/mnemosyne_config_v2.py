@@ -109,7 +109,7 @@ class DiffusionConfig:
 
 
 @dataclass
-class TitansConfig:
+class MnemosyneConfig:
     """Main configuration with nested groups."""
 
     model: ModelConfig = field(default_factory=ModelConfig)
@@ -152,13 +152,13 @@ class TitansConfig:
         return params
 
 
-class TitansPresets:
+class MnemosynePresets:
     """Pre-configured settings for common use cases."""
 
     @staticmethod
     def FAST():
         """Fast configuration for experiments."""
-        return TitansConfig(
+        return MnemosyneConfig(
             model=ModelConfig(dim=1024, layers=12, heads=16),
             memory=MemoryConfig(capacity=10_000, update_frequency=500),
             training=TrainingConfig(batch_size=64, num_workers=2),
@@ -168,12 +168,12 @@ class TitansPresets:
     @staticmethod
     def BALANCED():
         """Balanced configuration for general use."""
-        return TitansConfig()  # Uses all defaults
+        return MnemosyneConfig()  # Uses all defaults
 
     @staticmethod
     def ACCURATE():
         """High-quality configuration for research."""
-        return TitansConfig(
+        return MnemosyneConfig(
             model=ModelConfig(dim=4096, layers=32),
             memory=MemoryConfig(capacity=2_000_000, update_frequency=50),
             training=TrainingConfig(batch_size=16, gradient_clip=0.5),
@@ -183,7 +183,7 @@ class TitansPresets:
     @staticmethod
     def DISTRIBUTED():
         """Optimized for distributed training on Ray cluster."""
-        return TitansConfig(
+        return MnemosyneConfig(
             training=TrainingConfig(
                 num_workers=8,
                 resources_per_worker={"CPU": 4, "GPU": 1},
@@ -194,7 +194,7 @@ class TitansPresets:
 
 
 # Ray Tune search space builder
-def build_ray_tune_search_space(base_config: TitansConfig) -> Dict:
+def build_ray_tune_search_space(base_config: MnemosyneConfig) -> Dict:
     """Build Ray Tune search space from config."""
     from ray import tune
 
@@ -209,7 +209,7 @@ def build_ray_tune_search_space(base_config: TitansConfig) -> Dict:
 
 
 # MLflow integration helpers
-def setup_mlflow_tracking(config: TitansConfig):
+def setup_mlflow_tracking(config: MnemosyneConfig):
     """Setup MLflow tracking with config."""
     import mlflow
 
@@ -223,7 +223,7 @@ def setup_mlflow_tracking(config: TitansConfig):
 
 
 # Ray Train integration
-def create_ray_trainer(config: TitansConfig):
+def create_ray_trainer(config: MnemosyneConfig):
     """Create Ray Train trainer with proper configuration."""
     from ray import train
     from ray.train import CheckpointConfig, ScalingConfig
@@ -256,17 +256,17 @@ if __name__ == "__main__":
     # Example usage
 
     # 1. Quick experiment
-    config = TitansPresets.FAST()
+    config = MnemosynePresets.FAST()
     print(f"Fast config: {config.memory.capacity} memory slots")
 
     # 2. Distributed training
-    dist_config = TitansPresets.DISTRIBUTED()
+    dist_config = MnemosynePresets.DISTRIBUTED()
     trainer = create_ray_trainer(dist_config)
 
     # 3. Hyperparameter optimization
     from ray import tune
 
-    search_config = TitansPresets.BALANCED()
+    search_config = MnemosynePresets.BALANCED()
     search_space = build_ray_tune_search_space(search_config)
 
     analysis = tune.run(

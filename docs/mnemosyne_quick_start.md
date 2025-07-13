@@ -13,11 +13,11 @@ Titans adds **memory that learns while generating text** to diffusion models. As
 ## Quick Setup (2 minutes)
 
 ```python
-from src.models.titans_model import TitansDiffusionLM
-from src.config.titans_presets import PRESETS
+from src.models.mnemosyne_model import MnemosyneDiffusionLM
+from src.config.mnemosyne_presets import PRESETS
 
 # Choose a preset based on your needs
-model = TitansDiffusionLM(PRESETS.BALANCED)
+model = MnemosyneDiffusionLM(PRESETS.BALANCED)
 
 # Generate text with memory
 output = model.generate(
@@ -47,7 +47,7 @@ Input Text → Surprise Detection → Memory Storage → Generation
 
 ```python
 # Initialize with balanced settings
-model = TitansDiffusionLM(PRESETS.BALANCED)
+model = MnemosyneDiffusionLM(PRESETS.BALANCED)
 
 # Process a long document
 document = "Chapter 1: The Beginning..." # Your long text
@@ -66,7 +66,7 @@ response = model.continue_text(
 ## Key Parameters (Only What Matters)
 
 ```python
-config = TitansConfig(
+config = MnemosyneConfig(
     # Memory
     memory_capacity=100_000,      # How many things to remember
     surprise_threshold=0.5,       # What's surprising enough to store
@@ -104,7 +104,7 @@ print(f"Important memories: {stats['high_importance_count']}")
 ## Next Steps
 
 1. Try the [example scripts](../examples/)
-2. Read about [advanced configuration](./titans_augmented_diffusion_design.md)
+2. Read about [advanced configuration](./mnemosyne_augmented_diffusion_design.md)
 3. Run [benchmarks](../src/evaluation/) on your data
 
 ---

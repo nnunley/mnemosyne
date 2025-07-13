@@ -51,7 +51,7 @@ def test_titans_config():
     print("=" * 40)
 
     try:
-        from config.titans_config_networked import create_titans_config
+        from config.mnemosyne_config_networked import create_titans_config
 
         # Test different presets
         for preset in ["fast", "balanced"]:
@@ -76,7 +76,7 @@ def test_titans_config():
 
 
 def test_memory_module():
-    """Test Titans memory module (local CPU only)."""
+    """Test Mnemosyne memory module (local CPU only)."""
     print("\n🧠 Testing Titans Memory Module")
     print("=" * 40)
 
@@ -158,7 +158,7 @@ def test_environment_setup():
         # Test config directory
         config_dir = Path(__file__).parent.parent / "configs"
         if config_dir.exists():
-            configs = list(config_dir.glob("titans_*.yaml"))
+            configs = list(config_dir.glob("mnemosyne_*.yaml"))
             print(f"✅ Found {len(configs)} Titans config files")
             for config in configs[:3]:  # Show first 3
                 print(f"   {config.name}")

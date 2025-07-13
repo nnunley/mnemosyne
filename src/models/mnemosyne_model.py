@@ -23,10 +23,10 @@ from .efficiency_optimizations import (
     get_moe_config_base,
     get_moe_config_small,
 )
-from .titans_memory_integrated import (
+from .mnemosyne_memory_integrated import (
     HierarchicalTitansMemory,
     IntegratedTitansConfig,
-    TitansMemoryLayer,
+    MnemosyneMemoryLayer,
 )
 
 
@@ -334,7 +334,7 @@ class MnemosyneModel(nn.Module):
         if config.use_memory and config.memory_layers:
             for layer_idx in config.memory_layers:
                 if layer_idx < config.n_layers:
-                    self.memory_layers[str(layer_idx)] = TitansMemoryLayer(config.memory_config)
+                    self.memory_layers[str(layer_idx)] = MnemosyneMemoryLayer(config.memory_config)
 
         # Output layers
         self.ln_f = nn.LayerNorm(config.d_model, eps=1e-6)

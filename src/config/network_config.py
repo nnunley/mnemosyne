@@ -424,21 +424,21 @@ def get_titans_endpoints() -> Dict[str, str]:
 
 
 # Convenience functions for Titans config integration
-def auto_configure_titans_networking(titans_config):
+def auto_configure_titans_networking(mnemosyne_config):
     """Automatically configure Titans with best network endpoints."""
     endpoints = get_titans_endpoints()
 
     # Update Ray settings
-    if hasattr(titans_config.training, "ray_address"):
-        titans_config.training.ray_address = endpoints["ray_address"]
+    if hasattr(mnemosyne_config.training, "ray_address"):
+        mnemosyne_config.training.ray_address = endpoints["ray_address"]
 
     # Update MLflow settings
-    titans_config.training.mlflow_tracking_uri = endpoints["mlflow_uri"]
+    mnemosyne_config.training.mlflow_tracking_uri = endpoints["mlflow_uri"]
 
     # Update storage settings
-    titans_config.training.checkpoint_dir = endpoints["seaweedfs"] + "/checkpoints"
+    mnemosyne_config.training.checkpoint_dir = endpoints["seaweedfs"] + "/checkpoints"
 
-    return titans_config
+    return mnemosyne_config
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 
 ## Overview
 
-The simplified surprise policy system reduces the complexity of the original Titans memory management while maintaining its core functionality. This redesign focuses on ease of use, better defaults, and adaptive behavior.
+The simplified surprise policy system reduces the complexity of the original Mnemosyne memory management while maintaining its core functionality. This redesign focuses on ease of use, better defaults, and adaptive behavior.
 
 ## Key Improvements
 
@@ -81,14 +81,14 @@ if mean_surprise is low:
 ### Basic Configuration
 
 ```python
-from src.config.simplified_surprise_config import SimplifiedTitansConfig
+from src.config.simplified_surprise_config import SimplifiedMnemosyneConfig
 
 # Use preset configurations
-config = SimplifiedTitansConfig.medium()  # Good for experiments
-config = SimplifiedTitansConfig.large()   # Production ready
+config = SimplifiedMnemosyneConfig.medium()  # Good for experiments
+config = SimplifiedMnemosyneConfig.large()   # Production ready
 
 # Or customize
-config = SimplifiedTitansConfig(
+config = SimplifiedMnemosyneConfig(
     model_dim=2048,
     memory_capacity=100_000,
     surprise_config=SimplifiedSurpriseConfig(
@@ -139,7 +139,7 @@ Use the migration script to convert existing configurations:
 
 ```bash
 python scripts/migrate_to_simplified_config.py \
-    --config configs/titans_config.yaml \
+    --config configs/mnemosyne_config.yaml \
     --checkpoint checkpoints/model.pt \
     --output-dir migrated/
 ```
@@ -175,4 +175,4 @@ The simplified system maintains the same performance characteristics:
 
 ## Summary
 
-The simplified surprise policy reduces configuration complexity by 60% while maintaining full functionality through intelligent defaults and adaptive behavior. It's the recommended approach for new projects using Titans memory.
+The simplified surprise policy reduces configuration complexity by 60% while maintaining full functionality through intelligent defaults and adaptive behavior. It's the recommended approach for new projects using Mnemosyne memory.

@@ -15,12 +15,12 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from .titans_rl_memory import RLMemoryConfig, RLMemoryController
+from .mnemosyne_rl_memory import RLMemoryConfig, RLMemoryController
 
 
 @dataclass
 class IntegratedTitansConfig:
-    """Configuration for integrated Titans memory system."""
+    """Configuration for integrated Mnemosyne memory system."""
 
     # Memory dimensions
     memory_capacity: int = 100000
@@ -235,9 +235,9 @@ class NeuralMemoryBank(nn.Module):
         self.current_timestep += 1
 
 
-class TitansMemoryLayer(nn.Module):
+class MnemosyneMemoryLayer(nn.Module):
     """
-    A transformer layer enhanced with Titans memory.
+    A transformer layer enhanced with Mnemosyne memory.
     Can be inserted into existing transformer architectures.
     """
 
@@ -385,7 +385,7 @@ class HierarchicalTitansMemory(nn.Module):
 
         if not config.use_hierarchical_memory:
             # Single memory layer
-            self.memory_layers = nn.ModuleList([TitansMemoryLayer(config)])
+            self.memory_layers = nn.ModuleList([MnemosyneMemoryLayer(config)])
         else:
             # Multiple memory layers for different time scales
             self.memory_layers = nn.ModuleList()
@@ -402,7 +402,7 @@ class HierarchicalTitansMemory(nn.Module):
                     use_rl_controller=config.use_rl_controller and level == 0,
                     rl_config=config.rl_config if level == 0 else None,
                 )
-                self.memory_layers.append(TitansMemoryLayer(level_config))
+                self.memory_layers.append(MnemosyneMemoryLayer(level_config))
 
         # Aggregation layer
         if config.use_hierarchical_memory:
@@ -454,7 +454,7 @@ def create_titans_memory_layer(
     hierarchical: bool = False,
 ) -> nn.Module:
     """
-    Create a Titans memory layer with sensible defaults.
+    Create a Mnemosyne memory layer with sensible defaults.
 
     Args:
         memory_dim: Dimension of memory vectors
@@ -475,7 +475,7 @@ def create_titans_memory_layer(
     if hierarchical:
         return HierarchicalTitansMemory(config)
     else:
-        return TitansMemoryLayer(config)
+        return MnemosyneMemoryLayer(config)
 
 
 # Example usage

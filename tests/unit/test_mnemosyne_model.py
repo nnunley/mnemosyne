@@ -30,7 +30,7 @@ from src.models.mnemosyne_model import (
     get_mnemosyne_large,
     get_mnemosyne_small,
 )
-from src.models.titans_memory_integrated import IntegratedTitansConfig
+from src.models.mnemosyne_memory_integrated import IntegratedTitansConfig
 
 
 class TestMnemosyneConfig:

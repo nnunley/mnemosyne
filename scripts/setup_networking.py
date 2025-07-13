@@ -18,7 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from config.network_config import NetworkManager, get_titans_endpoints
-from config.titans_config_networked import create_titans_config
+from config.mnemosyne_config_networked import create_titans_config
 
 
 def check_tailscale():
@@ -103,7 +103,7 @@ def create_sample_config():
     for preset in presets:
         config = create_titans_config(preset)
 
-        config_file = config_dir / f"titans_{preset}.yaml"
+        config_file = config_dir / f"mnemosyne_{preset}.yaml"
 
         # Convert to dict for saving
         from dataclasses import asdict
@@ -168,7 +168,7 @@ def main():
         print("\nNext steps:")
         print("1. source .env.titans")
         print(
-            "2. python -c 'from src.config.titans_config_networked import create_titans_config; print(create_titans_config(\"balanced\"))'"
+            "2. python -c 'from src.config.mnemosyne_config_networked import create_titans_config; print(create_titans_config(\"balanced\"))'"
         )
         print("3. Start training with: python scripts/train_titans.py")
     else:

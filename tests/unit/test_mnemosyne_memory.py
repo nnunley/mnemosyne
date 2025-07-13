@@ -1,5 +1,5 @@
 """
-Unit tests for Titans memory system.
+Unit tests for Mnemosyne memory system.
 
 Tests cover:
 - Neural memory bank operations
@@ -19,14 +19,14 @@ import torch.nn as nn
 # Add src to path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
-from src.models.titans_memory_integrated import (
+from src.models.mnemosyne_memory_integrated import (
     HierarchicalTitansMemory,
     IntegratedTitansConfig,
     NeuralMemoryBank,
-    TitansMemoryLayer,
+    MnemosyneMemoryLayer,
     create_titans_memory_layer,
 )
-from src.models.titans_memory_preconditioning import (
+from src.models.mnemosyne_memory_preconditioning import (
     CurriculumMemoryTrainer,
     MemoryMetaLearner,
     MemoryPreconditioningConfig,
@@ -34,13 +34,13 @@ from src.models.titans_memory_preconditioning import (
     MemoryRobustnessTrainer,
     PreconditionedTitansMemory,
 )
-from src.models.titans_rl_memory import (
+from src.models.mnemosyne_rl_memory import (
     MemoryPolicyNetwork,
     MemoryStateEncoder,
     ReplayBuffer,
     RLMemoryConfig,
     RLMemoryController,
-    TitansMemoryWithRL,
+    MnemosyneMemoryWithRL,
 )
 
 
@@ -177,7 +177,7 @@ class TestNeuralMemoryBank:
 
 
 class TestTitansMemoryLayer:
-    """Test Titans memory layer integration."""
+    """Test Mnemosyne memory layer integration."""
 
     @pytest.fixture
     def memory_layer(self):
@@ -185,7 +185,7 @@ class TestTitansMemoryLayer:
         config = IntegratedTitansConfig(
             memory_capacity=100, memory_dim=256, memory_heads=8, memory_threshold=0.3
         )
-        return TitansMemoryLayer(config)
+        return MnemosyneMemoryLayer(config)
 
     def test_forward_pass(self, memory_layer):
         """Test memory layer forward pass."""
@@ -430,7 +430,7 @@ class TestFactoryFunctions:
             memory_dim=256, use_rl=False, enable_test_time=True, hierarchical=False
         )
 
-        assert isinstance(memory, TitansMemoryLayer)
+        assert isinstance(memory, MnemosyneMemoryLayer)
         assert memory.config.memory_dim == 256
 
     def test_create_rl_memory(self):
@@ -484,7 +484,7 @@ class TestMemoryIntegrationScenarios:
         config = IntegratedTitansConfig(
             memory_capacity=10000, memory_dim=768, use_compressed_memory=True
         )
-        memory_layer = TitansMemoryLayer(config)
+        memory_layer = MnemosyneMemoryLayer(config)
 
         # Fill memory
         for _ in range(100):

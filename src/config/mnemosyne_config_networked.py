@@ -9,13 +9,13 @@ from dataclasses import dataclass, field
 from typing import Dict, Optional
 
 from .network_config import get_network_manager, get_titans_endpoints
-from .titans_config_v2 import (
+from .mnemosyne_config_v2 import (
     DiffusionConfig,
     MemoryConfig,
     ModelConfig,
     OptimizationConfig,
-    TitansConfig,
-    TitansPresets,
+    MnemosyneConfig,
+    MnemosynePresets,
     TrainingConfig,
 )
 
@@ -53,7 +53,7 @@ class NetworkAwareTrainingConfig(TrainingConfig):
 
 
 @dataclass
-class NetworkAwareTitansConfig(TitansConfig):
+class NetworkAwareTitansConfig(MnemosyneConfig):
     """Titans config with automatic network discovery."""
 
     training: NetworkAwareTrainingConfig = field(default_factory=NetworkAwareTrainingConfig)

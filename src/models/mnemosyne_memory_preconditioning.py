@@ -307,7 +307,7 @@ class MemoryRobustnessTrainer:
 
 class PreconditionedTitansMemory(nn.Module):
     """
-    Titans memory with preconditioning capabilities.
+    Mnemosyne memory with preconditioning capabilities.
     """
 
     def __init__(

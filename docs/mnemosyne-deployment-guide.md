@@ -2,7 +2,7 @@
 
 ## Overview
 
-This guide covers the complete deployment and training pipeline for Mnemosyne, our state-of-the-art diffusion language model combining SEDD, Mercury, Titans memory, and neurosymbolic reasoning.
+This guide covers the complete deployment and training pipeline for Mnemosyne, our state-of-the-art diffusion language model combining SEDD, Mercury, Mnemosyne memory, and neurosymbolic reasoning.
 
 ## Architecture Summary
 

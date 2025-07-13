@@ -116,20 +116,20 @@ class DeepSeekMoELayer(nn.Module):
 
 ### 1. Memory-Efficient Attention for Long Contexts
 ```python
-# Integration with Titans memory system
-class TitansMLAMemory:
-    def __init__(self, titans_config, mla_config):
-        self.titans_memory = TitansMemory(titans_config)
+# Integration with Mnemosyne memory system
+class MnemosyneMLAMemory:
+    def __init__(self, mnemosyne_config, mla_config):
+        self.mnemosyne_memory = MnemosyneMemory(mnemosyne_config)
         self.mla_attention = MultiHeadLatentAttention(**mla_config)
 
     def process_long_context(self, input_tokens, memory_state):
         # Use MLA for efficient attention over long sequences
         attention_out, kv_latent = self.mla_attention(input_tokens)
 
-        # Store compressed representations in Titans memory
+        # Store compressed representations in Mnemosyne memory
         surprise_score = self.compute_surprise(attention_out, memory_state)
         if surprise_score > self.surprise_threshold:
-            self.titans_memory.store(kv_latent, importance=surprise_score)
+            self.mnemosyne_memory.store(kv_latent, importance=surprise_score)
 
         return attention_out
 ```
@@ -154,8 +154,8 @@ class MemorySpecializedExperts:
 ### 3. Efficient Training with Sparse Memory Updates
 ```python
 class SparseMemoryTraining:
-    def __init__(self, titans_config, sparsity_ratio=0.1):
-        self.memory = TitansMemory(titans_config)
+    def __init__(self, mnemosyne_config, sparsity_ratio=0.1):
+        self.memory = MnemosyneMemory(mnemosyne_config)
         self.sparsity_ratio = sparsity_ratio
 
     def sparse_memory_update(self, batch_data):
@@ -174,7 +174,7 @@ class SparseMemoryTraining:
 
 ### Phase 1: MLA Integration
 1. **Compressed Memory Storage**
-   - Use MLA-style compression for Titans memory representations
+   - Use MLA-style compression for Mnemosyne memory representations
    - Reduce memory footprint while preserving information quality
 
 2. **Long Context Handling**
@@ -229,7 +229,7 @@ class DeepSeekTitansConfig:
 
 ## Research Questions
 
-1. **Memory-Attention Synergy**: How can MLA compression enhance Titans memory storage efficiency?
+1. **Memory-Attention Synergy**: How can MLA compression enhance Mnemosyne memory storage efficiency?
 
 2. **Expert Memory Routing**: Can specialized memory experts improve context-specific retrieval and storage?
 
@@ -240,7 +240,7 @@ class DeepSeekTitansConfig:
 ## Implementation Priority
 
 **High Priority**:
-- MLA-style compression for Titans memory representations
+- MLA-style compression for Mnemosyne memory representations
 - Long context handling with efficient attention
 - Basic expert routing for memory operations
 

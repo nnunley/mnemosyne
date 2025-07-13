@@ -112,9 +112,9 @@ class DepthController(nn.Module):
 
 ### 1. Test-Time Compute Synergy
 ```python
-class TitansWithLatentReasoning:
-    def __init__(self, titans_config, reasoning_config):
-        self.titans_memory = TitansMemory(titans_config)
+class MnemosyneWithLatentReasoning:
+    def __init__(self, mnemosyne_config, reasoning_config):
+        self.mnemosyne_memory = MnemosyneMemory(mnemosyne_config)
         self.latent_reasoner = RecurrentLatentReasoning(**reasoning_config)
 
     def process_with_reasoning(self, input_sequence):
@@ -129,10 +129,10 @@ class TitansWithLatentReasoning:
 
         # Step 4: Store high-quality reasoned representations
         if surprise > self.threshold:
-            self.titans_memory.store(reasoned_states, surprise)
+            self.mnemosyne_memory.store(reasoned_states, surprise)
 
         # Step 5: Retrieve and reason over memories
-        memories = self.titans_memory.recall(reasoned_states)
+        memories = self.mnemosyne_memory.recall(reasoned_states)
         enhanced_memories = self.latent_reasoner(memories)
 
         return self.decode(enhanced_memories)

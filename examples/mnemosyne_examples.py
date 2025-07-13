@@ -129,7 +129,7 @@ def example_infilling():
 
 
 def example_long_context_memory():
-    """Demonstrate Titans memory for long contexts."""
+    """Demonstrate Mnemosyne memory for long contexts."""
     print("\n🧠 Example 4: Long-Term Memory (Titans)")
     print("=" * 50)
 
@@ -168,7 +168,7 @@ def example_long_context_memory():
             max_length=inputs["input_ids"].shape[1] + 100,
             num_inference_steps=50,
             temperature=0.8,
-            use_memory=True,  # Enable Titans memory
+            use_memory=True,  # Enable Mnemosyne memory
         )
 
     continuation = tokenizer.decode(

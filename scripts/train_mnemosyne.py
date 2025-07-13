@@ -20,7 +20,7 @@ import yaml
 # Add src to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from src.config.titans_config_networked import create_titans_config
+from src.config.mnemosyne_config_networked import create_titans_config
 from src.data import create_dataloaders
 from src.models.mnemosyne_model import (
     MnemosyneConfig,

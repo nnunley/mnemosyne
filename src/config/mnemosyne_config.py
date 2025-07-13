@@ -2,7 +2,7 @@
 Titans-Augmented Diffusion Model Configuration System
 
 This module provides comprehensive configuration for all components of the
-Titans-augmented diffusion model, including model architecture, memory system,
+Mnemosyne diffusion model, including model architecture, memory system,
 surprise detection, training, and evaluation settings.
 """
 
@@ -12,8 +12,8 @@ from typing import Dict, List, Literal, Optional
 
 
 @dataclass
-class TitansConfig:
-    """Main configuration for Titans-augmented diffusion model."""
+class MnemosyneConfig:
+    """Main configuration for Mnemosyne diffusion model."""
 
     # Model Architecture
     model_dim: int = 4096
@@ -425,7 +425,7 @@ class HyperparameterSearchConfig:
 def create_default_configs():
     """Create all default configuration objects."""
     return {
-        "model": TitansConfig(),
+        "model": MnemosyneConfig(),
         "surprise": SurprisePolicyConfig(),
         "benchmark": BenchmarkConfig(),
         "deployment": DeploymentConfig(),
@@ -451,7 +451,7 @@ def load_config_from_file(config_path: Path) -> Dict:
     # Create config objects from dict
     configs = {}
     if "model" in config_dict:
-        configs["model"] = TitansConfig(**config_dict["model"])
+        configs["model"] = MnemosyneConfig(**config_dict["model"])
     if "surprise" in config_dict:
         configs["surprise"] = SurprisePolicyConfig(**config_dict["surprise"])
     if "benchmark" in config_dict:
@@ -497,5 +497,5 @@ if __name__ == "__main__":
     print(f"  Integration method: {configs['model'].integration_method}")
 
     # Save to file
-    save_config_to_file(configs, Path("titans_config.yaml"))
-    print("\nConfiguration saved to titans_config.yaml")
+    save_config_to_file(configs, Path("mnemosyne_config.yaml"))
+    print("\nConfiguration saved to mnemosyne_config.yaml")

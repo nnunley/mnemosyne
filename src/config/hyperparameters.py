@@ -48,7 +48,7 @@ class DiffusionHyperparams:
 
 @dataclass
 class MemoryHyperparams:
-    """Titans memory system hyperparameters."""
+    """Mnemosyne memory system hyperparameters."""
 
     use_memory: bool = False
     memory_layers: Optional[List[int]] = None
@@ -278,13 +278,13 @@ def get_baseline_hyperparams() -> MnemosyneHyperparams:
 
 
 def get_memory_hyperparams() -> MnemosyneHyperparams:
-    """Configuration with Titans memory enabled."""
+    """Configuration with Mnemosyne memory enabled."""
     hyperparams = get_baseline_hyperparams()
     hyperparams.memory.use_memory = True
     hyperparams.memory.memory_layers = [2, 5, 8, 11]
     hyperparams.experiment.experiment_name = "mnemosyne_memory"
     hyperparams.experiment.tags = ["memory", "phase2", "titans"]
-    hyperparams.experiment.description = "Model with Titans memory system"
+    hyperparams.experiment.description = "Model with Mnemosyne memory system"
     return hyperparams
 
 

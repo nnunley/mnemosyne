@@ -181,7 +181,7 @@ Expected outcome: 25-75% perplexity reduction with 100-500+ tokens/sec generatio
 python scripts/setup_networking.py
 
 # Train with Titans + networking
-python scripts/train_titans.py --config configs/titans_balanced.yaml
+python scripts/train_titans.py --config configs/mnemosyne_balanced.yaml
 
 # Generate with Tweedie sampling
 python generate.py --sampling=tweedie --steps=100
@@ -314,7 +314,7 @@ python generate.py --sampling=tweedie --steps=100
 
 ### Examples of Good Commits:
 - `feat: implement SEDD discrete diffusion core (Phase 1)`
-- `feat: add Titans memory integration`
+- `feat: add Mnemosyne memory integration`
 - `fix: resolve tensor dimension mismatch in MoE routing`
 - `docs: add deployment guide for Kubernetes`
 - `infra: configure Grafana monitoring dashboard`

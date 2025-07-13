@@ -16,13 +16,13 @@ The Titans paper introduces a game-changing concept: neural long-term memory tha
 
 **With Titans**: Add a persistent, learnable memory system:
 ```python
-class TitansAugmentedDiffusionLM:
+class MnemosyneAugmentedDiffusionLM:
     def __init__(self):
         # Previous components remain
         self.attention_blocks = ...  # Short-term memory
         self.score_head = ...        # SEDD scoring
 
-        # NEW: Titans-style memory
+        # NEW: Mnemosyne-style memory
         self.long_term_memory = NeuralMemory(
             memory_dim=4096,
             num_layers=8,
@@ -74,7 +74,7 @@ def forward(self, x, memory_state=None):
 
 #### B. Memory-Augmented Diffusion Process
 
-For diffusion models specifically, Titans memory can track:
+For diffusion models specifically, Mnemosyne memory can track:
 1. **Generation History**: What tokens were generated in previous steps
 2. **Pattern Memory**: Recurring patterns in the denoising process
 3. **Context Accumulation**: Building understanding over multiple passes
@@ -83,7 +83,7 @@ For diffusion models specifically, Titans memory can track:
 
 #### Phase 1: Foundation + Memory Infrastructure (Week 1)
 - Implement base bidirectional transformer (LLaDA-style)
-- **NEW**: Add Titans memory module skeleton
+- **NEW**: Add Mnemosyne memory module skeleton
 - **NEW**: Implement surprise computation mechanism
 - Basic mask prediction head
 
@@ -145,7 +145,7 @@ For diffusion models specifically, Titans memory can track:
 #### A. Architecture Configuration
 ```yaml
 model:
-  type: "TitansAugmentedDiffusionLM"
+  type: "MnemosyneAugmentedDiffusionLM"
 
   # Short-term memory (attention)
   attention:

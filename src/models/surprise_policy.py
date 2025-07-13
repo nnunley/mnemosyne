@@ -14,7 +14,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from ..config.titans_config import SurprisePolicyConfig, TitansConfig
+from ..config.mnemosyne_config import SurprisePolicyConfig, MnemosyneConfig
 
 
 class RunningStatistics:
@@ -78,7 +78,7 @@ class SurpriseDetector(nn.Module):
     - Learned combination of methods
     """
 
-    def __init__(self, config: TitansConfig, policy_config: SurprisePolicyConfig):
+    def __init__(self, config: MnemosyneConfig, policy_config: SurprisePolicyConfig):
         super().__init__()
         self.config = config
         self.policy_config = policy_config
@@ -522,9 +522,9 @@ class MemoryAllocationStrategy:
 
 if __name__ == "__main__":
     # Test surprise detection
-    from ..config.titans_config import SurprisePolicyConfig, TitansConfig
+    from ..config.mnemosyne_config import SurprisePolicyConfig, MnemosyneConfig
 
-    config = TitansConfig(model_dim=768, vocab_size=50000)
+    config = MnemosyneConfig(model_dim=768, vocab_size=50000)
     policy_config = SurprisePolicyConfig()
 
     # Create surprise detector

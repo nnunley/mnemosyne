@@ -111,7 +111,7 @@ def test_titans_config():
     print("\n⚙️  Testing Titans configuration...")
 
     try:
-        from config.titans_config_networked import create_titans_config
+        from config.mnemosyne_config_networked import create_titans_config
 
         config = create_titans_config("balanced")
 
@@ -139,12 +139,12 @@ def main():
     ray_ok = test_ray_connection()
 
     # Test Titans configuration
-    titans_ok = test_titans_config()
+    mnemosyne_ok = test_titans_config()
 
     # Summary
     print("\n" + "=" * 50)
 
-    if network_ok and ray_ok and titans_ok:
+    if network_ok and ray_ok and mnemosyne_ok:
         print("🎉 All tests passed! Ray Kubernetes setup is working.")
         print("\nNext steps:")
         print("1. Run: python scripts/train_titans.py")
@@ -157,7 +157,7 @@ def main():
             print("- Fix networking: python scripts/setup_networking.py")
         if not ray_ok:
             print("- Redeploy Ray: ./scripts/deploy-ray-cluster.sh")
-        if not titans_ok:
+        if not mnemosyne_ok:
             print("- Check Titans config dependencies")
 
 

@@ -15,15 +15,15 @@ import torch
 import yaml
 
 from src.config.simplified_surprise_config import (
-    SimplifiedTitansConfig,
+    SimplifiedMnemosyneConfig,
     migrate_from_complex_config,
 )
-from src.config.titans_config import SurprisePolicyConfig, TitansConfig
+from src.config.mnemosyne_config import SurprisePolicyConfig, MnemosyneConfig
 from src.models.simplified_memory import SimplifiedMemoryModule
-from src.models.titans_memory import NeuralMemoryModule
+from src.models.mnemosyne_memory import NeuralMemoryModule
 
 
-def migrate_config_file(input_path: Path, output_path: Path) -> SimplifiedTitansConfig:
+def migrate_config_file(input_path: Path, output_path: Path) -> SimplifiedMnemosyneConfig:
     """Migrate a configuration file to simplified format."""
     print(f"📖 Reading configuration from {input_path}")
 
@@ -36,7 +36,7 @@ def migrate_config_file(input_path: Path, output_path: Path) -> SimplifiedTitans
             config_dict = yaml.safe_load(f)
 
     # Create old config object
-    old_config = TitansConfig(**config_dict.get("model", {}))
+    old_config = MnemosyneConfig(**config_dict.get("model", {}))
 
     # Migrate to simplified
     new_config = migrate_from_complex_config(old_config)
@@ -83,8 +83,8 @@ def migrate_config_file(input_path: Path, output_path: Path) -> SimplifiedTitans
 def migrate_checkpoint(
     checkpoint_path: Path,
     output_path: Path,
-    old_config: TitansConfig,
-    new_config: SimplifiedTitansConfig,
+    old_config: MnemosyneConfig,
+    new_config: SimplifiedMnemosyneConfig,
 ):
     """Migrate model checkpoint to use simplified memory module."""
     print(f"📦 Loading checkpoint from {checkpoint_path}")
@@ -159,7 +159,7 @@ def migrate_checkpoint(
     return checkpoint
 
 
-def print_migration_summary(old_config: TitansConfig, new_config: SimplifiedTitansConfig):
+def print_migration_summary(old_config: MnemosyneConfig, new_config: SimplifiedMnemosyneConfig):
     """Print a summary of the migration."""
     print("\n📊 Migration Summary")
     print("=" * 50)
@@ -245,7 +245,7 @@ def main():
 
                 # For checkpoint migration, we need the old config
                 # This is a simplified version - in practice you'd load it from the checkpoint
-                old_config = TitansConfig()
+                old_config = MnemosyneConfig()
 
                 migrate_checkpoint(args.checkpoint, output_checkpoint, old_config, new_config)
                 print("✅ Checkpoint migrated successfully!")
@@ -255,7 +255,7 @@ def main():
 
     # Print summary
     if new_config and not args.dry_run:
-        old_config = TitansConfig()  # Default for comparison
+        old_config = MnemosyneConfig()  # Default for comparison
         print_migration_summary(old_config, new_config)
 
     print("\n✨ Migration complete!")
@@ -263,7 +263,7 @@ def main():
     if not args.dry_run:
         print(f"\n📁 Migrated files saved to: {args.output_dir}")
         print("\n📝 Next steps:")
-        print("1. Update your training scripts to use SimplifiedTitansConfig")
+        print("1. Update your training scripts to use SimplifiedMnemosyneConfig")
         print("2. Import SimplifiedMemoryModule instead of NeuralMemoryModule")
         print("3. Test with a small training run to verify correctness")
 

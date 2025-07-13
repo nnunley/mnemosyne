@@ -1,7 +1,7 @@
 """
 Simplified Neural Memory Module
 
-A streamlined implementation of the Titans memory system with reduced complexity
+A streamlined implementation of the Mnemosyne memory system with reduced complexity
 while maintaining core functionality.
 """
 
@@ -13,7 +13,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from ..config.simplified_surprise_config import SimplifiedSurpriseConfig, SimplifiedTitansConfig
+from ..config.simplified_surprise_config import SimplifiedSurpriseConfig, SimplifiedMnemosyneConfig
 
 
 @dataclass
@@ -28,7 +28,7 @@ class SimpleMemoryState:
 
 class SimplifiedMemoryModule(nn.Module):
     """
-    Simplified Titans-style memory with streamlined surprise detection.
+    Simplified Mnemosyne-style memory with streamlined surprise detection.
 
     Key simplifications:
     - Single surprise threshold with dynamic adjustment
@@ -37,7 +37,7 @@ class SimplifiedMemoryModule(nn.Module):
     - Cleaner integration options
     """
 
-    def __init__(self, config: SimplifiedTitansConfig):
+    def __init__(self, config: SimplifiedMnemosyneConfig):
         super().__init__()
         self.config = config
         self.surprise_config = config.surprise_config
@@ -315,7 +315,7 @@ class SimplifiedMemoryModule(nn.Module):
 
 if __name__ == "__main__":
     # Test simplified memory
-    config = SimplifiedTitansConfig.small()
+    config = SimplifiedMnemosyneConfig.small()
     memory = SimplifiedMemoryModule(config)
 
     # Test with dummy data

@@ -14,7 +14,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from ..config.titans_config import TitansConfig
+from ..config.mnemosyne_config import MnemosyneConfig
 
 
 @dataclass
@@ -40,7 +40,7 @@ class MemoryState:
 
 class NeuralMemoryModule(nn.Module):
     """
-    Implements Titans-style neural memory with test-time learning.
+    Implements Mnemosyne-style neural memory with test-time learning.
 
     Key features:
     - Learns to memorize during inference via gradient updates
@@ -49,7 +49,7 @@ class NeuralMemoryModule(nn.Module):
     - Efficient retrieval via attention
     """
 
-    def __init__(self, config: TitansConfig):
+    def __init__(self, config: MnemosyneConfig):
         super().__init__()
         self.config = config
 
@@ -542,9 +542,9 @@ class MemoryIntegrationStrategy(nn.Module):
 
 if __name__ == "__main__":
     # Test the memory module
-    from ..config.titans_config import TitansConfig
+    from ..config.mnemosyne_config import MnemosyneConfig
 
-    config = TitansConfig(model_dim=768, memory_dim=512, memory_capacity=10000, memory_num_layers=4)
+    config = MnemosyneConfig(model_dim=768, memory_dim=512, memory_capacity=10000, memory_num_layers=4)
 
     # Create memory module
     memory_module = NeuralMemoryModule(config)

@@ -130,7 +130,7 @@ Titans = {
 3. **Adaptive Denoising**: Learn from test-time data patterns
 
 ### Integration Ideas
-- Use Titans memory for maintaining generation history
+- Use Mnemosyne memory for maintaining generation history
 - Apply surprise-based storage for important tokens
 - Enable ultra-long sequence modeling for text diffusion
 

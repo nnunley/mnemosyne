@@ -60,7 +60,7 @@ from dataclasses import dataclass
 from typing import List, Dict
 
 @dataclass
-class TitansConfig:
+class MnemosyneConfig:
     """All hyperparameters for experimentation."""
 
     # Model Architecture
@@ -141,7 +141,7 @@ class TitansConfig:
 class MemorySystemStepByStep:
     """Each method is one simple step."""
 
-    def __init__(self, config: TitansConfig):
+    def __init__(self, config: MnemosyneConfig):
         self.config = config
 
         # Step 1: Create memory storage (like a notebook)
@@ -204,7 +204,7 @@ class MemorySystemStepByStep:
 ### 2.3 Core Architecture Implementation
 
 ```python
-class TitansDiffusionLM:
+class MnemosyneDiffusionLM:
     """
     Hybrid architecture combining:
     - Short-term memory: Bidirectional attention (LLaDA/SEDD style)
@@ -213,7 +213,7 @@ class TitansDiffusionLM:
     - Optimization: Hierarchical structure (Mercury)
     """
 
-    def __init__(self, config: TitansConfig):
+    def __init__(self, config: MnemosyneConfig):
         # Short-term memory system
         self.attention_blocks = BidirectionalTransformer(
             num_layers=config.num_attention_layers,
@@ -729,7 +729,7 @@ class ProductionDeployment:
             num_replicas=self.config.num_replicas,
             ray_actor_options={"num_gpus": 1}
         )
-        class TitansModelServing:
+        class MnemosyneModelServing:
             def __init__(self):
                 self.model = load_model()
                 self.memory_cache = {}
