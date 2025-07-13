@@ -298,3 +298,31 @@ python generate.py --sampling=tweedie --steps=100
 - **Python Environment**: `uv` for dependency management
 - **Development Workflow**: LLM-managed via CLAUDE.md
 - **Network Configuration**: Same NAS and K8s setup
+
+## Git Commit Policy
+
+### IMPORTANT: Small, Focused Commits
+- **Commit frequently**: Create smaller commits, especially after finishing major landmarks or phases
+- **One logical unit per commit**: Each commit should represent one coherent change
+- **Commit after milestones**: Always commit after completing:
+  - Each implementation phase (Phase 1, Phase 2, etc.)
+  - Each major feature or module
+  - Each completed TODO item
+  - Significant bug fixes
+  - Documentation updates
+  - Infrastructure changes
+
+### Examples of Good Commits:
+- `feat: implement SEDD discrete diffusion core (Phase 1)`
+- `feat: add Titans memory integration`
+- `fix: resolve tensor dimension mismatch in MoE routing`
+- `docs: add deployment guide for Kubernetes`
+- `infra: configure Grafana monitoring dashboard`
+
+### Avoid:
+- Massive commits with hundreds of files
+- Mixing feature implementation with infrastructure changes
+- Bundling multiple unrelated changes
+- Waiting until "everything is done" to commit
+
+**Remember**: Smaller commits make the history more useful for debugging, reviewing, and understanding code evolution.
