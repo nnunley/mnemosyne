@@ -1,0 +1,325 @@
+{
+  "report_metadata": {
+    "generation_date": "2025-07-13T01:43:40.620931",
+    "generator_version": "1.0",
+    "follows_standard": "Google Data Cards Playbook"
+  },
+  "dataset_analysis": {
+    "total_datasets": 14,
+    "total_size_mb": 515.2157115936279,
+    "datasets": [
+      {
+        "key": "code/apl_examples.apl",
+        "filename": "apl_examples.apl",
+        "category": "code",
+        "size_mb": 0.0,
+        "programming_languages": [
+          "APL"
+        ],
+        "natural_languages": [
+          "English"
+        ],
+        "license": "Unknown",
+        "source": "Unknown",
+        "quality_score": 0.7,
+        "last_modified": "2025-07-13T05:43:37+00:00"
+      },
+      {
+        "key": "code/forth_examples.forth",
+        "filename": "forth_examples.forth",
+        "category": "code",
+        "size_mb": 0.0,
+        "programming_languages": [
+          "Forth"
+        ],
+        "natural_languages": [
+          "English"
+        ],
+        "license": "Unknown",
+        "source": "Unknown",
+        "quality_score": 0.7,
+        "last_modified": "2025-07-13T05:43:37+00:00"
+      },
+      {
+        "key": "code/j_examples.j",
+        "filename": "j_examples.j",
+        "category": "code",
+        "size_mb": 0.0,
+        "programming_languages": [
+          "J"
+        ],
+        "natural_languages": [
+          "English"
+        ],
+        "license": "Unknown",
+        "source": "Unknown",
+        "quality_score": 0.7,
+        "last_modified": "2025-07-13T05:43:37+00:00"
+      },
+      {
+        "key": "code/k_examples.k",
+        "filename": "k_examples.k",
+        "category": "code",
+        "size_mb": 0.0,
+        "programming_languages": [
+          "K"
+        ],
+        "natural_languages": [
+          "English"
+        ],
+        "license": "Unknown",
+        "source": "Unknown",
+        "quality_score": 0.7,
+        "last_modified": "2025-07-13T05:43:37+00:00"
+      },
+      {
+        "key": "code/leetcode_java.java",
+        "filename": "leetcode_java.java",
+        "category": "code",
+        "size_mb": 3.25,
+        "programming_languages": [
+          "Java"
+        ],
+        "natural_languages": [
+          "English"
+        ],
+        "license": "Educational Use",
+        "source": "HuggingFace (LeetCode)",
+        "quality_score": 0.9,
+        "last_modified": "2025-07-13T01:21:42+00:00"
+      },
+      {
+        "key": "code/leetcode_python.py",
+        "filename": "leetcode_python.py",
+        "category": "code",
+        "size_mb": 2.85,
+        "programming_languages": [
+          "Python"
+        ],
+        "natural_languages": [
+          "English"
+        ],
+        "license": "Educational Use",
+        "source": "HuggingFace (LeetCode)",
+        "quality_score": 0.9,
+        "last_modified": "2025-07-13T01:21:42+00:00"
+      },
+      {
+        "key": "code/python_codeparrot_clean.py",
+        "filename": "python_codeparrot_clean.py",
+        "category": "code",
+        "size_mb": 479.81,
+        "programming_languages": [
+          "Python"
+        ],
+        "natural_languages": [
+          "English"
+        ],
+        "license": "Apache 2.0",
+        "source": "HuggingFace (CodeParrot)",
+        "quality_score": 0.75,
+        "last_modified": "2025-07-13T01:21:39+00:00"
+      },
+      {
+        "key": "code/rust_2024_edition_examples.rs",
+        "filename": "rust_2024_edition_examples.rs",
+        "category": "code",
+        "size_mb": 0.02,
+        "programming_languages": [
+          "Rust"
+        ],
+        "natural_languages": [
+          "English"
+        ],
+        "license": "MIT",
+        "source": "Custom Generated",
+        "quality_score": 0.55,
+        "last_modified": "2025-07-13T04:14:56+00:00"
+      },
+      {
+        "key": "code/rust_algorithms.rs",
+        "filename": "rust_algorithms.rs",
+        "category": "code",
+        "size_mb": 0.0,
+        "programming_languages": [
+          "Rust"
+        ],
+        "natural_languages": [
+          "English"
+        ],
+        "license": "MIT",
+        "source": "Custom Generated",
+        "quality_score": 0.55,
+        "last_modified": "2025-07-13T04:08:02+00:00"
+      },
+      {
+        "key": "code/rust_comprehensive_examples.rs",
+        "filename": "rust_comprehensive_examples.rs",
+        "category": "code",
+        "size_mb": 0.01,
+        "programming_languages": [
+          "Rust"
+        ],
+        "natural_languages": [
+          "English"
+        ],
+        "license": "MIT",
+        "source": "Custom Generated",
+        "quality_score": 0.55,
+        "last_modified": "2025-07-13T04:09:45+00:00"
+      },
+      {
+        "key": "code/rust_examples_patterns.rs",
+        "filename": "rust_examples_patterns.rs",
+        "category": "code",
+        "size_mb": 0.0,
+        "programming_languages": [
+          "Rust"
+        ],
+        "natural_languages": [
+          "English"
+        ],
+        "license": "MIT",
+        "source": "Custom Generated",
+        "quality_score": 0.55,
+        "last_modified": "2025-07-13T04:08:02+00:00"
+      },
+      {
+        "key": "code/rust_stable_2021_edition.rs",
+        "filename": "rust_stable_2021_edition.rs",
+        "category": "code",
+        "size_mb": 0.02,
+        "programming_languages": [
+          "Rust"
+        ],
+        "natural_languages": [
+          "English"
+        ],
+        "license": "MIT",
+        "source": "Custom Generated",
+        "quality_score": 0.55,
+        "last_modified": "2025-07-13T05:40:07+00:00"
+      },
+      {
+        "key": "shakespeare/train.txt",
+        "filename": "train.txt",
+        "category": "shakespeare",
+        "size_mb": 1.06,
+        "programming_languages": [
+          "Unknown"
+        ],
+        "natural_languages": [
+          "English"
+        ],
+        "license": "Unknown",
+        "source": "Unknown",
+        "quality_score": 0.7,
+        "last_modified": "2025-07-13T00:39:28+00:00"
+      },
+      {
+        "key": "wikitext/train.txt",
+        "filename": "train.txt",
+        "category": "wikitext",
+        "size_mb": 28.17,
+        "programming_languages": [
+          "Unknown"
+        ],
+        "natural_languages": [
+          "English"
+        ],
+        "license": "Unknown",
+        "source": "Unknown",
+        "quality_score": 0.7,
+        "last_modified": "2025-07-13T00:39:56+00:00"
+      }
+    ],
+    "language_distribution": {
+      "APL": 0.002704620361328125,
+      "Forth": 0.0027418136596679688,
+      "J": 0.0026731491088867188,
+      "K": 0.0027408599853515625,
+      "Java": 3.253119468688965,
+      "Python": 482.6629934310913,
+      "Rust": 0.057082176208496094,
+      "Unknown": 29.231656074523926
+    },
+    "license_distribution": {
+      "Unknown": 29.24251651763916,
+      "Educational Use": 6.104537010192871,
+      "Apache 2.0": 479.8115758895874,
+      "MIT": 0.057082176208496094
+    },
+    "analysis_date": "2025-07-13T01:43:40.620931"
+  },
+  "compliance_report": {
+    "compliance_status": "Compliant",
+    "issues": [],
+    "attribution_required": [
+      {
+        "dataset": "python_codeparrot_clean.py",
+        "license": "Apache 2.0",
+        "source": "HuggingFace (CodeParrot)"
+      },
+      {
+        "dataset": "rust_2024_edition_examples.rs",
+        "license": "MIT",
+        "source": "Custom Generated"
+      },
+      {
+        "dataset": "rust_algorithms.rs",
+        "license": "MIT",
+        "source": "Custom Generated"
+      },
+      {
+        "dataset": "rust_comprehensive_examples.rs",
+        "license": "MIT",
+        "source": "Custom Generated"
+      },
+      {
+        "dataset": "rust_examples_patterns.rs",
+        "license": "MIT",
+        "source": "Custom Generated"
+      },
+      {
+        "dataset": "rust_stable_2021_edition.rs",
+        "license": "MIT",
+        "source": "Custom Generated"
+      }
+    ],
+    "commercial_restrictions": [
+      {
+        "dataset": "leetcode_java.java",
+        "restriction": "Educational use only, no commercial use"
+      },
+      {
+        "dataset": "leetcode_python.py",
+        "restriction": "Educational use only, no commercial use"
+      }
+    ],
+    "share_alike_requirements": [],
+    "total_datasets_reviewed": 14
+  },
+  "diversity_metrics": {
+    "programming_language_count": 8,
+    "dominant_language": "Python",
+    "dominant_language_percentage": 93.7,
+    "language_balance_score": 0.0,
+    "license_diversity": 4,
+    "average_quality_score": 0.68,
+    "quality_range": "0.55 - 0.90",
+    "total_programming_languages": 8
+  },
+  "recommendations": [
+    "\u26a0\ufe0f HIGH PRIORITY: Python dominance at 93.7% exceeds healthy limit of 20%. Add more diverse programming languages.",
+    "\ud83d\udcc8 Expand language coverage: Currently 8 languages. Target 20+ for comprehensive multilingual training.",
+    "\ud83d\udd0d Quality improvement needed: Average quality score 0.68 below target of 0.75. Review and improve low-quality datasets."
+  ],
+  "summary": {
+    "total_datasets": 14,
+    "total_size_mb": 515.2157115936279,
+    "programming_languages": 8,
+    "dominant_language_issue": true,
+    "quality_score": 0.68,
+    "compliance_status": "Compliant"
+  }
+}

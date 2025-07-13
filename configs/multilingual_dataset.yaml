@@ -1,0 +1,316 @@
+# Multilingual Code Dataset Configuration
+
+# Dataset sources configuration
+datasets:
+  learn_x:
+    enabled: true
+    languages:
+      - python
+      - java
+      - rust
+      - go
+      - javascript
+      - typescript
+      - cpp
+      - ruby
+      - swift
+      - kotlin
+    max_examples_per_language: 500
+
+  rosetta_code:
+    enabled: true
+    max_examples: 2000
+    focus_algorithms:
+      - sorting
+      - searching
+      - graph_algorithms
+      - dynamic_programming
+      - string_processing
+
+  custom_code:
+    enabled: true
+    directories:
+      - "src/"
+      - "examples/"
+      - "scripts/"
+    exclude_patterns:
+      - "**/__pycache__/**"
+      - "**/.git/**"
+      - "**/node_modules/**"
+      - "**/*.pyc"
+
+  external_datasets:
+    enabled: true
+    sources:
+      - name: "codeparrot/github-code"
+        type: "huggingface"
+        max_examples: 5000
+        language_filter: ["python", "java", "javascript", "go", "rust"]
+
+      - name: "code_contests"
+        type: "huggingface"
+        max_examples: 1000
+        difficulty_filter: ["easy", "medium"]
+
+# Translation and multilingual documentation
+translation:
+  model: "facebook/nllb-200-3.3B"  # Local multilingual model
+  fallback_model: "Helsinki-NLP/opus-mt-en-mul"  # Backup translation model
+  target_languages:
+    - chinese
+    - japanese
+    - spanish
+    - german
+    - french
+    - korean
+
+  batch_size: 8
+  max_length: 512
+  use_local_model: true  # Use local model for privacy
+
+  # Language-specific settings
+  language_settings:
+    chinese:
+      variant: "simplified"
+      formality: "neutral"
+    japanese:
+      variant: "standard"
+      formality: "polite"
+    german:
+      variant: "standard"
+      formality: "neutral"
+
+# Training task generation configuration
+task_generation:
+  cross_language_pairs:
+    enabled: true
+    sampling_rate: 0.25  # 25% of examples become cross-language pairs
+    language_combinations:
+      - ["python", "java"]
+      - ["python", "rust"]
+      - ["javascript", "typescript"]
+      - ["java", "kotlin"]
+      - ["python", "go"]
+      - ["rust", "cpp"]
+
+    context_types:
+      - "algorithm_translation"  # Same algorithm, different language
+      - "paradigm_shift"        # OOP to functional, etc.
+      - "performance_optimization"  # Optimize for target language
+      - "idiomatic_conversion"   # Use target language idioms
+
+  style_transformations:
+    enabled: true
+    sampling_rate: 0.15
+    transformations:
+      - from: "synchronous"
+        to: "asynchronous"
+        description: "Convert to async/await pattern"
+        languages: ["python", "javascript", "java"]
+
+      - from: "imperative"
+        to: "functional"
+        description: "Rewrite using functional programming"
+        languages: ["python", "javascript", "java", "scala"]
+
+      - from: "object_oriented"
+        to: "procedural"
+        description: "Convert from OOP to procedural style"
+        languages: ["python", "java", "cpp"]
+
+      - from: "verbose"
+        to: "concise"
+        description: "Make more concise while preserving functionality"
+        languages: ["java", "cpp", "python"]
+
+      - from: "basic"
+        to: "optimized"
+        description: "Optimize for performance and best practices"
+        languages: ["python", "java", "rust", "go"]
+
+  documentation_tasks:
+    enabled: true
+    sampling_rate: 0.20
+    task_types:
+      - type: "explain_code"
+        description: "Explain what the code does step by step"
+        multilingual: true
+
+      - type: "add_comments"
+        description: "Add detailed inline comments"
+        multilingual: false
+
+      - type: "translate_documentation"
+        description: "Translate existing documentation"
+        multilingual: true
+
+      - type: "improve_documentation"
+        description: "Improve existing documentation quality"
+        multilingual: true
+
+      - type: "generate_docstring"
+        description: "Generate proper docstrings/documentation"
+        multilingual: false
+
+  optimization_tasks:
+    enabled: true
+    sampling_rate: 0.10
+    optimization_types:
+      - type: "performance"
+        description: "Optimize for execution speed"
+        focus_areas: ["algorithms", "data_structures", "loops"]
+
+      - type: "memory"
+        description: "Optimize for memory usage"
+        focus_areas: ["memory_allocation", "garbage_collection", "caching"]
+
+      - type: "readability"
+        description: "Improve code readability"
+        focus_areas: ["naming", "structure", "comments"]
+
+      - type: "security"
+        description: "Improve code security"
+        focus_areas: ["input_validation", "sanitization", "authentication"]
+
+      - type: "maintainability"
+        description: "Improve code maintainability"
+        focus_areas: ["modularity", "testing", "documentation"]
+
+  advanced_tasks:
+    enabled: true
+    sampling_rate: 0.05
+    task_types:
+      - type: "design_pattern_application"
+        description: "Apply design patterns to solve problems"
+        patterns: ["factory", "observer", "strategy", "decorator"]
+
+      - type: "refactoring_exercise"
+        description: "Refactor code for better design"
+        focus_areas: ["extract_method", "remove_duplication", "simplify_conditionals"]
+
+      - type: "algorithm_analysis"
+        description: "Analyze and explain algorithm complexity"
+        include_big_o: true
+
+      - type: "error_handling_improvement"
+        description: "Improve error handling and robustness"
+        languages: ["python", "java", "rust", "go"]
+
+# Output configuration
+output:
+  format: "jsonl"  # jsonl, json, parquet
+  output_dir: "data/multilingual_code"
+
+  split_ratios:
+    train: 0.8
+    val: 0.1
+    test: 0.1
+
+  max_examples_per_language: 5000
+  min_examples_per_language: 100
+
+  # Quality filters
+  quality_filters:
+    min_code_length: 10        # Minimum characters
+    max_code_length: 5000      # Maximum characters
+    min_lines: 3               # Minimum lines
+    max_lines: 200             # Maximum lines
+    exclude_patterns:
+      - "TODO"
+      - "FIXME"
+      - "print('hello')"       # Trivial examples
+
+    language_specific:
+      python:
+        require_functions: true
+        exclude_notebooks: false
+      java:
+        require_class: true
+        exclude_simple_main: true
+
+  # Deduplication settings
+  deduplication:
+    enabled: true
+    similarity_threshold: 0.85  # Code similarity threshold
+    hash_method: "semantic"     # semantic, syntactic, exact
+
+# Performance and resource settings
+performance:
+  max_concurrent_translations: 4
+  translation_timeout: 30  # seconds
+  cache_translations: true
+  cache_dir: ".cache/translations"
+
+  # Memory management
+  batch_processing: true
+  max_memory_usage: "8GB"
+
+  # Progress tracking
+  enable_progress_bars: true
+  log_level: "INFO"
+  save_intermediate_results: true
+
+# Integration settings
+integration:
+  # Ray distributed processing
+  ray:
+    enabled: false  # Enable for large-scale processing
+    num_workers: 4
+    resources_per_worker:
+      cpu: 2
+      memory: "4GB"
+
+  # Hugging Face datasets integration
+  huggingface:
+    cache_dir: ".cache/huggingface"
+    use_auth_token: false
+    push_to_hub: false
+    hub_dataset_name: "diffusion-multilingual-code"
+
+  # Weights & Biases tracking
+  wandb:
+    enabled: false
+    project: "multilingual-code-dataset"
+    entity: "diffusion-model"
+    log_dataset_stats: true
+
+# Validation and testing
+validation:
+  enabled: true
+
+  # Sample validation tasks
+  validation_tasks:
+    - test_translation_quality
+    - check_code_compilation
+    - validate_task_diversity
+    - measure_language_balance
+
+  # Quality metrics
+  quality_metrics:
+    - translation_bleu_score
+    - code_compilation_rate
+    - task_type_distribution
+    - language_distribution
+    - difficulty_balance
+
+# Experimental features
+experimental:
+  # Code execution and testing
+  code_execution:
+    enabled: false
+    sandbox: "docker"
+    timeout: 10  # seconds
+    languages: ["python", "javascript", "java"]
+
+  # Advanced NLP features
+  semantic_analysis:
+    enabled: false
+    extract_concepts: true
+    identify_patterns: true
+    generate_abstracts: true
+
+  # Multi-modal features
+  code_visualization:
+    enabled: false
+    generate_flowcharts: true
+    create_dependency_graphs: true

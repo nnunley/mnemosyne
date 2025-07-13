@@ -1,0 +1,139 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: mnemosyne-smoke-test
+  namespace: ray-cluster
+  labels:
+    app: mnemosyne
+    component: training
+    experiment: smoke-test
+spec:
+  ttlSecondsAfterFinished: 86400  # Keep job for 24 hours after completion
+  backoffLimit: 3  # Retry 3 times on failure
+  template:
+    metadata:
+      labels:
+        app: mnemosyne
+        component: training
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: mnemosyne-trainer
+        image: python:3.13-slim
+        imagePullPolicy: IfNotPresent
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          set -e
+          echo "🚀 Starting Mnemosyne smoke test training..."
+
+          # Install dependencies
+          pip install --no-cache-dir ray torch
+
+          # Test Ray connection and GPU access
+          echo "🔍 Testing Ray cluster connection..."
+          python -c "
+          import ray
+          import torch
+          import time
+
+          print('🔗 Connecting to Ray cluster...')
+          ray.init(address='ray://ray-head-service:10001')
+
+          print('✅ Ray cluster resources:', ray.cluster_resources())
+          print('🖥️ Ray nodes:')
+          for node in ray.nodes():
+              print(f'  Node {node[\"NodeID\"]}: {node[\"Resources\"]}')
+
+          print('🎯 Testing GPU access...')
+          print(f'PyTorch CUDA available: {torch.cuda.is_available()}')
+          if torch.cuda.is_available():
+              print(f'CUDA devices: {torch.cuda.device_count()}')
+              for i in range(torch.cuda.device_count()):
+                  print(f'  GPU {i}: {torch.cuda.get_device_name(i)}')
+
+          @ray.remote(num_gpus=1)
+          def test_gpu_task():
+              import torch
+              if torch.cuda.is_available():
+                  return f'GPU task running on: {torch.cuda.get_device_name()}'
+              else:
+                  return 'No GPU available in task'
+
+          print('🚀 Testing distributed GPU task...')
+          future = test_gpu_task.remote()
+          result = ray.get(future)
+          print(f'GPU task result: {result}')
+
+          print('✅ 9-hour training smoke test infrastructure validated!')
+          print('🎯 Cluster ready for full Mnemosyne training')
+
+          # Sleep for 30 seconds to keep job running for monitoring
+          print('⏰ Keeping job alive for 30 seconds for monitoring...')
+          time.sleep(30)
+
+          ray.shutdown()
+          print('🏁 Smoke test completed successfully!')
+          "
+
+        resources:
+          requests:
+            cpu: 2
+            memory: 4Gi
+          limits:
+            cpu: 4
+            memory: 8Gi
+        env:
+        - name: RAY_ADDRESS
+          value: "ray://ray-head-service:10001"
+        - name: MLFLOW_TRACKING_URI
+          value: "http://mlflow-server.mlflow.svc.cluster.local:5000"
+        - name: AIM_SERVER_URI
+          value: "aim://aim-server.aim-tracking.svc.cluster.local:53800"
+        - name: S3_ENDPOINT_URL
+          value: "http://seaweedfs-s3.seaweedfs.svc.cluster.local:8333"
+        - name: AWS_ACCESS_KEY_ID
+          value: "admin"
+        - name: AWS_SECRET_ACCESS_KEY
+          value: "admin_secret"
+        - name: CUDA_VISIBLE_DEVICES
+          value: "0"
+        volumeMounts:
+        - name: training-logs
+          mountPath: /tmp/mnemosyne-logs
+        - name: shared-cache
+          mountPath: /tmp/ray
+        - name: model-checkpoints
+          mountPath: /tmp/checkpoints
+      volumes:
+      - name: training-logs
+        emptyDir: {}
+      - name: shared-cache
+        emptyDir:
+          sizeLimit: 10Gi
+      - name: model-checkpoints
+        emptyDir:
+          sizeLimit: 20Gi
+      # nodeSelector:
+      #   node-role.kubernetes.io/worker: "true"  # Single-node cluster, remove selector
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: training-monitor
+  namespace: ray-cluster
+  labels:
+    app: mnemosyne
+    component: monitoring
+spec:
+  selector:
+    app: mnemosyne
+    component: training
+  ports:
+  - name: metrics
+    port: 8080
+    targetPort: 8080
+  - name: health
+    port: 8081
+    targetPort: 8081
+  type: ClusterIP

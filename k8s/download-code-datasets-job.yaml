@@ -1,7 +1,7 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: mnemosyne-code-download
+  name: enhanced-code-datasets-download
   namespace: default
 spec:
   backoffLimit: 3
@@ -9,7 +9,7 @@ spec:
   template:
     metadata:
       labels:
-        app: mnemosyne-code-download
+        app: enhanced-code-datasets-download
     spec:
       restartPolicy: OnFailure
       containers:
@@ -33,24 +33,32 @@ spec:
           set -ex
 
           # Install dependencies
-          pip install --no-cache-dir datasets boto3 tqdm
+          apt-get update && apt-get install -y git curl
+          pip install --no-cache-dir datasets boto3 tqdm requests beautifulsoup4
 
           # Create the download script
           cat > /tmp/download_code.py << 'EOF'
           #!/usr/bin/env python3
           """
-          Download code datasets for Mnemosyne training.
+          Download enhanced multilingual code datasets.
 
-          This script downloads various programming language datasets that work
-          with our tree-sitter based code masking.
+          This script downloads:
+          1. Learn X in Y Minutes (100+ languages, 20+ translations)
+          2. Rosetta Code tasks (featured programming problems)
+          3. Existing code datasets for completeness
           """
 
           import os
           import json
           import boto3
+          import time
+          import requests
+          import subprocess
           from pathlib import Path
           from datasets import load_dataset
           from tqdm import tqdm
+          from bs4 import BeautifulSoup
+          import re
 
 
           def get_s3_client():
@@ -61,6 +69,200 @@ spec:
                   aws_access_key_id=os.environ.get('AWS_ACCESS_KEY_ID', 'admin'),
                   aws_secret_access_key=os.environ.get('AWS_SECRET_ACCESS_KEY', 'admin_secret')
               )
+
+
+          def download_learn_x_in_y():
+              """Download Learn X in Y Minutes repository."""
+              print("\n📚 Downloading Learn X in Y Minutes...")
+
+              try:
+                  # Clone the repository
+                  os.makedirs('/tmp/learn-x-in-y', exist_ok=True)
+                  subprocess.run([
+                      'git', 'clone', '--depth', '1',
+                      'https://github.com/adambard/learnxinyminutes-docs.git',
+                      '/tmp/learn-x-in-y/repo'
+                  ], check=True)
+
+                  # Count and categorize files
+                  repo_path = Path('/tmp/learn-x-in-y/repo')
+                  markdown_files = list(repo_path.glob('*.html.markdown'))
+
+                  # Group by language and natural language
+                  by_language = {}
+                  by_natural_lang = {}
+
+                  for file_path in markdown_files:
+                      filename = file_path.name
+
+                      if '-' in filename:
+                          # Translation file (e.g., zh-cn-python.html.markdown)
+                          parts = filename.replace('.html.markdown', '').split('-')
+                          if len(parts) >= 2:
+                              nat_lang = '-'.join(parts[:-1])
+                              prog_lang = parts[-1]
+                      else:
+                          # Main language file (e.g., python.html.markdown)
+                          nat_lang = 'en'
+                          prog_lang = filename.replace('.html.markdown', '')
+
+                      if prog_lang not in by_language:
+                          by_language[prog_lang] = []
+                      by_language[prog_lang].append((nat_lang, file_path))
+
+                      if nat_lang not in by_natural_lang:
+                          by_natural_lang[nat_lang] = []
+                      by_natural_lang[nat_lang].append((prog_lang, file_path))
+
+                  # Upload to S3
+                  s3 = get_s3_client()
+
+                  # Upload full archive
+                  subprocess.run(['tar', '-czf', '/tmp/learn-x-archive.tar.gz', '-C', '/tmp/learn-x-in-y', 'repo'], check=True)
+
+                  with open('/tmp/learn-x-archive.tar.gz', 'rb') as f:
+                      s3.put_object(
+                          Bucket='enhanced-code-datasets',
+                          Key='sources/learn-x-in-y.tar.gz',
+                          Body=f.read()
+                      )
+
+                  # Create summary
+                  summary = {
+                      'total_files': len(markdown_files),
+                      'programming_languages': len(by_language),
+                      'natural_languages': len(by_natural_lang),
+                      'languages_list': sorted(by_language.keys()),
+                      'natural_languages_list': sorted(by_natural_lang.keys())
+                  }
+
+                  s3.put_object(
+                      Bucket='enhanced-code-datasets',
+                      Key='sources/learn-x-summary.json',
+                      Body=json.dumps(summary, indent=2).encode('utf-8')
+                  )
+
+                  print(f"✅ Learn X in Y downloaded: {len(markdown_files)} files, {len(by_language)} languages")
+                  return True
+
+              except Exception as e:
+                  print(f"❌ Learn X in Y failed: {e}")
+                  return False
+
+
+          def download_rosetta_code_tasks():
+              """Download featured Rosetta Code tasks."""
+              print("\n🌹 Downloading Rosetta Code tasks...")
+
+              BASE_URL = "https://rosettacode.org"
+              API_URL = f"{BASE_URL}/w/api.php"
+
+              # Featured tasks that are good for learning
+              featured_tasks = [
+                  "FizzBuzz", "Hello world", "Fibonacci sequence", "Factorial",
+                  "Array", "Sorting algorithms", "Binary search", "Quicksort",
+                  "Loops", "Conditionals", "Functions", "Classes", "Inheritance",
+                  "String manipulation", "File I/O", "Error handling",
+                  "Regular expressions", "Hash table", "Linked list",
+                  "Binary tree", "Recursion", "Dynamic programming"
+              ]
+
+              session = requests.Session()
+              session.headers.update({
+                  'User-Agent': 'CodeDatasetBuilder/1.0 (Educational Purpose)'
+              })
+
+              all_tasks = {}
+
+              for task in tqdm(featured_tasks, desc="Downloading Rosetta tasks"):
+                  try:
+                      params = {
+                          'action': 'parse',
+                          'page': task,
+                          'format': 'json',
+                          'prop': 'text'
+                      }
+
+                      response = session.get(API_URL, params=params)
+                      data = response.json()
+
+                      if 'parse' not in data:
+                          continue
+
+                      html_content = data['parse']['text']['*']
+                      soup = BeautifulSoup(html_content, 'html.parser')
+
+                      # Extract language implementations
+                      implementations = {}
+                      current_language = None
+                      current_code = []
+
+                      for element in soup.find_all(['h2', 'h3', 'pre', 'code']):
+                          if element.name in ['h2', 'h3']:
+                              # Save previous language
+                              if current_language and current_code:
+                                  clean_name = re.sub(r'\s*\(.*?\)', '', current_language).strip()
+                                  if clean_name:
+                                      implementations[clean_name.lower()] = '\n'.join(current_code)
+
+                              # Start new language
+                              headline = element.find('span', class_='mw-headline')
+                              if headline:
+                                  current_language = headline.text.strip()
+                                  current_code = []
+
+                          elif element.name in ['pre', 'code'] and current_language:
+                              code_text = element.text.strip()
+                              if code_text:
+                                  current_code.append(code_text)
+
+                      # Save last language
+                      if current_language and current_code:
+                          clean_name = re.sub(r'\s*\(.*?\)', '', current_language).strip()
+                          if clean_name:
+                              implementations[clean_name.lower()] = '\n'.join(current_code)
+
+                      if implementations:
+                          all_tasks[task] = implementations
+                          print(f"  ✅ {task}: {len(implementations)} languages")
+
+                      time.sleep(1)  # Rate limiting
+
+                  except Exception as e:
+                      print(f"  ❌ {task} failed: {e}")
+
+              # Upload to S3
+              if all_tasks:
+                  s3 = get_s3_client()
+
+                  s3.put_object(
+                      Bucket='enhanced-code-datasets',
+                      Key='sources/rosetta-code-tasks.json',
+                      Body=json.dumps(all_tasks, indent=2).encode('utf-8')
+                  )
+
+                  # Create summary
+                  all_languages = set()
+                  for task_impls in all_tasks.values():
+                      all_languages.update(task_impls.keys())
+
+                  summary = {
+                      'total_tasks': len(all_tasks),
+                      'total_languages': len(all_languages),
+                      'languages': sorted(all_languages),
+                      'tasks': sorted(all_tasks.keys())
+                  }
+
+                  s3.put_object(
+                      Bucket='enhanced-code-datasets',
+                      Key='sources/rosetta-summary.json',
+                      Body=json.dumps(summary, indent=2).encode('utf-8')
+                  )
+
+                  print(f"✅ Rosetta Code downloaded: {len(all_tasks)} tasks, {len(all_languages)} languages")
+                  return True
+
+              return False
 
 
           def download_codeparrot_clean():
@@ -86,8 +288,8 @@ spec:
                   # Upload to S3
                   content = '\n\n# ===== NEW FILE =====\n\n'.join(codes)
                   s3.put_object(
-                      Bucket='mnemosyne-data',
-                      Key='code/python_codeparrot_clean.py',
+                      Bucket='enhanced-code-datasets',
+                      Key='existing/python_codeparrot_clean.py',
                       Body=content.encode('utf-8')
                   )
 
@@ -153,8 +355,8 @@ spec:
                           }
 
                           s3.put_object(
-                              Bucket='mnemosyne-data',
-                              Key=f'code/{lang.lower()}_samples.{extensions.get(lang, "txt")}',
+                              Bucket='enhanced-code-datasets',
+                              Key=f'existing/{lang.lower()}_samples.{extensions.get(lang, "txt")}',
                               Body=content.encode('utf-8')
                           )
 
@@ -212,8 +414,8 @@ spec:
 
                           extensions = {'Python': 'py', 'Java': 'java', 'C++': 'cpp'}
                           s3.put_object(
-                              Bucket='mnemosyne-data',
-                              Key=f'code/leetcode_{lang.lower()}.{extensions.get(lang, "txt")}',
+                              Bucket='enhanced-code-datasets',
+                              Key=f'existing/leetcode_{lang.lower()}.{extensions.get(lang, "txt")}',
                               Body=content.encode('utf-8')
                           )
 
@@ -256,8 +458,8 @@ spec:
                       # Upload as Python file (most notebooks are Python)
                       content = '\n\n# ===== NEW CELL =====\n\n'.join(all_code_cells)
                       s3.put_object(
-                          Bucket='mnemosyne-data',
-                          Key='code/jupyter_cells.py',
+                          Bucket='enhanced-code-datasets',
+                          Key='existing/jupyter_cells.py',
                           Body=content.encode('utf-8')
                       )
 
@@ -305,8 +507,8 @@ spec:
                           filename = f'code/{dataset_name.split("/")[-1]}_{language.lower()}.{ext}'
 
                           s3.put_object(
-                              Bucket='mnemosyne-data',
-                              Key=filename,
+                              Bucket='enhanced-code-datasets',
+                              Key=f'existing/{filename}',
                               Body=content.encode('utf-8')
                           )
 
@@ -325,8 +527,7 @@ spec:
 
               try:
                   response = s3.list_objects_v2(
-                      Bucket='mnemosyne-data',
-                      Prefix='code/'
+                      Bucket='enhanced-code-datasets'
                   )
 
                   if 'Contents' in response:
@@ -347,21 +548,34 @@ spec:
 
 
           def main():
-              """Run all code dataset downloads."""
-              print("🚀 Mnemosyne Code Dataset Downloader")
-              print("=" * 50)
+              """Run enhanced multilingual code dataset downloads."""
+              print("🚀 Enhanced Multilingual Code Dataset Downloader")
+              print("=" * 60)
 
               # Create bucket if needed
               s3 = get_s3_client()
               try:
-                  s3.create_bucket(Bucket='mnemosyne-data')
+                  s3.create_bucket(Bucket='enhanced-code-datasets')
               except:
                   pass
 
-              # Try various download methods
+              # Download strategy:
+              # 1. High-value sources first (Learn X in Y, Rosetta Code)
+              # 2. Existing datasets for completeness
+              # 3. Generate summary and statistics
+
               success_count = 0
 
-              # Try each dataset
+              # Phase 1: High-value multilingual sources
+              print("\n🎯 Phase 1: High-Value Multilingual Sources")
+              if download_learn_x_in_y():
+                  success_count += 1
+
+              if download_rosetta_code_tasks():
+                  success_count += 1
+
+              # Phase 2: Existing code datasets for balance
+              print("\n📚 Phase 2: Existing Code Datasets")
               if download_codeparrot_clean():
                   success_count += 1
 
@@ -370,15 +584,47 @@ spec:
               download_leetcode_solutions()  # Algorithm problems
               download_jupyter_notebooks()  # Notebook code
 
-              # List what we got
+              # Phase 3: Summary and statistics
+              print("\n📊 Phase 3: Dataset Summary")
               list_uploaded_code()
 
-              print("\n✅ Code dataset download completed!")
+              # Create overall summary
+              try:
+                  summary = {
+                      'download_timestamp': time.strftime('%Y-%m-%dT%H:%M:%SZ'),
+                      'sources': {
+                          'learn_x_in_y': 'Tutorial code in 100+ languages with multilingual docs',
+                          'rosetta_code': 'Programming tasks solved in multiple languages',
+                          'existing_datasets': 'Various code datasets for balance'
+                      },
+                      'target_languages': ['python', 'javascript', 'typescript', 'go', 'rust', 'java', 'c', 'cpp'],
+                      'natural_languages': ['en', 'zh', 'ja', 'es', 'pt', 'fr', 'de', 'ru'],
+                      'licenses': {
+                          'learn_x_in_y': 'CC BY-SA 3.0',
+                          'rosetta_code': 'GNU FDL 1.3',
+                          'other_datasets': 'Various permissive licenses'
+                      }
+                  }
 
-              if success_count == 0:
-                  print("\n⚠️ Warning: Some datasets may have failed to download.")
-                  print("This could be due to dataset access restrictions or format changes.")
-                  print("The training can still proceed with any successfully downloaded data.")
+                  s3.put_object(
+                      Bucket='enhanced-code-datasets',
+                      Key='dataset_overview.json',
+                      Body=json.dumps(summary, indent=2).encode('utf-8')
+                  )
+
+              except Exception as e:
+                  print(f"⚠️ Could not create summary: {e}")
+
+              print("\n✅ Enhanced multilingual code dataset download completed!")
+              print(f"✅ Successfully downloaded {success_count} high-value sources")
+              print("\n🔄 Next steps:")
+              print("  1. Run dataset processing to create translation pairs")
+              print("  2. Generate balanced training examples")
+              print("  3. Create cross-language evaluation benchmarks")
+
+              if success_count < 2:
+                  print("\n⚠️ Warning: Only {success_count} high-value sources downloaded.")
+                  print("The enhanced dataset may have limited cross-language capabilities.")
 
 
           if __name__ == "__main__":

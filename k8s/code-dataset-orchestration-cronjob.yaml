@@ -1,0 +1,343 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: code-dataset-orchestration
+  namespace: ray-cluster
+  labels:
+    app: code-dataset-orchestration
+    component: data-pipeline
+spec:
+  # Run weekly on Sundays at 2 AM
+  schedule: "0 2 * * 0"
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  concurrencyPolicy: Forbid  # Don't run concurrent jobs
+  startingDeadlineSeconds: 3600  # 1 hour deadline to start
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 43200  # 12 hours maximum runtime
+      template:
+        metadata:
+          labels:
+            app: code-dataset-orchestration
+            component: data-pipeline
+        spec:
+          serviceAccountName: code-dataset-orchestration
+          restartPolicy: Never
+          containers:
+          - name: orchestrator
+            image: localhost:32000/sedd-ray-worker:latest
+            imagePullPolicy: Always
+            command:
+            - python3
+            - /app/scripts/orchestrate_code_dataset.py
+            args:
+            - --target-size=10.0
+            - --max-workers=16
+            - --chunk-size=500
+            - --quality-threshold=0.75
+            - --experiment-name=scheduled_dataset_orchestration
+            - --ray-address=sedd-ray-head-service:10001
+            env:
+            - name: PYTHONPATH
+              value: "/app"
+            - name: RAY_ADDRESS
+              value: "ray://sedd-ray-head-service:10001"
+            - name: MLFLOW_TRACKING_URI
+              value: "http://mlflow-server.shared-services.svc.cluster.local:5000"
+            - name: AIM_SERVER_URI
+              value: "aim://aim-server.aim-tracking.svc.cluster.local:53800"
+            - name: S3_ENDPOINT_URL
+              value: "http://seaweedfs-s3.seaweedfs.svc.cluster.local:8333"
+            - name: AWS_ACCESS_KEY_ID
+              value: "admin"
+            - name: AWS_SECRET_ACCESS_KEY
+              value: "admin_secret"
+            resources:
+              requests:
+                memory: "4Gi"
+                cpu: "2000m"
+              limits:
+                memory: "8Gi"
+                cpu: "4000m"
+            volumeMounts:
+            - name: shared-data
+              mountPath: /shared
+            - name: orchestration-config
+              mountPath: /app/config
+              readOnly: true
+          volumes:
+          - name: shared-data
+            persistentVolumeClaim:
+              claimName: code-dataset-shared-pvc
+          - name: orchestration-config
+            configMap:
+              name: orchestration-config
+---
+# ServiceAccount for the orchestration job
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: code-dataset-orchestration
+  namespace: ray-cluster
+---
+# ClusterRole for orchestration permissions
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: code-dataset-orchestration-role
+rules:
+- apiGroups: [""]
+  resources: ["pods", "services", "configmaps", "secrets"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["ray.io"]
+  resources: ["rayclusters", "rayservices", "rayjobs"]
+  verbs: ["get", "list", "watch", "create", "update", "patch"]
+- apiGroups: ["batch"]
+  resources: ["jobs", "cronjobs"]
+  verbs: ["get", "list", "watch", "create"]
+- apiGroups: ["metrics.k8s.io"]
+  resources: ["nodes", "pods"]
+  verbs: ["get", "list"]
+---
+# ClusterRoleBinding
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: code-dataset-orchestration-binding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: code-dataset-orchestration-role
+subjects:
+- kind: ServiceAccount
+  name: code-dataset-orchestration
+  namespace: ray-cluster
+---
+# PersistentVolumeClaim for shared data
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: code-dataset-shared-pvc
+  namespace: ray-cluster
+spec:
+  accessModes:
+  - ReadWriteMany
+  resources:
+    requests:
+      storage: 50Gi
+  storageClassName: hostpath
+---
+# ConfigMap for orchestration configuration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: orchestration-config
+  namespace: ray-cluster
+data:
+  orchestration.yaml: |
+    target_size_gb: 10.0
+    target_languages:
+      - python
+      - javascript
+      - typescript
+      - java
+      - cpp
+      - c
+      - csharp
+      - go
+      - rust
+      - ruby
+      - php
+      - swift
+      - kotlin
+      - scala
+      - r
+      - julia
+      - clojure
+      - haskell
+      - ocaml
+      - erlang
+      - elixir
+
+    # Processing configuration
+    chunk_size: 500
+    max_workers: 16
+    retry_attempts: 3
+    timeout_seconds: 7200
+
+    # Quality thresholds
+    min_code_quality_score: 0.75
+    min_language_balance_ratio: 0.03  # 3% minimum per major language
+    max_language_balance_ratio: 0.20  # 20% maximum per language
+
+    # Storage configuration
+    s3_bucket: "mnemosyne-data"
+    s3_prefix: "code-datasets/scheduled"
+    s3_endpoint: "http://seaweedfs-s3.seaweedfs.svc.cluster.local:8333"
+    s3_access_key: "admin"
+    s3_secret_key: "admin_secret"
+
+    # Monitoring configuration
+    experiment_name: "scheduled_code_dataset_orchestration"
+    mlflow_tracking_uri: "http://mlflow-server.shared-services.svc.cluster.local:5000"
+    aim_server: "aim://aim-server.aim-tracking.svc.cluster.local:53800"
+
+    # Data source configurations
+    data_sources:
+      github:
+        enabled: true
+        rate_limit: 5000  # requests per hour
+        languages: ["python", "javascript", "java", "cpp", "go", "rust"]
+        min_stars: 10
+        max_size_mb: 100
+
+      rosetta_code:
+        enabled: true
+        categories: ["programming", "algorithms", "data-structures"]
+        min_solutions: 5
+
+      learn_x:
+        enabled: true
+        courses: ["python", "javascript", "java", "cpp", "go", "rust", "haskell"]
+        include_exercises: true
+        include_examples: true
+
+    # Quality validation rules
+    quality_rules:
+      min_lines: 5
+      max_lines: 1000
+      min_tokens: 20
+      max_tokens: 5000
+      required_constructs: ["function", "class", "import"]
+      forbidden_patterns: ["print('hello world')", "console.log('hello')"]
+      syntax_validation: true
+      duplicate_detection: true
+
+  quality_filters.py: |
+    """Quality filter rules for code samples."""
+
+    import ast
+    import re
+    from typing import Dict, List, Any
+
+    def validate_python_syntax(code: str) -> bool:
+        """Validate Python code syntax."""
+        try:
+            ast.parse(code)
+            return True
+        except SyntaxError:
+            return False
+
+    def check_code_complexity(code: str) -> float:
+        """Calculate code complexity score (0-1)."""
+        lines = code.strip().split('\n')
+        non_empty_lines = [line for line in lines if line.strip()]
+
+        if len(non_empty_lines) < 5:
+            return 0.3  # Too simple
+
+        # Check for various constructs
+        complexity_indicators = [
+            'def ', 'class ', 'if ', 'for ', 'while ',
+            'try:', 'except:', 'with ', 'import ', 'from '
+        ]
+
+        complexity_count = sum(
+            1 for line in non_empty_lines
+            for indicator in complexity_indicators
+            if indicator in line
+        )
+
+        # Normalize complexity score
+        complexity_ratio = complexity_count / len(non_empty_lines)
+        return min(1.0, complexity_ratio * 2)  # Scale to 0-1
+
+    def detect_educational_value(code: str) -> float:
+        """Detect educational value of code sample."""
+        educational_patterns = [
+            r'#.*tutorial', r'#.*example', r'#.*demo',
+            r'""".*example.*"""', r'""".*tutorial.*"""',
+            r'def.*example', r'class.*Example', r'# Step \d+'
+        ]
+
+        educational_score = 0.5  # Base score
+
+        for pattern in educational_patterns:
+            if re.search(pattern, code, re.IGNORECASE | re.DOTALL):
+                educational_score += 0.1
+
+        return min(1.0, educational_score)
+---
+# Manual Job for immediate orchestration
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: code-dataset-orchestration-manual
+  namespace: ray-cluster
+  labels:
+    app: code-dataset-orchestration
+    component: data-pipeline
+    type: manual
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 21600  # 6 hours maximum runtime
+  template:
+    metadata:
+      labels:
+        app: code-dataset-orchestration
+        component: data-pipeline
+        type: manual
+    spec:
+      serviceAccountName: code-dataset-orchestration
+      restartPolicy: Never
+      containers:
+      - name: orchestrator
+        image: localhost:32000/sedd-ray-worker:latest
+        imagePullPolicy: Always
+        command:
+        - python3
+        - /app/scripts/orchestrate_code_dataset.py
+        args:
+        - --target-size=8.0
+        - --max-workers=12
+        - --chunk-size=500
+        - --quality-threshold=0.7
+        - --experiment-name=manual_dataset_orchestration
+        - --ray-address=sedd-ray-head-service:10001
+        env:
+        - name: PYTHONPATH
+          value: "/app"
+        - name: RAY_ADDRESS
+          value: "ray://sedd-ray-head-service:10001"
+        - name: MLFLOW_TRACKING_URI
+          value: "http://mlflow-server.shared-services.svc.cluster.local:5000"
+        - name: AIM_SERVER_URI
+          value: "aim://aim-server.aim-tracking.svc.cluster.local:53800"
+        - name: S3_ENDPOINT_URL
+          value: "http://seaweedfs-s3.seaweedfs.svc.cluster.local:8333"
+        - name: AWS_ACCESS_KEY_ID
+          value: "admin"
+        - name: AWS_SECRET_ACCESS_KEY
+          value: "admin_secret"
+        resources:
+          requests:
+            memory: "4Gi"
+            cpu: "2000m"
+          limits:
+            memory: "8Gi"
+            cpu: "4000m"
+        volumeMounts:
+        - name: shared-data
+          mountPath: /shared
+        - name: orchestration-config
+          mountPath: /app/config
+          readOnly: true
+      volumes:
+      - name: shared-data
+        persistentVolumeClaim:
+          claimName: code-dataset-shared-pvc
+      - name: orchestration-config
+        configMap:
+          name: orchestration-config

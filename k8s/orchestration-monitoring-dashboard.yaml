@@ -1,0 +1,379 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: orchestration-dashboard-config
+  namespace: monitoring
+  labels:
+    grafana_dashboard: "1"
+data:
+  code-dataset-orchestration.json: |
+    {
+      "dashboard": {
+        "id": null,
+        "title": "Code Dataset Orchestration Dashboard",
+        "tags": ["dataset", "orchestration", "mnemosyne"],
+        "style": "dark",
+        "timezone": "browser",
+        "panels": [
+          {
+            "id": 1,
+            "title": "Dataset Creation Progress",
+            "type": "stat",
+            "targets": [
+              {
+                "expr": "sum(rate(orchestration_processed_files_total[5m]))",
+                "legendFormat": "Files/sec"
+              },
+              {
+                "expr": "sum(orchestration_processed_size_mb)",
+                "legendFormat": "Total MB"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "color": {
+                  "mode": "palette-classic"
+                },
+                "unit": "short"
+              }
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": 2,
+            "title": "Processing Rate Over Time",
+            "type": "timeseries",
+            "targets": [
+              {
+                "expr": "rate(orchestration_processed_files_total[5m])",
+                "legendFormat": "Files per second"
+              },
+              {
+                "expr": "rate(orchestration_processed_size_mb[5m]) * 3600",
+                "legendFormat": "MB per hour"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "color": {
+                  "mode": "palette-classic"
+                },
+                "unit": "short"
+              }
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 12,
+              "y": 0
+            }
+          },
+          {
+            "id": 3,
+            "title": "Language Distribution",
+            "type": "piechart",
+            "targets": [
+              {
+                "expr": "orchestration_language_count_python",
+                "legendFormat": "Python"
+              },
+              {
+                "expr": "orchestration_language_count_javascript",
+                "legendFormat": "JavaScript"
+              },
+              {
+                "expr": "orchestration_language_count_java",
+                "legendFormat": "Java"
+              },
+              {
+                "expr": "orchestration_language_count_cpp",
+                "legendFormat": "C++"
+              },
+              {
+                "expr": "orchestration_language_count_go",
+                "legendFormat": "Go"
+              },
+              {
+                "expr": "orchestration_language_count_rust",
+                "legendFormat": "Rust"
+              }
+            ],
+            "gridPos": {
+              "h": 8,
+              "w": 8,
+              "x": 0,
+              "y": 8
+            }
+          },
+          {
+            "id": 4,
+            "title": "Quality Metrics",
+            "type": "timeseries",
+            "targets": [
+              {
+                "expr": "orchestration_avg_quality_score",
+                "legendFormat": "Average Quality Score"
+              },
+              {
+                "expr": "rate(orchestration_failed_files_total[5m])",
+                "legendFormat": "Failed Files Rate"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "color": {
+                  "mode": "palette-classic"
+                },
+                "unit": "short",
+                "min": 0,
+                "max": 1
+              }
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 8,
+              "x": 8,
+              "y": 8
+            }
+          },
+          {
+            "id": 5,
+            "title": "Ray Cluster Resources",
+            "type": "timeseries",
+            "targets": [
+              {
+                "expr": "sum(ray_cluster_cpu_usage)",
+                "legendFormat": "CPU Usage"
+              },
+              {
+                "expr": "sum(ray_cluster_memory_usage)",
+                "legendFormat": "Memory Usage"
+              },
+              {
+                "expr": "sum(ray_cluster_gpu_usage)",
+                "legendFormat": "GPU Usage"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "color": {
+                  "mode": "palette-classic"
+                },
+                "unit": "percent"
+              }
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 8,
+              "x": 16,
+              "y": 8
+            }
+          },
+          {
+            "id": 6,
+            "title": "Processing Pipeline Status",
+            "type": "table",
+            "targets": [
+              {
+                "expr": "orchestration_chunk_status",
+                "legendFormat": "{{chunk_id}}: {{status}}"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "color": {
+                  "mode": "thresholds"
+                },
+                "thresholds": {
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 0.8
+                    }
+                  ]
+                }
+              }
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 0,
+              "y": 16
+            }
+          },
+          {
+            "id": 7,
+            "title": "Data Source Performance",
+            "type": "timeseries",
+            "targets": [
+              {
+                "expr": "rate(orchestration_learnx_files_processed[5m])",
+                "legendFormat": "Learn X"
+              },
+              {
+                "expr": "rate(orchestration_rosetta_files_processed[5m])",
+                "legendFormat": "Rosetta Code"
+              },
+              {
+                "expr": "rate(orchestration_multilingual_files_processed[5m])",
+                "legendFormat": "Multilingual"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "color": {
+                  "mode": "palette-classic"
+                },
+                "unit": "ops"
+              }
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 12,
+              "y": 16
+            }
+          },
+          {
+            "id": 8,
+            "title": "Storage and Upload Status",
+            "type": "stat",
+            "targets": [
+              {
+                "expr": "orchestration_s3_upload_rate",
+                "legendFormat": "Upload Rate"
+              },
+              {
+                "expr": "orchestration_s3_storage_used_gb",
+                "legendFormat": "Storage Used (GB)"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "color": {
+                  "mode": "palette-classic"
+                },
+                "unit": "short"
+              }
+            },
+            "gridPos": {
+              "h": 6,
+              "w": 24,
+              "x": 0,
+              "y": 24
+            }
+          }
+        ],
+        "time": {
+          "from": "now-1h",
+          "to": "now"
+        },
+        "refresh": "30s",
+        "schemaVersion": 27,
+        "version": 1
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orchestration-metrics-exporter
+  namespace: ray-cluster
+  labels:
+    app: orchestration-metrics-exporter
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: orchestration-metrics-exporter
+  template:
+    metadata:
+      labels:
+        app: orchestration-metrics-exporter
+    spec:
+      containers:
+      - name: metrics-exporter
+        image: localhost:32000/sedd-ray-worker:latest
+        imagePullPolicy: Always
+        command:
+        - python3
+        - /app/scripts/orchestration_metrics_exporter.py
+        ports:
+        - containerPort: 8080
+          name: metrics
+        env:
+        - name: PYTHONPATH
+          value: "/app"
+        - name: MLFLOW_TRACKING_URI
+          value: "http://mlflow-server.shared-services.svc.cluster.local:5000"
+        - name: AIM_SERVER_URI
+          value: "aim://aim-server.aim-tracking.svc.cluster.local:53800"
+        - name: METRICS_PORT
+          value: "8080"
+        - name: METRICS_UPDATE_INTERVAL
+          value: "30"
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "100m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /metrics
+            port: 8080
+          initialDelaySeconds: 5
+          periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: orchestration-metrics-service
+  namespace: ray-cluster
+  labels:
+    app: orchestration-metrics-exporter
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "8080"
+    prometheus.io/path: "/metrics"
+spec:
+  selector:
+    app: orchestration-metrics-exporter
+  ports:
+  - name: metrics
+    port: 8080
+    targetPort: 8080
+    protocol: TCP
+  type: ClusterIP
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: orchestration-metrics-monitor
+  namespace: ray-cluster
+  labels:
+    app: orchestration-metrics-exporter
+spec:
+  selector:
+    matchLabels:
+      app: orchestration-metrics-exporter
+  endpoints:
+  - port: metrics
+    interval: 30s
+    path: /metrics

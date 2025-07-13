@@ -1,0 +1,213 @@
+# Enhanced Code Dataset Structure Configuration
+
+dataset:
+  name: "MultiLingualCodeDataset"
+  version: "1.0"
+  total_size_target: "10GB"
+
+  # Target language distribution
+  language_distribution:
+    python: 0.20          # 20% - Down from 99%
+    javascript: 0.08      # 8%
+    typescript: 0.07      # 7%
+    go: 0.10             # 10%
+    rust: 0.10           # 10%
+    java: 0.06           # 6%
+    kotlin: 0.04         # 4%
+    c: 0.05              # 5%
+    cpp: 0.05            # 5%
+    swift: 0.04          # 4%
+    haskell: 0.03        # 3%
+    clojure: 0.02        # 2%
+    elixir: 0.02         # 2%
+    ruby: 0.03           # 3%
+    php: 0.03            # 3%
+    other: 0.08          # 8% - Includes 35+ more languages
+
+  # Natural language coverage
+  natural_languages:
+    - code: "en"
+      name: "English"
+      priority: 1
+
+    - code: "zh"
+      name: "Chinese"
+      priority: 1
+
+    - code: "ja"
+      name: "Japanese"
+      priority: 2
+
+    - code: "es"
+      name: "Spanish"
+      priority: 2
+
+    - code: "pt"
+      name: "Portuguese"
+      priority: 3
+
+    - code: "fr"
+      name: "French"
+      priority: 3
+
+    - code: "de"
+      name: "German"
+      priority: 3
+
+    - code: "ru"
+      name: "Russian"
+      priority: 4
+
+# Data sources configuration
+sources:
+  learn_x_in_y:
+    license: "CC BY-SA 3.0"
+    languages: 100+
+    translations: 20+
+    url: "https://github.com/adambard/learnxinyminutes-docs"
+
+  rosetta_code:
+    license: "GNU FDL 1.3"
+    tasks: 1329
+    max_languages_per_task: 973
+    url: "https://rosettacode.org"
+
+  existing_dataset:
+    size: "486MB"
+    languages: ["python"]
+
+# Translation pair priorities
+translation_pairs:
+  high_priority:
+    # Same paradigm, high usage
+    - ["python", "javascript"]
+    - ["python", "go"]
+    - ["python", "rust"]
+    - ["javascript", "typescript"]
+    - ["java", "kotlin"]
+    - ["c", "cpp"]
+    - ["c", "rust"]
+
+  medium_priority:
+    # Cross-paradigm learning
+    - ["python", "haskell"]
+    - ["java", "clojure"]
+    - ["javascript", "elixir"]
+    - ["cpp", "rust"]
+    - ["python", "julia"]
+
+  low_priority:
+    # System to application
+    - ["c", "python"]
+    - ["rust", "javascript"]
+    - ["cpp", "java"]
+    - ["go", "python"]
+
+# Example structure
+example_schema:
+  fields:
+    - name: "id"
+      type: "string"
+      description: "Unique identifier (MD5 hash)"
+
+    - name: "source_language"
+      type: "string"
+      description: "Primary programming language"
+
+    - name: "source_code"
+      type: "string"
+      description: "The actual code content"
+
+    - name: "target_translations"
+      type: "dict[str, str]"
+      description: "Language -> translated code mapping"
+
+    - name: "documentation"
+      type: "dict[str, str]"
+      description: "Natural language -> documentation mapping"
+
+    - name: "problem_context"
+      type: "string"
+      optional: true
+      description: "Problem or task description"
+
+    - name: "difficulty"
+      type: "enum"
+      values: ["beginner", "intermediate", "advanced"]
+
+    - name: "paradigm"
+      type: "enum"
+      values: ["imperative", "functional", "object-oriented", "logic", "array-based", "stack-based", "multi-paradigm"]
+
+    - name: "tags"
+      type: "list[str]"
+      description: "Keywords for categorization"
+
+# Quality metrics
+quality_targets:
+  syntax_validity: 0.99      # 99% of code should be syntactically valid
+  translation_accuracy: 0.95  # 95% semantic equivalence
+  documentation_coverage: 0.80 # 80% of examples have docs
+  paradigm_balance: 0.10      # Within 10% of target distribution
+
+# Processing configuration
+processing:
+  ray_cluster:
+    head_resources:
+      cpu: 4
+      memory: "8GB"
+
+    worker_groups:
+      - name: "imperative"
+        workers: 4
+        cpu_per_worker: 2
+        memory_per_worker: "4GB"
+
+      - name: "functional"
+        workers: 2
+        cpu_per_worker: 2
+        memory_per_worker: "4GB"
+
+      - name: "web"
+        workers: 3
+        cpu_per_worker: 2
+        memory_per_worker: "4GB"
+
+      - name: "specialized"
+        workers: 2
+        cpu_per_worker: 2
+        memory_per_worker: "4GB"
+
+  batch_size: 1000
+  checkpoint_frequency: 10000
+
+# Storage configuration
+storage:
+  format: "jsonl"  # JSON Lines for streaming
+  compression: "gzip"
+  chunk_size: "100MB"
+
+  structure:
+    - "by_language/"      # Organized by source language
+    - "by_paradigm/"      # Organized by paradigm
+    - "translation_pairs/" # Direct translation examples
+    - "multilingual_docs/" # Examples with 3+ language docs
+
+# Validation rules
+validation:
+  - rule: "syntax_check"
+    description: "Validate syntax for each language"
+    tools: ["pylint", "eslint", "rustfmt", "gofmt"]
+
+  - rule: "translation_equivalence"
+    description: "Verify semantic equivalence of translations"
+    method: "ast_comparison"
+
+  - rule: "documentation_quality"
+    description: "Check documentation completeness"
+    min_length: 20
+    required_sections: ["description", "example"]
+
+  - rule: "balance_check"
+    description: "Verify distribution matches targets"
+    tolerance: 0.10

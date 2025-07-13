@@ -1,0 +1,132 @@
+model_config:
+  # Small model for 9-hour smoke test
+  vocab_size: 50257  # GPT-2 tokenizer
+  max_seq_len: 512   # Shorter sequences for faster training
+  d_model: 512       # Smaller model dimension
+  n_layers: 8        # Fewer layers
+  n_heads: 8         # Match d_model
+  d_ff: 2048         # 4x d_model
+  dropout: 0.1
+
+  # SEDD specific parameters
+  num_diffusion_steps: 100  # Reduced from 1000 for speed
+  noise_schedule: "cosine"
+  score_entropy_weight: 1.0
+
+  # Mnemosyne memory parameters (minimal for smoke test)
+  enable_memory: true
+  memory_size: 1024     # Small memory
+  surprise_threshold: 0.5
+  memory_update_freq: 100
+
+training_config:
+  # 9-hour training configuration - optimized for 2x RTX 3090 + 128GB RAM
+  max_steps: 8000        # More steps with dual GPU power
+  batch_size: 16         # Larger batch for 2x24GB GPU memory
+  gradient_accumulation_steps: 4  # Effective batch size: 128
+  learning_rate: 5e-4    # Slightly higher LR for larger batches
+  warmup_steps: 400      # More warmup for larger batches
+  weight_decay: 0.01
+  grad_clip_norm: 1.0
+
+  # Checkpointing for 9-hour run
+  save_steps: 500        # Save every ~1 hour
+  eval_steps: 250        # Evaluate every 30 minutes
+  logging_steps: 50      # Log every few minutes
+
+  # Early stopping for smoke test
+  early_stopping_patience: 5
+  early_stopping_threshold: 0.01
+
+data_config:
+  # Use subset of current data for speed
+  datasets:
+    - "code/leetcode_python.py"      # 2.85 MB - high quality
+    - "code/leetcode_java.java"      # 3.25 MB - high quality
+    - "code/rust_stable_2021_edition.rs"  # Small but diverse
+    - "code/k_examples.k"            # Exotic paradigm
+    - "code/elixir_examples.elixir"  # Functional paradigm
+
+  # Fast data loading
+  max_tokens_per_file: 100000  # Limit file size for speed
+  train_split: 0.9
+  validation_split: 0.1
+
+  # Data preprocessing
+  tokenizer_name: "gpt2"
+  pad_token: "<|endoftext|>"
+  truncate_sequences: true
+
+ray_config:
+  # Ray cluster configuration - use GPU cluster
+  cluster_address: "ray://<gpu-host>:30001"  # Ray head service NodePort
+
+  # Resource allocation for dual GPU training with 128GB RAM
+  num_workers: 2         # Two GPU workers (one per GPU)
+  resources_per_worker:
+    CPU: 8               # More CPU cores per worker
+    GPU: 1               # 1 GPU per worker = 2 total GPUs
+    memory: 32_000_000_000  # 32GB per worker (64GB total, leaving headroom)
+
+  # Placement strategy
+  placement_strategy: "STRICT_PACK"  # Pack on single node if possible
+
+experiment_config:
+  name: "mnemosyne-smoke-test"
+  tags: ["smoke-test", "9-hour", "subset-data", "sedd", "mnemosyne"]
+
+  # Tracking
+  use_aim: true
+  use_mlflow: true
+  use_wandb: false  # Skip W&B for smoke test
+
+  # Metrics to track
+  track_metrics:
+    - "train_loss"
+    - "val_loss"
+    - "perplexity"
+    - "memory_usage"
+    - "surprise_rate"
+    - "learning_rate"
+    - "grad_norm"
+
+output_config:
+  checkpoint_dir: "/tmp/mnemosyne-smoke-test"
+  logs_dir: "/tmp/mnemosyne-logs"
+
+  # Generate samples during training
+  generate_samples: true
+  sample_every_n_steps: 500
+  num_samples: 3
+  sample_length: 128
+
+# Optimization for 9-hour target
+optimization:
+  # Mixed precision for speed
+  use_amp: true
+  amp_dtype: "float16"
+
+  # Compilation optimizations
+  torch_compile: true
+  compile_mode: "default"
+
+  # Memory optimizations
+  gradient_checkpointing: true
+  cpu_offload: false  # Keep on GPU for speed
+
+  # DataLoader optimizations
+  num_workers: 2
+  pin_memory: true
+  persistent_workers: true
+
+# Hardware-specific settings
+hardware:
+  # Actual hardware: 2x RTX 3090 (48GB total) + 128GB RAM
+  gpu_memory_gb: 48      # Total across both GPUs
+  cpu_cores: 16          # Total available cores
+  system_memory_gb: 128  # Full system memory
+
+  # Performance targets for 9 hours with dual GPU
+  target_duration_hours: 9
+  target_tokens_per_second: 2000  # Dual GPU estimate
+  expected_total_tokens: 64_800_000  # 9h * 3600s * 2000 tokens/s

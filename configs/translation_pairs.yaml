@@ -1,0 +1,267 @@
+# Language Translation Pairs Configuration for Enhanced Code Dataset
+
+# High-Priority Translation Pairs
+# These pairs are most valuable for cross-language learning
+high_priority_pairs:
+  # Same paradigm, high usage (most developers work with these)
+  - source: "python"
+    target: "javascript"
+    reason: "Web backend to frontend translation"
+    difficulty: "medium"
+
+  - source: "python"
+    target: "go"
+    reason: "Dynamic to static typing, common in modern stacks"
+    difficulty: "medium"
+
+  - source: "python"
+    target: "rust"
+    reason: "High-level to systems programming"
+    difficulty: "hard"
+
+  - source: "javascript"
+    target: "typescript"
+    reason: "Adding type safety to JavaScript"
+    difficulty: "easy"
+
+  - source: "java"
+    target: "kotlin"
+    reason: "JVM interoperability, modern Java alternative"
+    difficulty: "easy"
+
+  - source: "c"
+    target: "cpp"
+    reason: "C to C++ evolution"
+    difficulty: "medium"
+
+  - source: "c"
+    target: "rust"
+    reason: "Memory-safe systems programming"
+    difficulty: "hard"
+
+# Medium-Priority Translation Pairs
+# Cross-paradigm learning opportunities
+medium_priority_pairs:
+  - source: "python"
+    target: "haskell"
+    reason: "Imperative to functional paradigm"
+    difficulty: "hard"
+
+  - source: "java"
+    target: "clojure"
+    reason: "OOP to functional on JVM"
+    difficulty: "hard"
+
+  - source: "javascript"
+    target: "elixir"
+    reason: "Different concurrency models"
+    difficulty: "hard"
+
+  - source: "cpp"
+    target: "rust"
+    reason: "Modern systems programming comparison"
+    difficulty: "medium"
+
+  - source: "python"
+    target: "julia"
+    reason: "Scientific computing alternatives"
+    difficulty: "medium"
+
+# Low-Priority Translation Pairs
+# System to application language bridges
+low_priority_pairs:
+  - source: "c"
+    target: "python"
+    reason: "Systems to application development"
+    difficulty: "medium"
+
+  - source: "rust"
+    target: "javascript"
+    reason: "WebAssembly and performance"
+    difficulty: "hard"
+
+  - source: "cpp"
+    target: "java"
+    reason: "Performance to productivity trade-offs"
+    difficulty: "medium"
+
+  - source: "go"
+    target: "python"
+    reason: "Microservices to scripting"
+    difficulty: "easy"
+
+# Specialized Translation Pairs
+# Domain-specific or less common but valuable
+specialized_pairs:
+  - source: "swift"
+    target: "kotlin"
+    reason: "Cross-platform mobile development"
+    difficulty: "medium"
+
+  - source: "dart"
+    target: "javascript"
+    reason: "Flutter to web development"
+    difficulty: "easy"
+
+  - source: "r"
+    target: "python"
+    reason: "Data science tool migration"
+    difficulty: "easy"
+
+  - source: "matlab"
+    target: "julia"
+    reason: "Scientific computing modernization"
+    difficulty: "medium"
+
+# Language Families for Batch Processing
+language_families:
+  imperative:
+    languages: ["python", "java", "go", "c", "cpp", "rust"]
+    paradigm: "imperative"
+
+  functional:
+    languages: ["haskell", "clojure", "elixir", "scala", "ocaml", "fsharp"]
+    paradigm: "functional"
+
+  web:
+    languages: ["javascript", "typescript", "php", "ruby"]
+    paradigm: "multi-paradigm"
+
+  mobile:
+    languages: ["swift", "kotlin", "dart", "objc"]
+    paradigm: "object-oriented"
+
+  scientific:
+    languages: ["julia", "r", "matlab", "fortran"]
+    paradigm: "array-based"
+
+  systems:
+    languages: ["rust", "c", "cpp", "zig", "nim"]
+    paradigm: "systems"
+
+# Translation Quality Metrics
+quality_metrics:
+  syntax_equivalence:
+    threshold: 0.95
+    description: "Syntactic correctness of translated code"
+
+  semantic_equivalence:
+    threshold: 0.90
+    description: "Functional equivalence of algorithms"
+
+  idiomatic_quality:
+    threshold: 0.80
+    description: "Use of language-specific idioms"
+
+  compilation_success:
+    threshold: 0.99
+    description: "Translated code should compile/run"
+
+# Example Types for Translation
+example_types:
+  basic_syntax:
+    - "variable_declaration"
+    - "loops"
+    - "conditionals"
+    - "functions"
+    - "classes"
+
+  algorithms:
+    - "sorting"
+    - "searching"
+    - "recursion"
+    - "dynamic_programming"
+    - "graph_traversal"
+
+  data_structures:
+    - "arrays"
+    - "linked_lists"
+    - "hash_tables"
+    - "trees"
+    - "stacks_queues"
+
+  patterns:
+    - "iterator"
+    - "factory"
+    - "observer"
+    - "decorator"
+    - "singleton"
+
+  domain_specific:
+    - "web_server"
+    - "file_processing"
+    - "networking"
+    - "database_access"
+    - "concurrent_programming"
+
+# Natural Language Documentation Pairs
+natural_language_pairs:
+  high_priority:
+    - "en"  # English (primary)
+    - "zh"  # Chinese (largest dev population)
+    - "ja"  # Japanese (strong tech community)
+
+  medium_priority:
+    - "es"  # Spanish (growing market)
+    - "pt"  # Portuguese (Brazil tech scene)
+    - "fr"  # French (European coverage)
+
+  low_priority:
+    - "de"  # German (engineering focus)
+    - "ru"  # Russian (strong CS tradition)
+
+# Target Distribution in Final Dataset
+target_distribution:
+  by_source_language:
+    python: 0.20      # 20% - Reduced from 99%
+    javascript: 0.08   # 8%
+    typescript: 0.07   # 7%
+    go: 0.10          # 10%
+    rust: 0.10        # 10%
+    java: 0.06        # 6%
+    kotlin: 0.04      # 4%
+    c: 0.05           # 5%
+    cpp: 0.05         # 5%
+    swift: 0.04       # 4%
+    haskell: 0.03     # 3%
+    clojure: 0.02     # 2%
+    elixir: 0.02      # 2%
+    ruby: 0.03        # 3%
+    php: 0.03         # 3%
+    other: 0.08       # 8% - 35+ more languages
+
+  by_translation_type:
+    no_translation: 0.40      # 40% - Single language examples
+    single_translation: 0.35   # 35% - One translation pair
+    multi_translation: 0.20    # 20% - Multiple translations
+    cross_paradigm: 0.05       # 5% - Paradigm-crossing translations
+
+  by_natural_language:
+    english_only: 0.60        # 60% - English documentation
+    bilingual: 0.25           # 25% - Two languages
+    multilingual: 0.15        # 15% - Three or more languages
+
+# Processing Strategy
+processing_strategy:
+  phase_1:
+    description: "Extract and categorize source materials"
+    sources: ["learn_x_in_y", "rosetta_code"]
+    output: "categorized_examples.json"
+
+  phase_2:
+    description: "Generate translation pairs"
+    input: "categorized_examples.json"
+    method: "semantic_matching"
+    output: "translation_pairs.json"
+
+  phase_3:
+    description: "Balance dataset distribution"
+    input: "translation_pairs.json"
+    method: "stratified_sampling"
+    output: "balanced_dataset.jsonl"
+
+  phase_4:
+    description: "Quality validation"
+    input: "balanced_dataset.jsonl"
+    validation: ["syntax_check", "compilation_test"]
+    output: "final_dataset.jsonl"

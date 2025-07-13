@@ -4,17 +4,18 @@
 
 ```bash
 # Always use this for kubectl commands
-export KUBECONFIG=~/.kube/config-microk8s
+export KUBECONFIG=~/.kube/k3s-workstation-config
 
 # Or set directly in commands:
-kubectl --kubeconfig=~/.kube/config-microk8s get nodes
+kubectl --kubeconfig=~/.kube/k3s-workstation-config get nodes
 ```
 
 ## Kubernetes Cluster Access
 
-- **Cluster**: MicroK8s on `<gpu-host>` (<gpu-host>)
-- **Config File**: `~/.kube/config-microk8s` (NOTE: not microk8s-config)
-- **Node Name**: `ndn` (Ready, v1.31.7)
+- **Cluster**: k3s on Linux workstation (<gpu-host>)
+- **Config File**: `~/.kube/k3s-workstation-config`
+- **Node Name**: `ndn-master` (Ready, control-plane/master)
+- **GPUs**: 2x NVIDIA GPUs (RTX 4070 Ti + RTX 3090)
 - **Available Namespaces**:
   - `ray-cluster` - For Ray distributed training
   - `mlflow` - MLflow tracking server
@@ -200,15 +201,15 @@ python generate.py --sampling=tweedie --steps=100
 ## Current Architecture Decisions
 
 ### Container Platform
-- **Kubernetes**: MicroK8s on Linux workstation (<gpu-host>)
+- **Kubernetes**: k3s on Linux workstation (<gpu-host>)
 - **Build System**: Kaniko for in-cluster builds (no Docker daemon required)
-- **Registry**: MicroK8s built-in registry at localhost:32000
+- **Registry**: Docker Hub or custom registry (configured per deployment)
 - **Alternative Tools**: Buildah/Podman on Linux workstation as fallback
 
 ### Distributed Computing
 - **Ray Cluster**: Deployed via Kustomize in Kubernetes
   - Head node: 4 CPUs, 8GB RAM (sedd-ray-head-service)
-  - GPU workers: RTX 3090 with 8-16GB RAM
+  - GPU workers: 2x NVIDIA GPUs (RTX 4070 Ti + RTX 3090)
   - External access via NodePort (30001 for client, 30265 for dashboard)
   - Managed through ./scripts/deploy-ray-cluster.sh
 - **Python Version**: 3.13 for all components
