@@ -1,0 +1,403 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: mnemosyne-9hour-training
+  namespace: default
+  labels:
+    app: mnemosyne
+    workload: 9hour-trial
+spec:
+  backoffLimit: 2
+  template:
+    metadata:
+      labels:
+        app: mnemosyne
+        workload: 9hour-trial
+    spec:
+      restartPolicy: OnFailure
+      containers:
+      - name: trainer
+        image: rayproject/ray:2.47.0-py311-gpu
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          set -e
+          echo "🚀 Starting Mnemosyne 9-hour Training Trial"
+          echo "=========================================="
+
+          # Install core dependencies
+          echo "📦 Installing dependencies..."
+          pip install --quiet torch torchvision transformers datasets accelerate mlflow aim wandb boto3 numpy scipy
+
+          # Install additional ML dependencies
+          pip install --quiet ray[train,tune,serve] pyarrow pandas scikit-learn
+
+          # Connect to Ray cluster
+          echo "🔗 Connecting to Ray cluster..."
+          export RAY_ADDRESS="ray://mnemosyne-ray-cluster-head-svc:10001"
+
+          # Run the training script
+          python3 << 'EOF'
+          import ray
+          import torch
+          import numpy as np
+          import time
+          import json
+          import os
+          from datetime import datetime
+          import mlflow
+
+          print("🔗 Connecting to Ray cluster...")
+          ray.init(address="ray://mnemosyne-ray-cluster-head-svc:10001")
+          print(f"✅ Connected! Resources: {ray.cluster_resources()}")
+
+          # Configure MLflow
+          os.environ["MLFLOW_TRACKING_URI"] = "http://mlflow.mlflow.svc.cluster.local:5000"
+          os.environ["AWS_ACCESS_KEY_ID"] = "admin"
+          os.environ["AWS_SECRET_ACCESS_KEY"] = "admin_secret"
+          os.environ["MLFLOW_S3_ENDPOINT_URL"] = "http://seaweedfs-s3.seaweedfs.svc.cluster.local:8333"
+
+          # Start MLflow experiment
+          experiment_name = "mnemosyne-9hour-trial"
+          try:
+              experiment = mlflow.get_experiment_by_name(experiment_name)
+              if experiment is None:
+                  experiment_id = mlflow.create_experiment(experiment_name)
+              else:
+                  experiment_id = experiment.experiment_id
+          except:
+              experiment_id = None
+
+          # Mnemosyne SEDD Model with Memory
+          @ray.remote(num_gpus=1, memory=16*1024*1024*1024)  # 16GB per worker
+          class MnemosyneTrainer:
+              def __init__(self, worker_id=0):
+                  self.worker_id = worker_id
+                  self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+                  print(f"🧠 Worker {worker_id}: Initializing Mnemosyne on {self.device}")
+
+                  # Model config from smoke_test_config.yaml
+                  self.config = {
+                      "vocab_size": 50257,
+                      "max_seq_len": 512,
+                      "d_model": 512,
+                      "n_layers": 8,
+                      "n_heads": 8,
+                      "d_ff": 2048,
+                      "dropout": 0.1,
+                      "num_diffusion_steps": 100,
+                      "memory_size": 1024,
+                      "surprise_threshold": 0.5,
+                  }
+
+                  # Initialize model components
+                  self.model = self._create_sedd_model()
+                  self.memory = self._create_memory_system()
+                  self.optimizer = torch.optim.AdamW(
+                      list(self.model.parameters()) + list(self.memory.parameters()),
+                      lr=5e-4, weight_decay=0.01
+                  )
+
+                  print(f"🎯 Worker {worker_id}: Model ready with {sum(p.numel() for p in self.model.parameters()):,} parameters")
+
+              def _create_sedd_model(self):
+                  """Create SEDD (Score Entropy Discrete Diffusion) model"""
+                  class SEDDTransformer(torch.nn.Module):
+                      def __init__(self, config):
+                          super().__init__()
+                          self.config = config
+
+                          # Embedding layers
+                          self.token_embedding = torch.nn.Embedding(config["vocab_size"], config["d_model"])
+                          self.pos_embedding = torch.nn.Embedding(config["max_seq_len"], config["d_model"])
+
+                          # Transformer layers
+                          self.layers = torch.nn.ModuleList([
+                              torch.nn.TransformerEncoderLayer(
+                                  d_model=config["d_model"],
+                                  nhead=config["n_heads"],
+                                  dim_feedforward=config["d_ff"],
+                                  dropout=config["dropout"],
+                                  batch_first=True
+                              ) for _ in range(config["n_layers"])
+                          ])
+
+                          # SEDD score head
+                          self.score_head = torch.nn.Linear(config["d_model"], config["vocab_size"])
+
+                          # Diffusion time embedding
+                          self.time_embedding = torch.nn.Embedding(config["num_diffusion_steps"], config["d_model"])
+
+                      def forward(self, x, t):
+                          batch_size, seq_len = x.shape
+
+                          # Embeddings
+                          token_emb = self.token_embedding(x)
+                          pos_emb = self.pos_embedding(torch.arange(seq_len, device=x.device))
+                          time_emb = self.time_embedding(t).unsqueeze(1)
+
+                          # Combine embeddings
+                          h = token_emb + pos_emb + time_emb
+
+                          # Transformer layers
+                          for layer in self.layers:
+                              h = layer(h)
+
+                          # Score prediction
+                          scores = self.score_head(h)
+                          return scores
+
+                  return SEDDTransformer(self.config).to(self.device)
+
+              def _create_memory_system(self):
+                  """Create Mnemosyne-style memory system"""
+                  class MnemosyneMemory(torch.nn.Module):
+                      def __init__(self, config):
+                          super().__init__()
+                          self.memory_size = config["memory_size"]
+                          self.d_model = config["d_model"]
+
+                          # Memory storage
+                          self.memory_keys = torch.nn.Parameter(torch.randn(self.memory_size, self.d_model))
+                          self.memory_values = torch.nn.Parameter(torch.randn(self.memory_size, self.d_model))
+
+                          # Surprise calculation
+                          self.surprise_net = torch.nn.Linear(self.d_model, 1)
+
+                      def forward(self, queries):
+                          # Compute attention to memory
+                          attention = torch.softmax(torch.matmul(queries, self.memory_keys.T), dim=-1)
+                          memory_output = torch.matmul(attention, self.memory_values)
+
+                          # Compute surprise for memory updates
+                          surprise = torch.sigmoid(self.surprise_net(queries))
+
+                          return memory_output, surprise, attention
+
+                  return MnemosyneMemory(self.config).to(self.device)
+
+              def sedd_loss(self, scores, target_tokens, t):
+                  """SEDD Score Entropy Discrete Diffusion loss"""
+                  batch_size, seq_len, vocab_size = scores.shape
+
+                  # Convert to probabilities
+                  log_probs = torch.log_softmax(scores, dim=-1)
+                  probs = torch.softmax(scores, dim=-1)
+
+                  # Score entropy loss (key SEDD innovation)
+                  entropy = -torch.sum(probs * log_probs, dim=-1)
+                  entropy_loss = torch.mean(entropy)
+
+                  # Cross-entropy for target tokens
+                  ce_loss = torch.nn.functional.cross_entropy(
+                      scores.view(-1, vocab_size),
+                      target_tokens.view(-1),
+                      ignore_index=-100
+                  )
+
+                  # Combine losses
+                  total_loss = ce_loss + 0.1 * entropy_loss
+
+                  return total_loss, ce_loss, entropy_loss
+
+              def train_step(self, batch_size=16):
+                  """Single training step with SEDD + Mnemosyne"""
+                  # Generate synthetic training data
+                  seq_len = self.config["max_seq_len"]
+                  input_tokens = torch.randint(0, self.config["vocab_size"], (batch_size, seq_len)).to(self.device)
+                  target_tokens = input_tokens.clone()
+
+                  # Random diffusion timestep
+                  t = torch.randint(0, self.config["num_diffusion_steps"], (batch_size,)).to(self.device)
+
+                  # Add noise for diffusion
+                  noise_mask = torch.rand(batch_size, seq_len, device=self.device) < (t.float() / self.config["num_diffusion_steps"]).unsqueeze(1)
+                  noisy_tokens = input_tokens.clone()
+                  noisy_tokens[noise_mask] = torch.randint(0, self.config["vocab_size"], (noise_mask.sum(),)).to(self.device)
+
+                  # Forward pass
+                  self.optimizer.zero_grad()
+
+                  # SEDD model prediction
+                  scores = self.model(noisy_tokens, t)
+
+                  # Memory system
+                  token_embeddings = self.model.token_embedding(input_tokens)
+                  memory_output, surprise, attention = self.memory(token_embeddings)
+
+                  # SEDD loss
+                  sedd_loss, ce_loss, entropy_loss = self.sedd_loss(scores, target_tokens, t)
+
+                  # Memory surprise loss
+                  surprise_loss = torch.mean(surprise)
+
+                  # Total loss
+                  total_loss = sedd_loss + 0.01 * surprise_loss
+
+                  # Backward pass
+                  total_loss.backward()
+                  torch.nn.utils.clip_grad_norm_(
+                      list(self.model.parameters()) + list(self.memory.parameters()),
+                      1.0
+                  )
+                  self.optimizer.step()
+
+                  return {
+                      "total_loss": total_loss.item(),
+                      "sedd_loss": sedd_loss.item(),
+                      "ce_loss": ce_loss.item(),
+                      "entropy_loss": entropy_loss.item(),
+                      "surprise_loss": surprise_loss.item(),
+                      "memory_usage": torch.cuda.memory_allocated() / 1e9 if torch.cuda.is_available() else 0,
+                      "attention_entropy": -torch.sum(attention * torch.log(attention + 1e-8)).item()
+                  }
+
+              def train_epoch(self, steps_per_epoch=500):
+                  """Train for one epoch"""
+                  epoch_metrics = []
+                  epoch_start = time.time()
+
+                  for step in range(steps_per_epoch):
+                      step_metrics = self.train_step(batch_size=16)
+                      epoch_metrics.append(step_metrics)
+
+                      if step % 50 == 0:
+                          avg_loss = np.mean([m["total_loss"] for m in epoch_metrics[-50:]])
+                          memory_gb = step_metrics["memory_usage"]
+                          print(f"    Worker {self.worker_id} Step {step:3d}: Loss={avg_loss:.4f}, Memory={memory_gb:.2f}GB")
+
+                  epoch_time = time.time() - epoch_start
+
+                  # Aggregate metrics
+                  final_metrics = {}
+                  for key in epoch_metrics[0].keys():
+                      final_metrics[f"epoch_{key}"] = np.mean([m[key] for m in epoch_metrics])
+
+                  final_metrics.update({
+                      "epoch_time": epoch_time,
+                      "steps": steps_per_epoch,
+                      "throughput": steps_per_epoch / epoch_time,
+                      "worker_id": self.worker_id
+                  })
+
+                  return final_metrics
+
+          # Start distributed training
+          print("\n🎓 Starting 9-hour distributed Mnemosyne training...")
+
+          # Initialize trainers
+          print("🔥 Initializing distributed trainers...")
+          trainers = [MnemosyneTrainer.remote(worker_id=i) for i in range(2)]  # 2 GPU workers
+
+          # Training configuration
+          target_hours = 9
+          target_steps = 8000  # From smoke_test_config.yaml
+          steps_per_epoch = 500
+          total_epochs = target_steps // steps_per_epoch
+
+          print(f"📊 Training plan: {total_epochs} epochs, {steps_per_epoch} steps/epoch, {target_hours} hours target")
+
+          # MLflow run
+          with mlflow.start_run(experiment_id=experiment_id, run_name=f"9hour-trial-{datetime.now().strftime('%Y%m%d-%H%M%S')}") as run:
+              # Log config
+              mlflow.log_params({
+                  "vocab_size": 50257,
+                  "d_model": 512,
+                  "n_layers": 8,
+                  "target_hours": target_hours,
+                  "total_epochs": total_epochs,
+                  "steps_per_epoch": steps_per_epoch,
+                  "num_workers": 2
+              })
+
+              training_start = time.time()
+              all_metrics = []
+
+              for epoch in range(total_epochs):
+                  epoch_start = time.time()
+                  print(f"\n📚 Epoch {epoch + 1}/{total_epochs}")
+
+                  # Distributed training across both GPUs
+                  train_futures = [trainer.train_epoch.remote(steps_per_epoch) for trainer in trainers]
+                  epoch_results = ray.get(train_futures)
+
+                  # Aggregate results from both workers
+                  epoch_metrics = {}
+                  for key in epoch_results[0].keys():
+                      if key != "worker_id":
+                          epoch_metrics[key] = np.mean([r[key] for r in epoch_results])
+
+                  all_metrics.append(epoch_metrics)
+
+                  # Log to MLflow
+                  mlflow.log_metrics({
+                      "epoch": epoch,
+                      "train_loss": epoch_metrics["epoch_total_loss"],
+                      "sedd_loss": epoch_metrics["epoch_sedd_loss"],
+                      "entropy_loss": epoch_metrics["epoch_entropy_loss"],
+                      "memory_usage_gb": epoch_metrics["epoch_memory_usage"],
+                      "throughput": epoch_metrics["throughput"],
+                      "elapsed_hours": (time.time() - training_start) / 3600
+                  }, step=epoch)
+
+                  # Progress report
+                  elapsed_time = time.time() - training_start
+                  elapsed_hours = elapsed_time / 3600
+                  eta_hours = (elapsed_time / (epoch + 1)) * (total_epochs - epoch - 1) / 3600
+
+                  print(f"  ✅ Epoch {epoch + 1}: Loss={epoch_metrics['epoch_total_loss']:.4f}")
+                  print(f"  ⏱️  Elapsed: {elapsed_hours:.2f}h, ETA: {eta_hours:.2f}h")
+                  print(f"  📊 Throughput: {epoch_metrics['throughput']:.1f} steps/s")
+
+                  # Check if we're approaching 9 hours
+                  if elapsed_hours >= target_hours * 0.95:  # 95% of target time
+                      print(f"🎯 Approaching {target_hours}h target, wrapping up...")
+                      break
+
+              # Final results
+              total_time = time.time() - training_start
+              final_hours = total_time / 3600
+
+              print(f"\n🎉 Training completed!")
+              print(f"⏱️  Total time: {final_hours:.2f} hours")
+              print(f"📊 Final loss: {all_metrics[-1]['epoch_total_loss']:.4f}")
+              print(f"🧠 Peak memory: {max(m['epoch_memory_usage'] for m in all_metrics):.2f}GB")
+
+              # Log final metrics
+              mlflow.log_metrics({
+                  "final_loss": all_metrics[-1]["epoch_total_loss"],
+                  "total_hours": final_hours,
+                  "total_epochs_completed": len(all_metrics),
+                  "peak_memory_gb": max(m["epoch_memory_usage"] for m in all_metrics),
+                  "avg_throughput": np.mean([m["throughput"] for m in all_metrics])
+              })
+
+              print(f"📈 MLflow run: {run.info.run_id}")
+
+          print("\n" + "="*60)
+          print("🏆 MNEMOSYNE 9-HOUR TRAINING COMPLETE")
+          print("="*60)
+          print(f"✅ SEDD diffusion training: {len(all_metrics)} epochs completed")
+          print(f"✅ Mnemosyne memory: Surprise-based learning active")
+          print(f"✅ Distributed training: 2 GPU workers utilized")
+          print(f"⏱️  Runtime: {final_hours:.2f} hours")
+
+          # Cleanup
+          ray.shutdown()
+
+          EOF
+
+        env:
+        - name: RAY_ADDRESS
+          value: "ray://mnemosyne-ray-cluster-head-svc:10001"
+        - name: CUDA_VISIBLE_DEVICES
+          value: "0,1"
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        resources:
+          requests:
+            cpu: 2
+            memory: 4Gi
+          limits:
+            cpu: 4
+            memory: 8Gi

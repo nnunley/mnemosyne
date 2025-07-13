@@ -1,0 +1,35 @@
+{
+  "model": {
+    "hidden_size": 512,
+    "num_layers": 8,
+    "num_heads": 8
+  },
+  "training": {
+    "batch_size": 8,
+    "learning_rate": 5e-5,
+    "weight_decay": 0.01,
+    "epochs": 5,
+    "grad_clip": 1.0,
+    "log_interval": 25,
+    "sample_interval": 1,
+    "checkpoint_dir": "checkpoints/sedd_exercism"
+  },
+  "sedd": {
+    "timesteps": 50,
+    "schedule_type": "uniform",
+    "temperature": 0.8
+  },
+  "data": {
+    "train_path": "data/datasets/exercism_training_data.json",
+    "val_path": "data/datasets/exercism_training_data.json",
+    "max_length": 256,
+    "languages": ["python", "rust", "go", "javascript", "java"],
+    "paradigms": null
+  },
+  "experiment": {
+    "name": "sedd_exercism_5lang"
+  },
+  "tracking": {
+    "aim_repo": ".aim"
+  }
+}

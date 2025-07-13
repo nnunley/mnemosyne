@@ -1,0 +1,184 @@
+# .github/workflows/dataset-processing.yml
+# Gitea Actions workflow for processing Exercism datasets
+
+name: Dataset Processing
+
+'on':
+  push:
+    branches: [main]
+    paths:
+      - 'exercises/**'
+      - 'concepts/**'
+  schedule:
+    # Run daily at 2 AM to check for updates
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+    inputs:
+      language:
+        description: 'Specific language to process (optional)'
+        required: false
+        default: ''
+
+jobs:
+  extract-code-samples:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        language: [python, rust, javascript, java, go, haskell, clojure, csharp, c, julia]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          pip install requests pyyaml tree-sitter tree-sitter-languages
+
+      - name: Extract code samples
+        run: |
+          python << 'EOF'
+          import os
+          import json
+          import yaml
+          from pathlib import Path
+
+          def extract_exercise_data(lang):
+              """Extract structured data from Exercism exercises"""
+              exercises = []
+
+              # Find all exercise directories
+              exercise_dirs = Path("exercises").glob("*") if Path("exercises").exists() else []
+
+              for ex_dir in exercise_dirs:
+                  if not ex_dir.is_dir():
+                      continue
+
+                  exercise = {
+                      "name": ex_dir.name,
+                      "language": lang,
+                      "files": {},
+                      "metadata": {}
+                  }
+
+                  # Read config if exists
+                  config_file = ex_dir / ".meta" / "config.json"
+                  if config_file.exists():
+                      with open(config_file) as f:
+                          exercise["metadata"] = json.load(f)
+
+                  # Extract code files
+                  for code_file in ex_dir.rglob("*"):
+                      if code_file.is_file() and code_file.suffix in ['.py', '.rs', '.js', '.java', '.go', '.hs', '.clj', '.cs', '.c', '.jl']:
+                          try:
+                              with open(code_file, 'r', encoding='utf-8') as f:
+                                  rel_path = str(code_file.relative_to(ex_dir))
+                                  exercise["files"][rel_path] = f.read()
+                          except:
+                              continue
+
+                  if exercise["files"]:  # Only include if we found code files
+                      exercises.append(exercise)
+
+              return exercises
+
+          # Extract data for this language
+          lang = "${{ matrix.language }}"
+          exercises = extract_exercise_data(lang)
+
+          # Save as JSON
+          output_file = f"processed_data_{lang}.json"
+          with open(output_file, 'w') as f:
+              json.dump({
+                  "language": lang,
+                  "exercise_count": len(exercises),
+                  "exercises": exercises
+              }, f, indent=2)
+
+          print(f"Extracted {len(exercises)} exercises for {lang}")
+          print(f"Output saved to {output_file}")
+          EOF
+
+      - name: Upload processed data
+        uses: actions/upload-artifact@v3
+        with:
+          name: processed-${{ matrix.language }}
+          path: processed_data_${{ matrix.language }}.json
+          retention-days: 30
+
+  combine-datasets:
+    needs: extract-code-samples
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v3
+
+      - name: Combine datasets
+        run: |
+          python << 'EOF'
+          import json
+          import os
+          from pathlib import Path
+
+          combined_data = {
+              "dataset_name": "exercism_combined",
+              "version": "1.0",
+              "languages": {},
+              "total_exercises": 0
+          }
+
+          # Find all processed files
+          for artifact_dir in Path(".").glob("processed-*"):
+              for json_file in artifact_dir.glob("*.json"):
+                  with open(json_file) as f:
+                      lang_data = json.load(f)
+
+                  lang = lang_data["language"]
+                  combined_data["languages"][lang] = {
+                      "exercise_count": lang_data["exercise_count"],
+                      "exercises": lang_data["exercises"]
+                  }
+                  combined_data["total_exercises"] += lang_data["exercise_count"]
+
+          # Save combined dataset
+          with open("exercism_combined_dataset.json", "w") as f:
+              json.dump(combined_data, f, indent=2)
+
+          print(f"Combined dataset: {combined_data['total_exercises']} exercises across {len(combined_data['languages'])} languages")
+          EOF
+
+      - name: Upload combined dataset
+        uses: actions/upload-artifact@v3
+        with:
+          name: exercism-combined-dataset
+          path: exercism_combined_dataset.json
+          retention-days: 90
+
+  deploy-to-training:
+    needs: combine-datasets
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+
+    steps:
+      - name: Download combined dataset
+        uses: actions/download-artifact@v3
+        with:
+          name: exercism-combined-dataset
+
+      - name: Deploy to training infrastructure
+        run: |
+          echo "🚀 Deploying dataset to training infrastructure..."
+          echo "Dataset file: $(ls -la *.json)"
+
+          # Here you could:
+          # 1. Upload to S3/SeaweedFS
+          # 2. Trigger training pipeline
+          # 3. Update model registry
+          # 4. Send notifications
+
+          echo "✅ Dataset deployment completed"

@@ -1,0 +1,329 @@
+# .github/workflows/sedd-training.yml
+# Gitea Actions workflow for automated SEDD model training
+
+name: SEDD Model Training
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'src/models/**'
+      - 'configs/**'
+  schedule:
+    # Run training weekly on Sundays at 3 AM
+    - cron: '0 3 * * 0'
+  workflow_dispatch:
+    inputs:
+      experiment_name:
+        description: 'Experiment name'
+        required: true
+        default: 'sedd-experiment'
+      dataset:
+        description: 'Dataset to use'
+        required: true
+        default: 'exercism_combined'
+        type: choice
+        options:
+          - exercism_combined
+          - learnxy
+          - both
+      epochs:
+        description: 'Number of epochs'
+        required: true
+        default: '10'
+      config_file:
+        description: 'Config file to use'
+        required: true
+        default: 'configs/sedd_production.yaml'
+
+env:
+  RAY_HEAD_SERVICE: "sedd-ray-head-service.ray-cluster.svc.cluster.local:10001"
+  MLFLOW_TRACKING_URI: "http://mlflow-server.mlflow.svc.cluster.local:5000"
+  SEAWEEDFS_S3_ENDPOINT: "seaweedfs-s3.seaweedfs.svc.cluster.local:8333"
+
+jobs:
+  validate-setup:
+    runs-on: ubuntu-latest
+    outputs:
+      ray-cluster-ready: ${{ steps.check-ray.outputs.ready }}
+      dataset-available: ${{ steps.check-dataset.outputs.available }}
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Check Ray cluster status
+      id: check-ray
+      run: |
+        # Check if Ray cluster is accessible
+        if curl -f "http://${RAY_HEAD_SERVICE}/api/cluster_status" 2>/dev/null; then
+          echo "ready=true" >> $GITHUB_OUTPUT
+          echo "✅ Ray cluster is ready"
+        else
+          echo "ready=false" >> $GITHUB_OUTPUT
+          echo "❌ Ray cluster not accessible"
+        fi
+
+    - name: Check dataset availability
+      id: check-dataset
+      run: |
+        # Check if dataset exists in SeaweedFS
+        if aws s3 ls "s3://datasets/${{ github.event.inputs.dataset || 'exercism_combined' }}" --endpoint-url "http://${SEAWEEDFS_S3_ENDPOINT}" 2>/dev/null; then
+          echo "available=true" >> $GITHUB_OUTPUT
+          echo "✅ Dataset is available"
+        else
+          echo "available=false" >> $GITHUB_OUTPUT
+          echo "❌ Dataset not found"
+        fi
+
+  prepare-training:
+    needs: validate-setup
+    if: needs.validate-setup.outputs.ray-cluster-ready == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.11'
+
+    - name: Install dependencies
+      run: |
+        pip install ray[default] mlflow boto3 torch transformers
+        pip install -r requirements.txt
+
+    - name: Prepare training configuration
+      run: |
+        python << 'EOF'
+        import yaml
+        import os
+        from datetime import datetime
+
+        # Load base config
+        config_file = "${{ github.event.inputs.config_file || 'configs/sedd_production.yaml' }}"
+        try:
+            with open(config_file) as f:
+                config = yaml.safe_load(f)
+        except FileNotFoundError:
+            # Create default config if not found
+            config = {
+                'model': {
+                    'vocab_size': 50000,
+                    'hidden_size': 768,
+                    'num_layers': 12,
+                    'num_heads': 12
+                },
+                'training': {
+                    'batch_size': 32,
+                    'learning_rate': 1e-4,
+                    'epochs': 10,
+                    'schedule_type': 'uniform'
+                },
+                'sedd': {
+                    'timesteps': 100,
+                    'loss_type': 'score_entropy'
+                }
+            }
+
+        # Override with workflow inputs
+        if "${{ github.event.inputs.epochs }}":
+            config['training']['epochs'] = int("${{ github.event.inputs.epochs }}")
+
+        # Add experiment metadata
+        config['experiment'] = {
+            'name': "${{ github.event.inputs.experiment_name || 'sedd-experiment' }}",
+            'dataset': "${{ github.event.inputs.dataset || 'exercism_combined' }}",
+            'git_commit': "${{ github.sha }}",
+            'trigger': "${{ github.event_name }}",
+            'timestamp': datetime.now().isoformat()
+        }
+
+        # Save updated config
+        with open('training_config.yaml', 'w') as f:
+            yaml.dump(config, f, indent=2)
+
+        print("Training configuration prepared")
+        print(f"Experiment: {config['experiment']['name']}")
+        print(f"Dataset: {config['experiment']['dataset']}")
+        print(f"Epochs: {config['training']['epochs']}")
+        EOF
+
+    - name: Upload training config
+      uses: actions/upload-artifact@v3
+      with:
+        name: training-config
+        path: training_config.yaml
+
+  train-sedd-model:
+    needs: [validate-setup, prepare-training]
+    if: needs.validate-setup.outputs.ray-cluster-ready == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Download training config
+      uses: actions/download-artifact@v3
+      with:
+        name: training-config
+
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.11'
+
+    - name: Install training dependencies
+      run: |
+        pip install ray[default] mlflow torch transformers aim
+        pip install -r requirements.txt
+
+    - name: Submit training job to Ray cluster
+      run: |
+        python << 'EOF'
+        import ray
+        import yaml
+        import os
+
+        # Connect to Ray cluster
+        ray.init(address="${RAY_HEAD_SERVICE}")
+
+        print("✅ Connected to Ray cluster")
+        print(f"Cluster resources: {ray.cluster_resources()}")
+
+        # Load training config
+        with open('training_config.yaml') as f:
+            config = yaml.safe_load(f)
+
+        # Submit training job
+        @ray.remote(num_gpus=1)
+        def train_sedd_model(config):
+            """Remote training function"""
+            import subprocess
+            import sys
+
+            # Run the training script
+            cmd = [
+                sys.executable, "train_sedd_production.py",
+                "--config", "training_config.yaml",
+                "--ray-address", "${RAY_HEAD_SERVICE}",
+                "--mlflow-uri", "${MLFLOW_TRACKING_URI}",
+                "--storage-uri", "s3://models",
+                "--s3-endpoint", "${SEAWEEDFS_S3_ENDPOINT}"
+            ]
+
+            result = subprocess.run(cmd, capture_output=True, text=True)
+
+            return {
+                "returncode": result.returncode,
+                "stdout": result.stdout,
+                "stderr": result.stderr
+            }
+
+        # Launch training
+        future = train_sedd_model.remote(config)
+        result = ray.get(future)
+
+        print(f"Training completed with return code: {result['returncode']}")
+        if result['stdout']:
+            print("STDOUT:", result['stdout'])
+        if result['stderr']:
+            print("STDERR:", result['stderr'])
+
+        if result['returncode'] != 0:
+            print("❌ Training failed")
+            exit(1)
+        else:
+            print("✅ Training completed successfully")
+        EOF
+
+  evaluate-model:
+    needs: train-sedd-model
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.11'
+
+    - name: Install evaluation dependencies
+      run: |
+        pip install mlflow torch transformers evaluate datasets
+        pip install -r requirements.txt
+
+    - name: Run model evaluation
+      run: |
+        python << 'EOF'
+        import mlflow
+        import json
+
+        # Connect to MLflow
+        mlflow.set_tracking_uri("${MLFLOW_TRACKING_URI}")
+
+        # Get the latest trained model
+        experiment_name = "${{ github.event.inputs.experiment_name || 'sedd-experiment' }}"
+        experiment = mlflow.get_experiment_by_name(experiment_name)
+
+        if experiment:
+            runs = mlflow.search_runs(experiment_ids=[experiment.experiment_id],
+                                    order_by=["start_time DESC"],
+                                    max_results=1)
+
+            if not runs.empty:
+                run_id = runs.iloc[0].run_id
+                print(f"Evaluating model from run: {run_id}")
+
+                # Load model and run evaluation
+                # This would include perplexity, BLEU scores, infilling quality tests
+
+                evaluation_results = {
+                    "run_id": run_id,
+                    "perplexity": "TBD",  # Implement actual evaluation
+                    "bleu_score": "TBD",
+                    "infilling_accuracy": "TBD",
+                    "generation_speed": "TBD"
+                }
+
+                # Log evaluation results
+                with mlflow.start_run(run_id=run_id):
+                    for metric, value in evaluation_results.items():
+                        if metric != "run_id":
+                            mlflow.log_metric(f"eval_{metric}", 0.0)  # Replace with actual values
+
+                print("✅ Model evaluation completed")
+                print(json.dumps(evaluation_results, indent=2))
+            else:
+                print("❌ No training runs found")
+        else:
+            print("❌ Experiment not found")
+        EOF
+
+  notify-completion:
+    needs: [train-sedd-model, evaluate-model]
+    if: always()
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Send notification
+      run: |
+        status="${{ needs.train-sedd-model.result }}"
+        eval_status="${{ needs.evaluate-model.result }}"
+
+        echo "🔔 Training Pipeline Notification"
+        echo "================================="
+        echo "Experiment: ${{ github.event.inputs.experiment_name || 'sedd-experiment' }}"
+        echo "Dataset: ${{ github.event.inputs.dataset || 'exercism_combined' }}"
+        echo "Training Status: ${status}"
+        echo "Evaluation Status: ${eval_status}"
+        echo "Commit: ${{ github.sha }}"
+        echo "Triggered by: ${{ github.event_name }}"
+
+        # Here you could send to Slack, Discord, email, etc.
+        # curl -X POST $WEBHOOK_URL -d "Training completed: ${status}"

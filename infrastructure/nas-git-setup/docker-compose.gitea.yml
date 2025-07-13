@@ -1,0 +1,105 @@
+version: '3.8'
+
+services:
+  gitea:
+    image: gitea/gitea:1.21.5
+    container_name: gitea
+    environment:
+      - USER_UID=1000
+      - USER_GID=1000
+      - GITEA__database__DB_TYPE=sqlite3
+      - GITEA__database__PATH=/data/gitea/gitea.db
+      - GITEA__server__DOMAIN=as6604t-b9cb.local
+      - GITEA__server__SSH_DOMAIN=as6604t-b9cb.local
+      - GITEA__server__ROOT_URL=http://as6604t-b9cb.local:3000/
+      - GITEA__server__SSH_PORT=2223
+      - GITEA__server__SSH_LISTEN_PORT=22
+      - GITEA__service__DISABLE_REGISTRATION=true
+      - GITEA__service__REQUIRE_SIGNIN_VIEW=false
+      - GITEA__repository__DEFAULT_PRIVATE=false
+      - GITEA__repository__ENABLE_PUSH_CREATE_USER=true
+      - GITEA__repository__ENABLE_PUSH_CREATE_ORG=true
+      - GITEA__admin__INSTALL_LOCK=true
+      - GITEA__security__INSTALL_LOCK=true
+      - GITEA__mailer__ENABLED=false
+      # Enable Gitea Actions (GitHub Actions compatible)
+      - GITEA__actions__ENABLED=true
+      - GITEA__actions__DEFAULT_ACTIONS_URL=https://github.com
+      - GITEA__actions__ENABLED_ACTIONS=github.com/*
+    restart: unless-stopped
+    networks:
+      - gitea
+    volumes:
+      - gitea_data:/data
+      - /etc/timezone:/etc/timezone:ro
+      - /etc/localtime:/etc/localtime:ro
+    ports:
+      - "3000:3000"
+      - "2223:22"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/healthz"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Nginx reverse proxy for better performance and SSL termination
+  gitea-nginx:
+    image: nginx:alpine
+    container_name: gitea-nginx
+    restart: unless-stopped
+    networks:
+      - gitea
+    ports:
+      - "8081:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - gitea
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Gitea Actions Runner (GitHub Actions compatible)
+  gitea-runner:
+    image: gitea/act_runner:latest
+    container_name: gitea-runner
+    restart: unless-stopped
+    depends_on:
+      - gitea
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - gitea_runner_data:/data
+    environment:
+      - GITEA_INSTANCE_URL=http://gitea:3000
+      - GITEA_RUNNER_REGISTRATION_TOKEN=${GITEA_RUNNER_TOKEN:-}
+      - GITEA_RUNNER_NAME=nas-runner-1
+      - GITEA_RUNNER_LABELS=ubuntu-latest:docker://node:18-bullseye,python:docker://python:3.11-bullseye
+    networks:
+      - gitea
+    command: >
+      sh -c "
+        while ! nc -z gitea 3000; do sleep 1; done;
+        ./act_runner register --no-interactive --instance http://gitea:3000 --name nas-runner-1 --labels ubuntu-latest:docker://node:18-bullseye,python:docker://python:3.11-bullseye || true;
+        ./act_runner daemon
+      "
+
+networks:
+  gitea:
+    driver: bridge
+
+volumes:
+  gitea_data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /volume1/docker/gitea
+  gitea_runner_data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /volume1/docker/gitea-runner
