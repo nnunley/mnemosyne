@@ -209,43 +209,49 @@ class NeuralMemoryModule(nn.Module):
         # Encode input into memory space
         memory_input = self.memory_encoder(input_sequence)
 
-        # For each position in sequence
+        # Process each position in the sequence to decide what to remember
         for t in range(seq_len):
             surprise = surprise_scores[:, t]
 
-            # Decide if we should store this token
+            # Decide if we should store this token based on surprise threshold
+            # High surprise = unexpected/important information worth remembering
             should_store = surprise > self.config.surprise_threshold_low
 
             for b in range(batch_size):
                 if should_store[b]:
-                    # Compute write position
+                    # Get current write position in circular buffer
                     write_pos = memory_state.write_position[b].item()
 
-                    # Compute decay for existing memories
+                    # Compute adaptive decay rate based on:
+                    # - Current surprise (higher surprise = less decay for existing memories)
+                    # - Memory fullness (fuller memory = more aggressive decay)
+                    # - Time (older memories decay more)
                     decay_rate = self._compute_adaptive_decay(
                         surprise[b],
                         memory_state.usage_counter[b] / self.config.memory_capacity,
                         current_timestep,
                     )
 
-                    # Apply decay to all memories
+                    # Apply decay to all existing memories
+                    # This implements forgetting - less important memories fade over time
                     memory_state.storage[b] *= decay_rate
                     memory_state.importance_scores[b] *= decay_rate
 
-                    # Store new memory with gating
+                    # Store new memory
                     if write_pos < self.config.memory_capacity:
-                        # Simple storage
+                        # Memory has space - write to next position
                         memory_state.storage[b, write_pos] = memory_input[b, t]
                         memory_state.importance_scores[b, write_pos] = surprise[b]
                         memory_state.timestamps[b, write_pos] = current_timestep + t
 
-                        # Update position
+                        # Update write position and usage counter
                         memory_state.write_position[b] += 1
                         memory_state.usage_counter[b] = min(
                             memory_state.usage_counter[b] + 1, self.config.memory_capacity
                         )
                     else:
-                        # Memory is full - replace least important
+                        # Memory is full - need to replace least important memory
+                        # This ensures we keep the most valuable information
                         min_importance_idx = memory_state.importance_scores[b].argmin()
 
                         # Only replace if new memory is more important
@@ -298,49 +304,68 @@ class NeuralMemoryModule(nn.Module):
         Q = self.query_net(query)  # [batch, seq_len, memory_dim]
 
         # Get keys and values from memory
-        # Only use filled memory slots
+        # Only use filled memory slots (usage_counter tracks how many memories are stored)
         num_memories = memory_state.usage_counter.long().squeeze()
 
         retrieved_memories = []
 
         for b in range(batch_size):
             if num_memories[b] > 0:
-                # Get active memories
+                # Get active memories from storage
+                # memory_state.storage shape: [batch, memory_capacity, memory_dim]
+                # We slice to get only the filled slots: [num_mem, memory_dim]
                 active_memories = memory_state.storage[
                     b, : num_memories[b]
                 ]  # [num_mem, memory_dim]
+
+                # Transform memories into key and value representations
+                # This allows the model to learn what aspects of memories to match (K)
+                # and what information to retrieve (V)
                 K = self.key_net(active_memories)  # [num_mem, memory_dim]
                 V = self.value_net(active_memories)  # [num_mem, memory_dim]
 
-                # Compute attention scores
+                # Compute attention scores between queries and memory keys
+                # Q[b] shape: [seq_len, memory_dim], K shape: [num_mem, memory_dim]
+                # Result: [seq_len, num_mem] - each query position attends to all memories
                 scores = torch.matmul(Q[b], K.T) / math.sqrt(
                     self.config.memory_dim
                 )  # [seq_len, num_mem]
 
-                # Weight by importance
+                # Weight by importance scores (learned relevance of each memory)
+                # Adding log(importance) acts as a multiplicative factor in softmax
+                # This helps the model focus on more important memories
                 importance = memory_state.importance_scores[b, : num_memories[b]]
                 scores = scores + torch.log(importance + 1e-8)
 
-                # Get top-k memories
+                # Retrieve top-k most relevant memories for efficiency
                 if num_memories[b] > num_retrieved:
+                    # Select top-k memories for each sequence position
+                    # topk_scores: [seq_len, num_retrieved] - highest attention scores
+                    # topk_indices: [seq_len, num_retrieved] - indices of selected memories
                     topk_scores, topk_indices = scores.topk(num_retrieved, dim=-1)
                     attn_weights = F.softmax(topk_scores, dim=-1)
 
-                    # Gather top-k values
+                    # Gather the value vectors for selected memories
+                    # For each sequence position, we need to index into V using topk_indices
                     retrieved = torch.zeros(
                         seq_len, num_retrieved, self.config.memory_dim, device=query.device
                     )
                     for s in range(seq_len):
+                        # V[topk_indices[s]] selects the top-k value vectors for position s
                         retrieved[s] = V[topk_indices[s]]
 
-                    # Weighted sum
+                    # Weighted sum of retrieved memories
+                    # attn_weights: [seq_len, num_retrieved] -> [seq_len, num_retrieved, 1]
+                    # retrieved: [seq_len, num_retrieved, memory_dim]
+                    # Result: [seq_len, memory_dim]
                     memory_out = torch.sum(retrieved * attn_weights.unsqueeze(-1), dim=1)
                 else:
-                    # Use all memories
+                    # If we have fewer memories than num_retrieved, use all of them
                     attn_weights = F.softmax(scores, dim=-1)
                     memory_out = torch.matmul(attn_weights, V)
             else:
                 # No memories yet - return zeros
+                # This handles the case at the beginning when memory is empty
                 memory_out = torch.zeros(seq_len, self.config.memory_dim, device=query.device)
 
             retrieved_memories.append(memory_out)
