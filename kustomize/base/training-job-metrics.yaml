@@ -1,0 +1,45 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: training-with-metrics
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: training-runner
+        image: python:3.13-slim
+        command:
+        - /bin/bash
+        - -c
+        - |
+          echo "🎯 Installing dependencies for metrics job..."
+          apt-get update && apt-get install -y curl netcat-traditional
+          pip install --no-cache-dir ray[default] torch python-dotenv
+
+          # Wait for Ray cluster to be ready
+          echo "⏳ Waiting for Ray cluster..."
+          while ! nc -z sedd-ray-head-service 6379; do
+            echo "Waiting for Ray cluster..."
+            sleep 10
+          done
+
+          # Give Ray time to fully initialize
+          sleep 30
+
+          echo "🚀 Running training with metrics..."
+          cd /app
+          python train_with_metrics.py
+
+          echo "📊 Copying metrics to shared location..."
+          cp /tmp/training_metrics.json /app/training_metrics_$(date +%Y%m%d_%H%M%S).json
+
+          echo "✅ Training with metrics completed!"
+        volumeMounts:
+        - name: training-code
+          mountPath: /app
+      volumes:
+      - name: training-code
+        configMap:
+          name: sedd-training-code

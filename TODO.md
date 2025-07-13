@@ -19,13 +19,15 @@
   - [x] GREEN: Implement main model combining NoiseSchedule + Transformer (14/14 tests passing)
 
 ### 🔄 In Progress
-- [ ] **Current**: Continue with training infrastructure or dataset
-  - Components: Core model architecture complete
-  - Status: Ready for training script and dataset preparation
+- [ ] **Current**: Deploy updated Docker image with wandb/tensorboard support
+  - Components: Enhanced metrics collection with wandb and tensorboard
+  - Status: Building Docker image with monitoring dependencies
 
 ### 📋 Next Steps (TDD Cycle)
-1. **Training Infrastructure**: Create basic training script with TDD
-2. **Dataset Preparation**: Small Python code dataset for M2 hardware
+1. **Run training with monitoring**: Start training with enhanced metrics collection
+2. **Investigate SeaweedFS for blob storage**: Research SeaweedFS as alternative to MinIO
+   - URL: https://github.com/seaweedfs/seaweedfs
+   - Potential benefits: Better performance, scalability, and simplicity
 3. **Integration Testing**: End-to-end training validation
 4. **Generation Testing**: Sample generation and quality evaluation
 

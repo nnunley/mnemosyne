@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kaniko-scripts
+data:
+  build.sh: |
+    #!/bin/sh
+    set -e
+
+    echo "Starting Kaniko build..."
+    echo "Registry: ${REGISTRY}"
+    echo "Repository: ${REPOSITORY}"
+    echo "Tag: ${TAG}"
+
+    /kaniko/executor \
+      --context=${CONTEXT} \
+      --dockerfile=${DOCKERFILE} \
+      --destination=${REGISTRY}/${REPOSITORY}:${TAG} \
+      --cache=true \
+      --cache-repo=${REGISTRY}/kaniko-cache \
+      --insecure \
+      --skip-tls-verify \
+      --push-retry=3

@@ -1,0 +1,179 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: diffusion-training
+  namespace: ray-cluster
+spec:
+  parallelism: 1
+  completions: 1
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app: diffusion-training
+        component: training
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: training
+        image: python:3.13-slim
+        command:
+        - /bin/bash
+        - -c
+        - |
+          # Install dependencies
+          apt-get update && apt-get install -y build-essential curl git
+          pip install torch numpy "mlflow>=2.15.1" boto3 python-dotenv "ray[client]==2.47.1"
+
+          # Set up training environment
+          export PYTHONPATH=/app
+          export RAY_DISABLE_IMPORT_WARNING=1
+
+          # MLflow configuration
+          export MLFLOW_S3_ENDPOINT_URL="http://seaweedfs-s3.seaweedfs.svc.cluster.local:8333"
+          export AWS_ACCESS_KEY_ID="any"
+          export AWS_SECRET_ACCESS_KEY="any"
+
+          # Ray configuration
+          export RAY_CLIENT_URL="ray://working-ray-head.ray-cluster.svc.cluster.local:10001"
+
+          # Run training script
+          python - << 'EOF'
+          import os
+          import sys
+          import time
+          import torch
+          import torch.nn as nn
+          import numpy as np
+          from datetime import datetime
+
+          print("🚀 Kubernetes Training Job")
+          print("=" * 30)
+
+          # MLflow setup
+          try:
+              import mlflow
+              mlflow.set_tracking_uri("http://mlflow-server.monitoring.svc.cluster.local:5000")
+              mlflow.set_experiment("kubernetes-training")
+              mlflow.start_run()
+              print("✅ MLflow connected")
+              MLFLOW_AVAILABLE = True
+          except Exception as e:
+              print(f"❌ MLflow failed: {e}")
+              MLFLOW_AVAILABLE = False
+
+          # Ray setup
+          try:
+              import ray
+              ray.init(address=os.getenv("RAY_CLIENT_URL", "auto"), ignore_reinit_error=True)
+              print(f"✅ Ray connected: {ray.cluster_resources()}")
+              RAY_AVAILABLE = True
+          except Exception as e:
+              print(f"⚠️ Ray failed: {e}")
+              RAY_AVAILABLE = False
+
+          # Simple training
+          print("\n🏃 Starting Kubernetes training...")
+
+          # Create simple model
+          model = nn.Sequential(
+              nn.Linear(100, 50),
+              nn.ReLU(),
+              nn.Linear(50, 10)
+          )
+
+          optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
+          criterion = nn.CrossEntropyLoss()
+
+          # Training loop
+          for step in range(50):
+              # Generate data
+              x = torch.randn(32, 100)
+              y = torch.randint(0, 10, (32,))
+
+              # Forward pass
+              pred = model(x)
+              loss = criterion(pred, y)
+
+              # Backward pass
+              optimizer.zero_grad()
+              loss.backward()
+              optimizer.step()
+
+              # Calculate accuracy
+              _, predicted = torch.max(pred.data, 1)
+              accuracy = (predicted == y).float().mean()
+
+              # Log to MLflow
+              if MLFLOW_AVAILABLE:
+                  mlflow.log_metric("loss", loss.item(), step=step)
+                  mlflow.log_metric("accuracy", accuracy.item(), step=step)
+
+              if step % 10 == 0:
+                  print(f"Step {step}: Loss={loss.item():.4f}, Acc={accuracy.item():.3f}")
+
+          print("✅ Training completed in Kubernetes!")
+
+          if MLFLOW_AVAILABLE:
+              mlflow.log_param("environment", "kubernetes")
+              mlflow.log_param("total_steps", 50)
+              mlflow.end_run()
+              print("📊 Results logged to MLflow")
+          EOF
+        resources:
+          requests:
+            memory: "1Gi"
+            cpu: "500m"
+          limits:
+            memory: "2Gi"
+            cpu: "1000m"
+        env:
+        - name: PYTHONUNBUFFERED
+          value: "1"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: training-scripts
+  namespace: ray-cluster
+data:
+  simple_training.py: |
+    #!/usr/bin/env python3
+    """Simple training script for Kubernetes"""
+
+    import os
+    import torch
+    import torch.nn as nn
+    import mlflow
+
+    # MLflow setup
+    mlflow.set_tracking_uri("http://mlflow-server.monitoring.svc.cluster.local:5000")
+    mlflow.set_experiment("k8s-simple-training")
+
+    with mlflow.start_run():
+        # Simple model
+        model = nn.Linear(10, 1)
+        optimizer = torch.optim.SGD(model.parameters(), lr=0.01)
+        criterion = nn.MSELoss()
+
+        # Training
+        for step in range(100):
+            x = torch.randn(32, 10)
+            y = torch.randn(32, 1)
+
+            pred = model(x)
+            loss = criterion(pred, y)
+
+            optimizer.zero_grad()
+            loss.backward()
+            optimizer.step()
+
+            mlflow.log_metric("loss", loss.item(), step=step)
+
+            if step % 20 == 0:
+                print(f"Step {step}: Loss = {loss.item():.4f}")
+
+        mlflow.log_param("model_type", "linear")
+        mlflow.log_param("steps", 100)
+
+    print("✅ Kubernetes training completed!")

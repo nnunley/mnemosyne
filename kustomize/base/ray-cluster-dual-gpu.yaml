@@ -1,0 +1,326 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ray-cluster
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: training-code
+  namespace: ray-cluster
+data:
+  train_titans_simple.py: |
+    import os
+    import ray
+    import time
+    import torch
+    from dotenv import load_dotenv
+
+    # Load environment variables
+    load_dotenv('/app/.env')
+
+    # Initialize Ray - connect to head service
+    ray.init("ray://sedd-ray-head-service:10001")
+
+    print("🚀 Ray initialized for Titans!")
+    print(f"Available resources: {ray.cluster_resources()}")
+
+    @ray.remote(num_gpus=1)
+    def train_on_gpu(gpu_memory_gb, batch_id):
+        import torch
+        import time
+
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        print(f"Batch {batch_id} - Device: {device}")
+
+        if torch.cuda.is_available():
+            gpu_name = torch.cuda.get_device_name(0)
+            total_memory = torch.cuda.get_device_properties(0).total_memory / 1e9
+            print(f"GPU: {gpu_name} ({total_memory:.1f}GB)")
+
+            # Adjust batch size based on GPU memory
+            if total_memory > 20:  # RTX 3090
+                batch_size = 128
+                model_dim = 2048
+                print(f"Using RTX 3090 config: batch_size={batch_size}, dim={model_dim}")
+            else:  # RTX 4070
+                batch_size = 64
+                model_dim = 1024
+                print(f"Using RTX 4070 config: batch_size={batch_size}, dim={model_dim}")
+
+            # Create appropriately sized model
+            model = torch.nn.Sequential(
+                torch.nn.Linear(model_dim, model_dim * 2),
+                torch.nn.ReLU(),
+                torch.nn.Linear(model_dim * 2, model_dim),
+                torch.nn.ReLU(),
+                torch.nn.Linear(model_dim, model_dim // 2)
+            ).to(device)
+
+            data = torch.randn(batch_size, model_dim).to(device)
+            target = torch.randn(batch_size, model_dim // 2).to(device)
+        else:
+            batch_size = 32
+            model_dim = 512
+            model = torch.nn.Linear(model_dim, model_dim // 2).to(device)
+            data = torch.randn(batch_size, model_dim).to(device)
+            target = torch.randn(batch_size, model_dim // 2).to(device)
+
+        optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
+
+        # Training simulation
+        losses = []
+        for step in range(10):
+            optimizer.zero_grad()
+            output = model(data)
+            loss = torch.nn.functional.mse_loss(output, target)
+            loss.backward()
+            optimizer.step()
+            losses.append(loss.item())
+
+            if step % 3 == 0:
+                print(f"Batch {batch_id}, Step {step}, Loss: {loss.item():.4f}")
+
+        return {
+            "batch_id": batch_id,
+            "final_loss": losses[-1],
+            "avg_loss": sum(losses) / len(losses),
+            "device": str(device),
+            "gpu_name": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU",
+            "gpu_memory_gb": torch.cuda.get_device_properties(0).total_memory / 1e9 if torch.cuda.is_available() else 0,
+            "batch_size": batch_size,
+            "model_dim": model_dim
+        }
+
+    # Run training optimized for dual GPU setup
+    print("\n🏃 Starting dual-GPU training...")
+
+    futures = []
+    # Launch more batches to utilize both GPUs
+    for i in range(8):  # 8 batches will distribute across 2 GPUs
+        future = train_on_gpu.remote(24, i)  # Pass expected GPU memory
+        futures.append(future)
+        print(f"Submitted batch {i}")
+
+    print("\n⏳ Waiting for results...")
+    results = ray.get(futures)
+
+    print("\n📊 Results by GPU:")
+    gpu_results = {}
+    for result in results:
+        gpu_name = result['gpu_name']
+        if gpu_name not in gpu_results:
+            gpu_results[gpu_name] = []
+        gpu_results[gpu_name].append(result)
+
+    for gpu_name, gpu_batches in gpu_results.items():
+        print(f"\n{gpu_name} ({gpu_batches[0]['gpu_memory_gb']:.1f}GB):")
+        for result in gpu_batches:
+            print(f"  Batch {result['batch_id']}: Loss={result['final_loss']:.4f}, "
+                  f"BatchSize={result['batch_size']}, ModelDim={result['model_dim']}")
+
+    print(f"\n💾 Storage: MinIO={os.getenv('MINIO_ENDPOINT')}, Redis={os.getenv('REDIS_ENDPOINT')}")
+    print("✅ Dual-GPU training complete!")
+
+    ray.shutdown()
+
+  .env: |
+    RAY_ADDRESS=ray://localhost:10001
+    MINIO_ENDPOINT=<nas-host>:9000
+    MINIO_ACCESS_KEY=admin
+    MINIO_SECRET_KEY=sedd-training-2025
+    REDIS_ENDPOINT=<nas-host>:6379
+    PYTHONPATH=/app
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ray-head
+  namespace: ray-cluster
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ray-head
+  template:
+    metadata:
+      labels:
+        app: ray-head
+    spec:
+      containers:
+      - name: ray-head
+        image: python:3.13-slim
+        ports:
+        - containerPort: 6379
+        - containerPort: 8265
+        - containerPort: 10001
+        env:
+        - name: PYTHONPATH
+          value: "/app"
+        command:
+        - /bin/bash
+        - -c
+        - |
+          apt-get update && apt-get install -y build-essential curl netcat-traditional
+          pip install --no-cache-dir ray[default] torch python-dotenv
+
+          ray start --head --dashboard-host=0.0.0.0 --dashboard-port=8265 --port=6379
+          tail -f /dev/null
+        volumeMounts:
+        - name: training-code
+          mountPath: /app
+        resources:
+          requests:
+            memory: 6Gi
+            cpu: 4
+          limits:
+            memory: 12Gi
+            cpu: 8
+      volumes:
+      - name: training-code
+        configMap:
+          name: training-code
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ray-head-service
+  namespace: ray-cluster
+spec:
+  selector:
+    app: ray-head
+  ports:
+  - name: client
+    port: 10001
+    nodePort: 30001
+  - name: dashboard
+    port: 8265
+    nodePort: 30265
+  - name: redis
+    port: 6379
+    nodePort: 30379
+  type: NodePort
+---
+# RTX 3090 Worker (24GB VRAM)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ray-worker-rtx3090
+  namespace: ray-cluster
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ray-worker-rtx3090
+  template:
+    metadata:
+      labels:
+        app: ray-worker-rtx3090
+        gpu-type: rtx3090
+    spec:
+      nodeSelector:
+        # Assuming your RTX 3090 node has this label
+        gpu.nvidia.com/class: "RTX_3090"
+      containers:
+      - name: ray-worker
+        image: python:3.13-slim
+        env:
+        - name: PYTHONPATH
+          value: "/app"
+        - name: GPU_TYPE
+          value: "RTX3090"
+        - name: GPU_MEMORY_GB
+          value: "24"
+        command:
+        - /bin/bash
+        - -c
+        - |
+          apt-get update && apt-get install -y build-essential curl netcat-traditional
+          pip install --no-cache-dir ray[default] torch python-dotenv
+
+          while ! nc -z ray-head-service 6379; do
+            echo "Waiting for Ray head..."
+            sleep 5
+          done
+
+          # Start with RTX 3090 optimized resources
+          ray start --address=ray-head-service:6379 --num-gpus=1 --resources='{"RTX3090": 1}'
+          tail -f /dev/null
+        volumeMounts:
+        - name: training-code
+          mountPath: /app
+        resources:
+          requests:
+            nvidia.com/gpu: 1
+            memory: 20Gi  # More memory for RTX 3090
+            cpu: 6
+          limits:
+            nvidia.com/gpu: 1
+            memory: 32Gi
+            cpu: 12
+      volumes:
+      - name: training-code
+        configMap:
+          name: training-code
+---
+# RTX 4070 Worker (12GB VRAM)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ray-worker-rtx4070
+  namespace: ray-cluster
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ray-worker-rtx4070
+  template:
+    metadata:
+      labels:
+        app: ray-worker-rtx4070
+        gpu-type: rtx4070
+    spec:
+      nodeSelector:
+        # Assuming your RTX 4070 node has this label
+        gpu.nvidia.com/class: "RTX_4070"
+      containers:
+      - name: ray-worker
+        image: python:3.13-slim
+        env:
+        - name: PYTHONPATH
+          value: "/app"
+        - name: GPU_TYPE
+          value: "RTX4070"
+        - name: GPU_MEMORY_GB
+          value: "12"
+        command:
+        - /bin/bash
+        - -c
+        - |
+          apt-get update && apt-get install -y build-essential curl netcat-traditional
+          pip install --no-cache-dir ray[default] torch python-dotenv
+
+          while ! nc -z ray-head-service 6379; do
+            echo "Waiting for Ray head..."
+            sleep 5
+          done
+
+          # Start with RTX 4070 optimized resources
+          ray start --address=ray-head-service:6379 --num-gpus=1 --resources='{"RTX4070": 1}'
+          tail -f /dev/null
+        volumeMounts:
+        - name: training-code
+          mountPath: /app
+        resources:
+          requests:
+            nvidia.com/gpu: 1
+            memory: 12Gi  # Appropriate for RTX 4070
+            cpu: 4
+          limits:
+            nvidia.com/gpu: 1
+            memory: 20Gi
+            cpu: 8
+      volumes:
+      - name: training-code
+        configMap:
+          name: training-code

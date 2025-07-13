@@ -1,0 +1,201 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ray-cluster
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cluster-config
+  namespace: ray-cluster
+  labels:
+    environment: production
+    component: config
+data:
+  # SeaweedFS Storage (Kubernetes services)
+  SEAWEEDFS_S3_ENDPOINT: "seaweedfs-s3.seaweedfs.svc.cluster.local:8333"
+  SEAWEEDFS_ACCESS_KEY: "any"
+  SEAWEEDFS_SECRET_KEY: "any"
+
+  # Monitoring Services (Kubernetes services)
+  AIM_TRACKING_URI: "aim://aim-server.aim-tracking.svc.cluster.local:53800"
+  MLFLOW_TRACKING_URI: "http://mlflow-server.mlflow.svc.cluster.local:5000"
+  WANDB_BASE_URL: "http://wandb-local.wandb.svc.cluster.local:8080"
+
+  # Ray Configuration (Kubernetes services)
+  RAY_CLIENT_URL: "ray://production-ray-head.ray-cluster.svc.cluster.local:10001"
+  RAY_DASHBOARD_URL: "http://production-ray-head.ray-cluster.svc.cluster.local:8265"
+
+  # Training Configuration
+  PYTHONPATH: "/app"
+  RAY_DISABLE_IMPORT_WARNING: "1"
+  RAY_DISABLE_PYARROW_WARNINGS: "1"
+
+  # AWS/S3 Configuration for MLflow
+  AWS_ACCESS_KEY_ID: "any"
+  AWS_SECRET_ACCESS_KEY: "any"
+  MLFLOW_S3_ENDPOINT_URL: "http://seaweedfs-s3.seaweedfs.svc.cluster.local:8333"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: production-ray-head
+  namespace: ray-cluster
+  labels:
+    app: ray-head
+    environment: production
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ray-head
+  template:
+    metadata:
+      labels:
+        app: ray-head
+        ray-node-type: head
+    spec:
+      containers:
+      - name: ray-head
+        image: rayproject/ray:2.47.1-py311
+        ports:
+        - containerPort: 6379
+          name: gcs-server
+        - containerPort: 8265
+          name: dashboard
+        - containerPort: 10001
+          name: client
+        command:
+        - /bin/bash
+        - -c
+        - |
+          ulimit -n 65536
+          ray start --head \
+            --dashboard-host=0.0.0.0 \
+            --dashboard-port=8265 \
+            --port=6379 \
+            --redis-password="" \
+            --metrics-export-port=8080 \
+            --block
+        resources:
+          requests:
+            cpu: 2
+            memory: 4Gi
+          limits:
+            cpu: 4
+            memory: 8Gi
+        env:
+        - name: RAY_DISABLE_IMPORT_WARNING
+          value: "1"
+        - name: RAY_DISABLE_PYARROW_WARNINGS
+          value: "1"
+        envFrom:
+        - configMapRef:
+            name: cluster-config
+        volumeMounts:
+        - name: ray-logs
+          mountPath: /tmp/ray
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 8265
+          initialDelaySeconds: 30
+          periodSeconds: 30
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 8265
+          initialDelaySeconds: 10
+          periodSeconds: 10
+      volumes:
+      - name: ray-logs
+        emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: production-ray-head
+  namespace: ray-cluster
+  labels:
+    app: ray-head
+    environment: production
+spec:
+  type: NodePort
+  selector:
+    app: ray-head
+  ports:
+  - name: dashboard
+    port: 8265
+    targetPort: 8265
+    nodePort: 30268
+  - name: client
+    port: 10001
+    targetPort: 10001
+    nodePort: 30004
+  - name: gcs
+    port: 6379
+    targetPort: 6379
+    nodePort: 30380
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: production-ray-worker
+  namespace: ray-cluster
+  labels:
+    app: ray-worker
+    environment: production
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: ray-worker
+  template:
+    metadata:
+      labels:
+        app: ray-worker
+        ray-node-type: worker
+    spec:
+      containers:
+      - name: ray-worker
+        image: rayproject/ray:2.47.1-py311
+        command:
+        - /bin/bash
+        - -c
+        - |
+          ulimit -n 65536
+
+          # Wait for head node to be ready
+          echo "Waiting for Ray head node..."
+          for i in {1..30}; do
+            if ray start --address=production-ray-head.ray-cluster.svc.cluster.local:6379 --block; then
+              echo "Connected to Ray head"
+              break
+            fi
+            echo "Ray head not ready, retrying in 5s..."
+            sleep 5
+          done
+
+          echo "Ray head is ready, starting worker..."
+          ray start --address=production-ray-head.ray-cluster.svc.cluster.local:6379 --block
+        resources:
+          requests:
+            cpu: 2
+            memory: 4Gi
+          limits:
+            cpu: 4
+            memory: 8Gi
+        env:
+        - name: RAY_DISABLE_IMPORT_WARNING
+          value: "1"
+        - name: RAY_DISABLE_PYARROW_WARNINGS
+          value: "1"
+        envFrom:
+        - configMapRef:
+            name: cluster-config
+        volumeMounts:
+        - name: ray-logs
+          mountPath: /tmp/ray
+      volumes:
+      - name: ray-logs
+        emptyDir: {}

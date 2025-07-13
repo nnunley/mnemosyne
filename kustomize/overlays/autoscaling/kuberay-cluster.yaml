@@ -1,0 +1,156 @@
+apiVersion: ray.io/v1alpha1
+kind: RayCluster
+metadata:
+  name: ray-cluster
+  namespace: ray-cluster
+spec:
+  rayVersion: '2.40.0'
+  enableInTreeAutoscaling: true
+  autoscalerOptions:
+    upscalingMode: Default
+    idleTimeoutSeconds: 60
+    imagePullPolicy: IfNotPresent
+    resources:
+      limits:
+        cpu: 500m
+        memory: 512Mi
+      requests:
+        cpu: 200m
+        memory: 256Mi
+
+  headGroupSpec:
+    rayStartParams:
+      dashboard-host: '0.0.0.0'
+      dashboard-port: '8265'
+      port: '6379'
+      include-dashboard: 'true'
+      disable-usage-stats: 'true'
+    template:
+      spec:
+        containers:
+        - name: ray-head
+          image: localhost:32000/sedd-ray-worker:latest
+          imagePullPolicy: IfNotPresent
+          resources:
+            limits:
+              cpu: 4
+              memory: 8Gi
+            requests:
+              cpu: 2
+              memory: 4Gi
+          ports:
+          - containerPort: 6379
+            name: gcs-server
+          - containerPort: 8265
+            name: dashboard
+          - containerPort: 10001
+            name: client
+          envFrom:
+          - configMapRef:
+              name: cluster-config
+          volumeMounts:
+          - name: training-code
+            mountPath: /app
+        volumes:
+        - name: training-code
+          configMap:
+            name: training-code
+
+  workerGroupSpecs:
+  # GPU Workers - For training diffusion models
+  - replicas: 1
+    minReplicas: 0
+    maxReplicas: 5
+    groupName: gpu-workers
+    rayStartParams:
+      resources: '{"GPU": 1}'
+      disable-usage-stats: 'true'
+    template:
+      spec:
+        containers:
+        - name: ray-worker
+          image: localhost:32000/sedd-ray-worker:latest
+          imagePullPolicy: IfNotPresent
+          resources:
+            limits:
+              nvidia.com/gpu: 1
+              cpu: 8
+              memory: 16Gi
+            requests:
+              nvidia.com/gpu: 1
+              cpu: 4
+              memory: 8Gi
+          envFrom:
+          - configMapRef:
+              name: cluster-config
+          volumeMounts:
+          - name: training-code
+            mountPath: /app
+        volumes:
+        - name: training-code
+          configMap:
+            name: training-code
+
+  # CPU Workers - For data preprocessing and hyperparameter tuning
+  - replicas: 0
+    minReplicas: 0
+    maxReplicas: 10
+    groupName: cpu-workers
+    rayStartParams:
+      resources: '{"CPU": 4}'
+      disable-usage-stats: 'true'
+    template:
+      spec:
+        containers:
+        - name: ray-worker
+          image: localhost:32000/sedd-ray-worker:latest
+          imagePullPolicy: IfNotPresent
+          resources:
+            limits:
+              cpu: 4
+              memory: 8Gi
+            requests:
+              cpu: 2
+              memory: 4Gi
+          envFrom:
+          - configMapRef:
+              name: cluster-config
+          volumeMounts:
+          - name: training-code
+            mountPath: /app
+        volumes:
+        - name: training-code
+          configMap:
+            name: training-code
+
+  # Memory Workers - For large dataset processing
+  - replicas: 0
+    minReplicas: 0
+    maxReplicas: 3
+    groupName: memory-workers
+    rayStartParams:
+      resources: '{"CPU": 2, "memory": 32000000000}'
+      disable-usage-stats: 'true'
+    template:
+      spec:
+        containers:
+        - name: ray-worker
+          image: localhost:32000/sedd-ray-worker:latest
+          imagePullPolicy: IfNotPresent
+          resources:
+            limits:
+              cpu: 2
+              memory: 32Gi
+            requests:
+              cpu: 1
+              memory: 16Gi
+          envFrom:
+          - configMapRef:
+              name: cluster-config
+          volumeMounts:
+          - name: training-code
+            mountPath: /app
+        volumes:
+        - name: training-code
+          configMap:
+            name: training-code

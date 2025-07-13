@@ -1,0 +1,38 @@
+FROM python:3.13-slim
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y \
+    curl \
+    build-essential \
+    git \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Ray first (before other dependencies to avoid conflicts)
+RUN pip install --no-cache-dir ray[default]==2.47.1
+
+# Create app directory
+WORKDIR /app
+
+# Copy project files
+COPY pyproject.toml /app/
+COPY src/ /app/src/
+COPY training/ /app/training/
+COPY train_distributed.py /app/
+COPY train_local.py /app/
+COPY train_simple.py /app/
+COPY .env /app/
+
+# Install project dependencies
+RUN pip install --no-cache-dir -e .
+
+# Set environment variables
+ENV PYTHONPATH=/app
+ENV RAY_DISABLE_IMPORT_WARNING=1
+
+# Create non-root user for security
+RUN useradd -m -s /bin/bash rayuser && \
+    chown -R rayuser:rayuser /app
+USER rayuser
+
+# Default command for Ray head
+CMD ["python", "-c", "import ray; ray.init(); print('Ray initialized with Python', __import__('sys').version); import time; time.sleep(3600)"]

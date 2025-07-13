@@ -1,0 +1,35 @@
+# Base Kustomization for all infrastructure components
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  # Core infrastructure
+  - namespaces.yaml
+  - storage-classes.yaml
+
+  # Monitoring stack
+  - monitoring/aim/
+  - monitoring/mlflow/
+  - monitoring/grafana/
+
+  # Storage systems
+  - storage/seaweedfs/
+  - storage/redis/
+
+  # Build infrastructure
+  - builds/kaniko/
+
+  # Ray cluster
+  - compute/ray/
+
+  # Networking
+  - networking/ingress.yaml
+
+# Common labels for all resources
+commonLabels:
+  app.kubernetes.io/managed-by: kustomize
+  app.kubernetes.io/part-of: diffusion-model
+
+# Common annotations
+commonAnnotations:
+  kustomize.toolkit.fluxcd.io/force: enabled

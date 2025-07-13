@@ -1,0 +1,36 @@
+# Flux HelmRelease for Ray Cluster
+apiVersion: helm.toolkit.fluxcd.io/v2beta1
+kind: HelmRelease
+metadata:
+  name: ray-cluster
+  namespace: ray-cluster
+spec:
+  interval: 5m
+  chart:
+    spec:
+      chart: ./helm/ray-cluster
+      sourceRef:
+        kind: GitRepository
+        name: sedd-training
+      interval: 1m
+  values:
+    environment: dev
+    ray:
+      worker:
+        replicas: 2
+        gpu:
+          enabled: true
+  upgrade:
+    remediation:
+      retries: 3
+---
+apiVersion: source.toolkit.fluxcd.io/v1beta2
+kind: GitRepository
+metadata:
+  name: sedd-training
+  namespace: flux-system
+spec:
+  interval: 1m
+  url: https://github.com/your-org/sedd-training
+  ref:
+    branch: main

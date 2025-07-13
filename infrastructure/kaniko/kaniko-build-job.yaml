@@ -1,0 +1,79 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: build-ray-worker
+  namespace: kaniko-builds
+spec:
+  backoffLimit: 2
+  template:
+    metadata:
+      labels:
+        app: kaniko-builder
+        build: ray-worker
+    spec:
+      serviceAccountName: kaniko-builder
+      restartPolicy: Never
+      initContainers:
+      # Copy build context from ConfigMaps and Secrets
+      - name: prepare-context
+        image: busybox:latest
+        command:
+        - /bin/sh
+        - -c
+        - |
+          # Create directory structure
+          mkdir -p /workspace/docker
+          mkdir -p /workspace/training
+          mkdir -p /workspace/infrastructure
+
+          # Copy Dockerfile
+          cp /dockerfile/Dockerfile.ray-worker /workspace/docker/
+
+          # Copy training code
+          cp -r /training/* /workspace/training/ 2>/dev/null || true
+
+          # Copy infrastructure code
+          cp -r /infrastructure/* /workspace/infrastructure/ 2>/dev/null || true
+
+          echo "✅ Build context prepared"
+          ls -la /workspace/
+        volumeMounts:
+        - name: workspace
+          mountPath: /workspace
+        - name: dockerfile
+          mountPath: /dockerfile
+        - name: training-code
+          mountPath: /training
+        - name: infrastructure-code
+          mountPath: /infrastructure
+      containers:
+      - name: kaniko
+        image: gcr.io/kaniko-project/executor:latest
+        args:
+        - --context=/workspace
+        - --dockerfile=docker/Dockerfile.ray-worker
+        - --destination=localhost:32000/sedd-ray-worker:latest
+        - --destination=localhost:32000/sedd-ray-worker:v$(date +%Y%m%d-%H%M%S)
+        - --cache=true
+        - --cache-repo=localhost:32000/kaniko-cache
+        - --insecure
+        - --skip-tls-verify
+        - --push-retry=3
+        - --log-timestamp
+        volumeMounts:
+        - name: workspace
+          mountPath: /workspace
+      volumes:
+      - name: workspace
+        emptyDir: {}
+      - name: dockerfile
+        configMap:
+          name: ray-worker-dockerfile
+      - name: training-code
+        configMap:
+          name: training-code
+          optional: true
+      - name: infrastructure-code
+        configMap:
+          name: infrastructure-code
+          optional: true

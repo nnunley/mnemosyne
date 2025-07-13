@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: aim-server
+  labels:
+    app: aim-server
+    component: monitoring
+spec:
+  type: NodePort
+  ports:
+  - port: 43800
+    targetPort: 43800
+    nodePort: 30480
+    name: aim-ui
+    protocol: TCP
+  - port: 53800
+    targetPort: 53800
+    nodePort: 30580
+    name: aim-tracking
+    protocol: TCP
+  selector:
+    app: aim-server

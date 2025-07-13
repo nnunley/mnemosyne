@@ -1,0 +1,88 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: nas-minio
+  namespace: storage
+spec:
+  type: ExternalName
+  externalName: as6604t-b9cb.local
+  ports:
+  - name: api
+    port: 9000
+    targetPort: 9000
+  - name: console
+    port: 9001
+    targetPort: 9001
+---
+apiVersion: v1
+kind: Endpoints
+metadata:
+  name: nas-minio-direct
+  namespace: storage
+subsets:
+- addresses:
+  - ip: <nas-host>
+  ports:
+  - name: api
+    port: 9000
+  - name: console
+    port: 9001
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nas-minio-direct
+  namespace: storage
+spec:
+  ports:
+  - name: api
+    port: 9000
+    targetPort: 9000
+  - name: console
+    port: 9001
+    targetPort: 9001
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nas-redis
+  namespace: storage
+spec:
+  type: ExternalName
+  externalName: as6604t-b9cb.local
+  ports:
+  - port: 6379
+    targetPort: 6379
+---
+apiVersion: v1
+kind: Endpoints
+metadata:
+  name: nas-redis-direct
+  namespace: storage
+subsets:
+- addresses:
+  - ip: <nas-host>
+  ports:
+  - port: 6379
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nas-redis-direct
+  namespace: storage
+spec:
+  ports:
+  - port: 6379
+    targetPort: 6379
+---
+# ConfigMap with storage connection info
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: storage-config
+  namespace: storage
+data:
+  MINIO_ENDPOINT: "nas-minio-direct.storage.svc.cluster.local:9000"
+  MINIO_ACCESS_KEY: "admin"
+  MINIO_SECRET_KEY: "sedd-training-2025"
+  REDIS_ENDPOINT: "nas-redis-direct.storage.svc.cluster.local:6379"

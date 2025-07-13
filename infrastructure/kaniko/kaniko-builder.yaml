@@ -1,0 +1,110 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kaniko-builds
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kaniko-builder
+  namespace: kaniko-builds
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kaniko-builder
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+subjects:
+- kind: ServiceAccount
+  name: kaniko-builder
+  namespace: kaniko-builds
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kaniko-scripts
+  namespace: kaniko-builds
+data:
+  build-image.sh: |
+    #!/bin/bash
+    # Kaniko build script for Ray worker image
+
+    set -e
+
+    CONTEXT_DIR=${CONTEXT_DIR:-/workspace}
+    DOCKERFILE=${DOCKERFILE:-Dockerfile.ray-worker}
+    DESTINATION=${DESTINATION:-localhost:32000/sedd-ray-worker:latest}
+
+    echo "🏗️ Building with Kaniko"
+    echo "  Context: $CONTEXT_DIR"
+    echo "  Dockerfile: $DOCKERFILE"
+    echo "  Destination: $DESTINATION"
+
+    /kaniko/executor \
+      --context=$CONTEXT_DIR \
+      --dockerfile=$DOCKERFILE \
+      --destination=$DESTINATION \
+      --cache=true \
+      --cache-repo=localhost:32000/kaniko-cache \
+      --insecure \
+      --skip-tls-verify \
+      --push-retry=3
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kaniko-build-template
+  namespace: kaniko-builds
+spec:
+  template:
+    metadata:
+      labels:
+        app: kaniko-builder
+    spec:
+      serviceAccountName: kaniko-builder
+      restartPolicy: Never
+      initContainers:
+      - name: git-clone
+        image: alpine/git:latest
+        command:
+        - /bin/sh
+        - -c
+        - |
+          git clone ${GIT_REPO:-https://github.com/user/repo.git} /workspace
+          cd /workspace
+          git checkout ${GIT_BRANCH:-main}
+        volumeMounts:
+        - name: workspace
+          mountPath: /workspace
+      containers:
+      - name: kaniko
+        image: gcr.io/kaniko-project/executor:latest
+        env:
+        - name: DOCKER_CONFIG
+          value: /kaniko/.docker
+        command:
+        - /kaniko/executor
+        args:
+        - --context=/workspace
+        - --dockerfile=${DOCKERFILE:-Dockerfile.ray-worker}
+        - --destination=${DESTINATION:-localhost:32000/sedd-ray-worker:latest}
+        - --cache=true
+        - --cache-repo=localhost:32000/kaniko-cache
+        - --insecure
+        - --skip-tls-verify
+        - --push-retry=3
+        volumeMounts:
+        - name: workspace
+          mountPath: /workspace
+        - name: docker-config
+          mountPath: /kaniko/.docker
+      volumes:
+      - name: workspace
+        emptyDir: {}
+      - name: docker-config
+        configMap:
+          name: docker-config
+          optional: true

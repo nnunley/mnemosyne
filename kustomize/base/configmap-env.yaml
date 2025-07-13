@@ -12,8 +12,8 @@ data:
 
   # Storage endpoints
   MINIO_ENDPOINT: "<nas-host>:9000"
-  MINIO_ACCESS_KEY: "admin"
-  MINIO_SECRET_KEY: "sedd-training-2025"
+  MINIO_ACCESS_KEY: "<MINIO_KEY>"
+  MINIO_SECRET_KEY: "<MINIO_KEY>"
   REDIS_ENDPOINT: "sedd-redis-service:6379"
 
   # Python environment

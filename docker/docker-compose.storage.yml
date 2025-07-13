@@ -1,0 +1,321 @@
+# High-Performance S3-Compatible Storage Stack for SEDD Training
+# Run this on your NAS (<nas-host>) for fast training data access
+
+version: '3.8'
+
+services:
+  # MinIO - S3-Compatible Object Storage
+  minio:
+    image: minio/minio:latest
+    container_name: sedd-minio
+    hostname: minio
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-sedd-admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-sedd-training-2024}
+      MINIO_REGION_NAME: us-east-1
+      MINIO_BROWSER_REDIRECT_URL: http://${NAS_IP:-192.168.1.102}:9001
+    ports:
+      - "9000:9000"  # S3 API
+      - "9001:9001"  # Web Console
+    volumes:
+      - /volume1/minio-data:/data
+      - /volume1/minio-config:/root/.minio
+    command: server /data --console-address ":9001"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+    networks:
+      - storage
+
+  # MinIO Client for bucket setup
+  minio-setup:
+    image: minio/mc:latest
+    container_name: sedd-minio-setup
+    depends_on:
+      - minio
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-sedd-admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-sedd-training-2024}
+    entrypoint: >
+      /bin/sh -c "
+      set -e
+      echo '📦 Setting up MinIO buckets...'
+
+      # Wait for MinIO to be ready
+      until mc alias set minio http://minio:9000 $$MINIO_ROOT_USER $$MINIO_ROOT_PASSWORD; do
+        echo 'Waiting for MinIO...'
+        sleep 2
+      done
+
+      # Create buckets for training data
+      mc mb --ignore-existing minio/sedd-datasets
+      mc mb --ignore-existing minio/sedd-checkpoints
+      mc mb --ignore-existing minio/sedd-logs
+      mc mb --ignore-existing minio/sedd-cache
+      mc mb --ignore-existing minio/sedd-models
+
+      # Set bucket policies for training access
+      mc anonymous set download minio/sedd-datasets
+      mc anonymous set download minio/sedd-models
+
+      # Create access keys for training services
+      mc admin user add minio sedd-trainer sedd-trainer-password-2024
+      mc admin policy create minio sedd-training-policy /dev/stdin <<EOF
+      {
+        \"Version\": \"2012-10-17\",
+        \"Statement\": [
+          {
+            \"Effect\": \"Allow\",
+            \"Action\": [\"s3:*\"],
+            \"Resource\": [
+              \"arn:aws:s3:::sedd-*\",
+              \"arn:aws:s3:::sedd-*/*\"
+            ]
+          }
+        ]
+      }
+      EOF
+      mc admin policy attach minio sedd-training-policy --user sedd-trainer
+
+      echo '✅ MinIO setup complete!'
+      echo '🌐 Console: http://${NAS_IP:-192.168.1.102}:9001'
+      echo '🔗 S3 Endpoint: http://${NAS_IP:-192.168.1.102}:9000'
+      echo '👤 Access Key: sedd-trainer'
+      echo '🔑 Secret Key: sedd-trainer-password-2024'
+      "
+    networks:
+      - storage
+    profiles:
+      - setup
+
+  # Redis for caching and metadata
+  redis:
+    image: redis:7-alpine
+    container_name: sedd-redis
+    hostname: redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - /volume1/redis-data:/data
+    command: redis-server --appendonly yes --maxmemory 2gb --maxmemory-policy allkeys-lru
+    restart: unless-stopped
+    networks:
+      - storage
+
+  # High-performance data loader service
+  data-loader:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: sedd-training:latest
+    container_name: sedd-data-loader
+    depends_on:
+      - minio
+      - redis
+    environment:
+      - AWS_ACCESS_KEY_ID=sedd-trainer
+      - AWS_SECRET_ACCESS_KEY=sedd-trainer-password-2024
+      - AWS_ENDPOINT_URL=http://minio:9000
+      - AWS_REGION=us-east-1
+      - REDIS_URL=redis://redis:6379
+      - S3_BUCKET_DATASETS=sedd-datasets
+      - S3_BUCKET_CHECKPOINTS=sedd-checkpoints
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - ..:/workspace
+      - /volume1/datasets:/workspace/local-cache  # Local cache for hot data
+    networks:
+      - storage
+    command: ["python", "-c", "
+import boto3
+import redis
+import json
+import time
+from botocore.config import Config
+from pathlib import Path
+
+# Configure high-performance S3 client
+s3_config = Config(
+    region_name='us-east-1',
+    retries={'max_attempts': 3},
+    max_pool_connections=50,
+    connect_timeout=60,
+    read_timeout=60
+)
+
+s3 = boto3.client(
+    's3',
+    endpoint_url='http://minio:9000',
+    aws_access_key_id='sedd-trainer',
+    aws_secret_access_key='sedd-trainer-password-2024',
+    config=s3_config
+)
+
+redis_client = redis.from_url('redis://redis:6379')
+
+print('🚀 High-Performance Data Loader Started')
+print('📊 S3 Endpoint: http://minio:9000')
+print('💾 Cache: Redis')
+
+# Preload frequently accessed data
+def preload_data():
+    try:
+        # List available datasets
+        response = s3.list_objects_v2(Bucket='sedd-datasets', MaxKeys=10)
+        if 'Contents' in response:
+            print(f'📦 Found {len(response[\"Contents\"])} dataset objects')
+        else:
+            print('📦 No datasets found - ready for upload')
+
+        # Test Redis connection
+        redis_client.ping()
+        print('✅ Redis cache connected')
+
+    except Exception as e:
+        print(f'❌ Error: {e}')
+
+# Monitor data access patterns
+def monitor_access():
+    while True:
+        try:
+            stats = {
+                'timestamp': time.time(),
+                'redis_memory': redis_client.info()['used_memory_human'],
+                's3_objects': len(s3.list_objects_v2(Bucket='sedd-datasets').get('Contents', []))
+            }
+            print(f'📊 Cache: {stats[\"redis_memory\"]}, Objects: {stats[\"s3_objects\"]}')
+            time.sleep(30)
+        except Exception as e:
+            print(f'Error: {e}')
+            time.sleep(30)
+
+preload_data()
+monitor_access()
+"]
+    restart: unless-stopped
+    profiles:
+      - data
+
+  # Dataset uploader service
+  dataset-uploader:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: sedd-training:latest
+    container_name: sedd-dataset-uploader
+    depends_on:
+      - minio
+    environment:
+      - AWS_ACCESS_KEY_ID=sedd-trainer
+      - AWS_SECRET_ACCESS_KEY=sedd-trainer-password-2024
+      - AWS_ENDPOINT_URL=http://minio:9000
+      - AWS_REGION=us-east-1
+      - HF_HOME=/workspace/hf-cache
+      - TRANSFORMERS_CACHE=/workspace/hf-cache/transformers
+    volumes:
+      - ..:/workspace
+      - /volume1/datasets:/workspace/datasets
+      - /volume1/hf-cache:/workspace/hf-cache
+    networks:
+      - storage
+    command: ["python", "-c", "
+import boto3
+import os
+import json
+from pathlib import Path
+from datasets import load_dataset
+from infrastructure.smollm3_data_pipeline import SmolLM3DatasetRegistry
+
+print('📦 Dataset Uploader Started')
+
+# Initialize S3 client
+s3 = boto3.client(
+    's3',
+    endpoint_url='http://minio:9000',
+    aws_access_key_id='sedd-trainer',
+    aws_secret_access_key='sedd-trainer-password-2024'
+)
+
+def upload_dataset(dataset_name, hf_path, subset=None):
+    '''Upload HuggingFace dataset to S3'''
+    try:
+        print(f'📥 Downloading {dataset_name}...')
+
+        # Download dataset
+        dataset = load_dataset(
+            hf_path,
+            name=subset,
+            split='train',
+            streaming=True,
+            cache_dir='/workspace/hf-cache'
+        )
+
+        # Convert to batches and upload
+        batch_size = 1000
+        batch_num = 0
+
+        batch_data = []
+        for sample in dataset:
+            batch_data.append(sample)
+
+            if len(batch_data) >= batch_size:
+                # Upload batch
+                batch_key = f'{dataset_name}/batch_{batch_num:06d}.json'
+                s3.put_object(
+                    Bucket='sedd-datasets',
+                    Key=batch_key,
+                    Body=json.dumps(batch_data),
+                    ContentType='application/json'
+                )
+                print(f'📤 Uploaded {batch_key}')
+
+                batch_data = []
+                batch_num += 1
+
+                # Limit for demo
+                if batch_num >= 10:  # Upload first 10 batches for testing
+                    break
+
+        # Upload remaining data
+        if batch_data:
+            batch_key = f'{dataset_name}/batch_{batch_num:06d}.json'
+            s3.put_object(
+                Bucket='sedd-datasets',
+                Key=batch_key,
+                Body=json.dumps(batch_data),
+                ContentType='application/json'
+            )
+            print(f'📤 Uploaded final {batch_key}')
+
+        print(f'✅ {dataset_name} upload complete')
+
+    except Exception as e:
+        print(f'❌ Error uploading {dataset_name}: {e}')
+
+# Upload key datasets
+registry = SmolLM3DatasetRegistry()
+
+# Upload a small sample of each dataset type
+datasets_to_upload = [
+    ('openwebtext', 'Skylion007/openwebtext'),
+    ('gsm8k', 'openai/gsm8k', 'main'),
+]
+
+for dataset_name, hf_path, *subset in datasets_to_upload:
+    upload_dataset(dataset_name, hf_path, subset[0] if subset else None)
+
+print('🎉 Dataset upload complete!')
+"]
+    restart: "no"
+    profiles:
+      - upload
+
+networks:
+  storage:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16

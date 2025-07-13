@@ -1,0 +1,40 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+bases:
+  - ../../base
+
+# Add annotations for deployment order (similar to Helm hooks)
+patches:
+  - target:
+      kind: Deployment
+      name: ray-head
+    patch: |
+      - op: add
+        path: /metadata/annotations
+        value:
+          "helm.sh/hook-weight": "0"
+  - target:
+      kind: Service
+      name: ray-head-service
+    patch: |
+      - op: add
+        path: /metadata/annotations
+        value:
+          "helm.sh/hook-weight": "1"
+  - target:
+      kind: Deployment
+      name: ray-worker-gpu
+    patch: |
+      - op: add
+        path: /metadata/annotations
+        value:
+          "helm.sh/hook-weight": "2"
+  - target:
+      kind: Job
+      name: training-job
+    patch: |
+      - op: add
+        path: /metadata/annotations
+        value:
+          "helm.sh/hook-weight": "3"

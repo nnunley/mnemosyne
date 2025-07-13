@@ -1,0 +1,30 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ray-head
+  namespace: ray-training
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ray-head
+  template:
+    metadata:
+      labels:
+        app: ray-head
+    spec:
+      containers:
+      - name: ray-head
+        image: rayproject/ray:2.8.0-py310
+        ports:
+        - containerPort: 6379
+        - containerPort: 8265
+        - containerPort: 10001
+        command: ["ray", "start", "--head", "--dashboard-host=0.0.0.0"]
+        resources:
+          requests:
+            memory: 4Gi
+            cpu: 2
+          limits:
+            memory: 8Gi
+            cpu: 4

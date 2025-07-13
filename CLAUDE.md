@@ -1,5 +1,29 @@
 # Diffusion Model Project
 
+## Important Environment Settings
+
+```bash
+# Always use this for kubectl commands
+export KUBECONFIG=~/.kube/config-microk8s
+
+# Or set directly in commands:
+kubectl --kubeconfig=~/.kube/config-microk8s get nodes
+```
+
+## Kubernetes Cluster Access
+
+- **Cluster**: MicroK8s on `<gpu-host>` (<gpu-host>)
+- **Config File**: `~/.kube/config-microk8s` (NOTE: not microk8s-config)
+- **Node Name**: `ndn` (Ready, v1.31.7)
+- **Available Namespaces**:
+  - `ray-cluster` - For Ray distributed training
+  - `mlflow` - MLflow tracking server
+  - `aim-tracking` - Aim experiment tracking
+  - `seaweedfs` - S3-compatible storage
+  - `monitoring` - Prometheus/Grafana
+  - `builds` - Kaniko build system
+  - `kuberay-system` - KubeRay operator
+
 ## Project Overview
 
 This project implements a state-of-the-art diffusion-based language model combining:
@@ -35,6 +59,64 @@ Expected outcome: 25-75% perplexity reduction with 100-500+ tokens/sec generatio
   - Discrete Tweedie's theorem for optimal sampling
   - Beats GPT-2 on perplexity benchmarks
   - Arbitrary position infilling without special training
+
+### 3. LLaDA: Large Language Diffusion Models
+- **Markdown**: `docs/LLaDA_Large_Language_Diffusion_Models.md`
+- **Authors**: Fengqi Zhu, Zebin You, Xiaolu Zhang, Jingyang Ou, Jun Hu, Jun Zhou, Yankai Lin, Ji-Rong Wen, Chongxuan Li
+- **ArXiv**: arXiv:2502.09992
+- **URL**: https://arxiv.org/abs/2502.09992
+- **Project Page**: https://ml-gsai.github.io/LLaDA-demo/
+- **Key Contributions**:
+  - 8B parameter masked diffusion language model trained from scratch
+  - Breaks the "reversal curse" that plagues autoregressive models
+  - Competitive with LLaMA3 8B on in-context learning tasks
+  - Parallel token generation with bidirectional dependencies
+
+### 4. Titans: Learning to Memorize at Test Time
+- **Markdown**: `docs/Titans_Learning_to_Memorize_at_Test_Time.md`
+- **Authors**: Ali Behrouz, Michele Santacatterina, Ramin Zabih
+- **ArXiv**: arXiv:2501.00663
+- **URL**: https://arxiv.org/abs/2501.00663
+- **Key Contributions**:
+  - Neural long-term memory that learns during test time
+  - Handles 2M+ token context windows efficiently
+  - Surprise-based memory storage mechanism
+  - Outperforms Transformers and modern RNNs on long-context tasks
+
+### 5. Improving Rule-based Reasoning in LLMs using Neurosymbolic Representations
+- **Markdown**: `docs/Improving_Rule-based_Reasoning_in_LLMs_using_Neurosymbolic_Representations.md`
+- **Authors**: Varun Dhanraj, Chris Eliasmith
+- **Organization**: University of Waterloo
+- **ArXiv**: arXiv:2502.01657
+- **URL**: https://arxiv.org/abs/2502.01657
+- **Key Contributions**:
+  - Neurosymbolic method for improving LLM reasoning
+  - 88.6% lower cross-entropy loss, 15.4× more problems solved
+  - Hidden state encoding to specialized vector space
+  - Enhanced efficiency, reliability, and interpretability
+
+### 6. DeepSeek-V2: A Strong, Economical, and Efficient Mixture-of-Experts Language Model
+- **Markdown**: `docs/DeepSeek-V2_A_Strong_Economical_and_Efficient_Mixture-of-Experts_Language_Model.md`
+- **Authors**: DeepSeek-AI
+- **Organization**: DeepSeek
+- **ArXiv**: arXiv:2405.04434
+- **URL**: https://arxiv.org/abs/2405.04434
+- **Key Contributions**:
+  - 236B parameters with only 21B activated per token
+  - Multi-head Latent Attention (MLA) for 93.3% smaller KV cache
+  - 42.5% reduced training costs, 5.76× higher throughput
+  - 128K context length with efficient memory usage
+
+### 7. Scaling up Test-Time Compute with Latent Reasoning: A Recurrent Depth Approach
+- **Markdown**: `docs/Scaling_up_Test-Time_Compute_with_Latent_Reasoning.md`
+- **Authors**: Jonas Geiping, Sean McLeish, Neel Jain, John Kirchenbauer, and 5 others
+- **ArXiv**: arXiv:2502.05171
+- **URL**: https://arxiv.org/abs/2502.05171
+- **Key Contributions**:
+  - Scales test-time computation via latent space reasoning
+  - Recurrent blocks that unroll to arbitrary depth at test-time
+  - No token expansion or specialized training data required
+  - 3.5B model achieves 50B model performance through depth scaling
 
 ## Development Plan
 
@@ -92,21 +174,20 @@ Expected outcome: 25-75% perplexity reduction with 100-500+ tokens/sec generatio
 ## Quick Commands
 
 ```bash
-# Start Ray cluster
-ray start --head  # On Mac
-ray start --address='mac.local:6379' --num-gpus=2  # On Linux
+# Deploy Ray cluster to Kubernetes
+./scripts/deploy-ray-cluster.sh
 
-# Train with score entropy
-python train.py --loss=score_entropy --schedule=absorb
+# Setup networking (auto-detects Ray services)
+python scripts/setup_networking.py
 
-# Distributed training
-ray submit ray_config/cluster.yaml train.py --num-gpus=2
+# Train with Titans + networking
+python scripts/train_titans.py --config configs/titans_balanced.yaml
 
 # Generate with Tweedie sampling
 python generate.py --sampling=tweedie --steps=100
 
-# Infilling example
-python generate.py --mode=infill --mask="The [MASK] of France is Paris"
+# Cleanup Ray cluster
+./scripts/cleanup-ray-cluster.sh
 ```
 
 ## Performance Targets
@@ -115,3 +196,105 @@ python generate.py --mode=infill --mask="The [MASK] of France is Paris"
 - **Speed**: 100+ tokens/sec (M2), 500+ tokens/sec (2xGPU)
 - **MAUVE Score**: > 0.95 for conditional generation
 - **Memory**: < 10% overhead vs standard diffusion
+
+## Current Architecture Decisions
+
+### Container Platform
+- **Kubernetes**: MicroK8s on Linux workstation (<gpu-host>)
+- **Build System**: Kaniko for in-cluster builds (no Docker daemon required)
+- **Registry**: MicroK8s built-in registry at localhost:32000
+- **Alternative Tools**: Buildah/Podman on Linux workstation as fallback
+
+### Distributed Computing
+- **Ray Cluster**: Deployed via Kustomize in Kubernetes
+  - Head node: 4 CPUs, 8GB RAM (sedd-ray-head-service)
+  - GPU workers: RTX 3090 with 8-16GB RAM
+  - External access via NodePort (30001 for client, 30265 for dashboard)
+  - Managed through ./scripts/deploy-ray-cluster.sh
+- **Python Version**: 3.13 for all components
+- **Base Image**: python:3.13-slim
+
+### Storage Architecture
+- **Primary Storage**: SeaweedFS (S3-compatible)
+  - Already deployed in cluster at seaweedfs-s3.seaweedfs.svc.cluster.local:8333
+  - Used for model checkpoints, artifacts, and metrics
+- **Cache/Coordination**: Redis at sedd-redis-service:6379
+- **Fallback**: MinIO on NAS (<nas-host>:9000)
+
+### Monitoring Stack
+1. **Aim** (http://<gpu-host>:30480)
+   - Beautiful real-time experiment tracking
+   - Tracking API: aim://aim-server.aim-tracking.svc.cluster.local:53800
+   - Fixed with proper initialization
+
+2. **MLflow** (http://<gpu-host>:30500)
+   - Complete ML lifecycle management
+   - Model registry with SeaweedFS backend
+   - SQLite for metadata (simplified deployment)
+
+3. **Prometheus** (http://<gpu-host>:30090)
+   - Ray cluster metrics collection
+   - Service discovery for Ray workers
+   - Time-series metric storage
+
+4. **Grafana** (http://<gpu-host>:30301)
+   - Ray cluster dashboards
+   - Real-time performance monitoring
+   - Integration with Prometheus
+
+5. **Weights & Biases** (Optional)
+   - Cloud-based tracking when API key is available
+   - Integrated in training scripts
+
+### Infrastructure as Code
+- **Kustomize**: Primary K8s manifest management
+  - Base configurations in `infrastructure/kustomize/base/`
+  - Environment overlays for dev/prod/autoscaling
+  - Modular component structure
+
+- **Terraform**: Alternative IaC in `infrastructure/terraform/`
+  - Complete infrastructure definitions
+  - Variable-based customization
+  - State management in Kubernetes
+
+### Build Pipeline
+- **Kaniko CronJob**: Daily builds at 2 AM
+- **Manual Builds**: `./scripts/kaniko-build.sh`
+- **Build Cache**: Stored in registry for faster rebuilds
+- **Source**: Git-based or ConfigMap-based contexts
+
+### Networking
+- **Service Discovery**: Kubernetes DNS (*.svc.cluster.local)
+- **External Access**: NodePort services
+- **Environment Config**: `.env.cluster` for all endpoints
+
+### Development Workflow
+1. Code changes pushed to git
+2. Kaniko builds new images in-cluster
+3. Kustomize updates deployments
+4. Ray autoscaler provisions workers as needed
+5. Training jobs use Aim/MLflow for tracking
+6. Results stored in SeaweedFS
+
+### Key Design Principles
+- **No Docker Daemon**: All builds use Kaniko/Buildah
+- **Kubernetes-Native**: Everything runs in K8s
+- **Declarative Config**: IaC for reproducibility
+- **Modular Components**: Easy to swap monitoring/storage
+- **Multi-Environment**: Dev/staging/prod via overlays
+
+## Cross-Project Integration
+
+### Shared Infrastructure
+- **MLflow Server**: Shared across all LLM projects (Titans, Ezra Climate)
+  - Deployed in `shared-services` namespace
+  - Accessible at: http://as6604t-b9cb.local:30500
+  - Artifacts stored in SeaweedFS for persistence
+  - Used for experiment tracking across projects
+
+### Common Patterns from Ezra Climate
+- **Kustomize Structure**: Base + overlays pattern
+- **Build System**: Kaniko for in-cluster builds
+- **Python Environment**: `uv` for dependency management
+- **Development Workflow**: LLM-managed via CLAUDE.md
+- **Network Configuration**: Same NAS and K8s setup

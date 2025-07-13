@@ -1,0 +1,321 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ray-cluster
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: training-code
+  namespace: ray-cluster
+data:
+  train_simple.py: |
+    import os
+    import ray
+    import time
+    import torch
+    from dotenv import load_dotenv
+
+    # Load environment variables
+    load_dotenv('/app/.env')
+
+    # Initialize Ray - connect to head service
+    ray.init("ray://sedd-ray-head-service:10001")
+
+    print("🚀 Ray initialized!")
+    print(f"Available resources: {ray.cluster_resources()}")
+
+    @ray.remote(num_gpus=1)
+    def train_batch(batch_id):
+        import torch
+        import time
+
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        print(f"Batch {batch_id} - Device: {device}")
+
+        if torch.cuda.is_available():
+            print(f"GPU: {torch.cuda.get_device_name(0)}")
+            print(f"Memory: {torch.cuda.get_device_properties(0).total_memory / 1e9:.2f} GB")
+
+        # Simple training simulation
+        model = torch.nn.Linear(100, 1).to(device)
+        data = torch.randn(32, 100).to(device)
+        target = torch.randn(32, 1).to(device)
+
+        optimizer = torch.optim.Adam(model.parameters())
+
+        for step in range(5):
+            optimizer.zero_grad()
+            output = model(data)
+            loss = torch.nn.functional.mse_loss(output, target)
+            loss.backward()
+            optimizer.step()
+
+            if step % 2 == 0:
+                print(f"Batch {batch_id}, Step {step}, Loss: {loss.item():.4f}")
+
+        return {
+            "batch_id": batch_id,
+            "final_loss": loss.item(),
+            "device": str(device),
+            "gpu_name": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU"
+        }
+
+    # Run training
+    print("\n🏃 Starting training...")
+
+    futures = []
+    for i in range(4):
+        future = train_batch.remote(i)
+        futures.append(future)
+        print(f"Submitted batch {i}")
+
+    print("\n⏳ Waiting for results...")
+    results = ray.get(futures)
+
+    print("\n📊 Results:")
+    for result in results:
+        print(f"Batch {result['batch_id']}: Loss={result['final_loss']:.4f}, Device={result['device']}, GPU={result['gpu_name']}")
+
+    print(f"\n💾 Storage available: MinIO={os.getenv('MINIO_ENDPOINT')}, Redis={os.getenv('REDIS_ENDPOINT')}")
+    print("✅ Training complete!")
+
+    ray.shutdown()
+
+  .env: |
+    # Ray configuration - using service discovery
+    RAY_ADDRESS=ray://sedd-ray-head-service:10001
+
+    # Storage configuration from environment
+    MINIO_ENDPOINT=${MINIO_ENDPOINT}
+    MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}
+    MINIO_SECRET_KEY=${MINIO_SECRET_KEY}
+    REDIS_ENDPOINT=sedd-redis-service:6379
+
+    # Python path
+    PYTHONPATH=/app
+
+  check_ray.py: |
+    import sys
+    import socket
+    import time
+
+    def check_ray_ready(host="sedd-ray-head-service", port=6379, timeout=300):
+        """Check if Ray head is ready to accept connections"""
+        start_time = time.time()
+
+        while time.time() - start_time < timeout:
+            try:
+                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                sock.settimeout(5)
+                result = sock.connect_ex((host, port))
+                sock.close()
+
+                if result == 0:
+                    print(f"✅ Ray head is ready at {host}:{port}")
+                    return True
+                else:
+                    print(f"⏳ Waiting for Ray head... ({int(time.time() - start_time)}s elapsed)")
+                    time.sleep(5)
+            except Exception as e:
+                print(f"⚠️  Connection check failed: {e}")
+                time.sleep(5)
+
+        print(f"❌ Timeout waiting for Ray head after {timeout}s")
+        return False
+
+    if __name__ == "__main__":
+        if check_ray_ready():
+            sys.exit(0)
+        else:
+            sys.exit(1)
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ray-head
+  namespace: ray-cluster
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ray-head
+  template:
+    metadata:
+      labels:
+        app: ray-head
+    spec:
+      containers:
+      - name: ray-head
+        image: sedd-ray-worker:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 6379
+          name: redis
+        - containerPort: 8265
+          name: dashboard
+        - containerPort: 10001
+          name: client
+        envFrom:
+        - configMapRef:
+            name: cluster-config
+        command:
+        - /bin/bash
+        - -c
+        - |
+          echo "🚀 Starting Ray head node..."
+          ray start --head --dashboard-host=0.0.0.0 --dashboard-port=8265 --port=6379
+
+          echo "✅ Ray head started successfully!"
+          tail -f /dev/null
+        volumeMounts:
+        - name: training-code
+          mountPath: /app
+        resources:
+          requests:
+            memory: 4Gi
+            cpu: 2
+          limits:
+            memory: 8Gi
+            cpu: 4
+        # Readiness probe to check if Ray is ready
+        readinessProbe:
+          tcpSocket:
+            port: 6379
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        livenessProbe:
+          tcpSocket:
+            port: 6379
+          initialDelaySeconds: 60
+          periodSeconds: 30
+      volumes:
+      - name: training-code
+        configMap:
+          name: training-code
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ray-head-service
+  namespace: ray-cluster
+spec:
+  selector:
+    app: ray-head
+  ports:
+  - name: client
+    port: 10001
+    nodePort: 30001
+  - name: dashboard
+    port: 8265
+    nodePort: 30265
+  - name: redis
+    port: 6379
+    nodePort: 30379
+  type: NodePort
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ray-worker-gpu
+  namespace: ray-cluster
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ray-worker-gpu
+  template:
+    metadata:
+      labels:
+        app: ray-worker-gpu
+    spec:
+      # Init container to wait for Ray head
+      initContainers:
+      - name: wait-for-ray-head
+        image: sedd-ray-worker:latest
+        command:
+        - python
+        - /app/check_ray.py
+        volumeMounts:
+        - name: training-code
+          mountPath: /app
+      containers:
+      - name: ray-worker
+        image: sedd-ray-worker:latest
+        imagePullPolicy: IfNotPresent
+        envFrom:
+        - configMapRef:
+            name: cluster-config
+        command:
+        - /bin/bash
+        - -c
+        - |
+          echo "🚀 Starting Ray worker..."
+          ray start --address=sedd-ray-head-service:6379
+
+          echo "✅ Ray worker started successfully!"
+          tail -f /dev/null
+        volumeMounts:
+        - name: training-code
+          mountPath: /app
+        resources:
+          requests:
+            nvidia.com/gpu: 1
+            memory: 8Gi
+            cpu: 4
+          limits:
+            nvidia.com/gpu: 1
+            memory: 16Gi
+            cpu: 8
+      volumes:
+      - name: training-code
+        configMap:
+          name: training-code
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: training-job
+  namespace: ray-cluster
+spec:
+  # Don't restart on failure - we want to see errors
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      # Init container to wait for Ray cluster
+      initContainers:
+      - name: wait-for-ray
+        image: sedd-ray-worker:latest
+        command:
+        - /bin/bash
+        - -c
+        - |
+          echo "⏳ Waiting for Ray cluster to be ready..."
+          python /app/check_ray.py
+
+          # Additional check - try to connect to Ray
+          python -c "import ray; ray.init('ray://sedd-ray-head-service:10001'); print('✅ Ray cluster is ready!'); ray.shutdown()"
+        volumeMounts:
+        - name: training-code
+          mountPath: /app
+      containers:
+      - name: training
+        image: sedd-ray-worker:latest
+        imagePullPolicy: IfNotPresent
+        command:
+        - /bin/bash
+        - -c
+        - |
+          echo "🚀 Running training script..."
+          cd /app
+          python train_simple.py
+
+          echo "✅ Training completed!"
+        volumeMounts:
+        - name: training-code
+          mountPath: /app
+      volumes:
+      - name: training-code
+        configMap:
+          name: training-code

@@ -1,0 +1,83 @@
+---
+# Ansible playbook for deploying SEDD distributed training
+- name: Deploy SEDD Distributed Training
+  hosts: all
+  gather_facts: true
+
+  tasks:
+    - name: Ensure Docker is installed and running
+      systemd:
+        name: docker
+        state: started
+        enabled: yes
+      become: yes
+      when: ansible_os_family == "Debian" or ansible_os_family == "RedHat"
+
+    - name: Copy project files
+      copy:
+        src: "../"
+        dest: "~/sedd-training/"
+        mode: preserve
+      when: inventory_hostname != "laptop"
+
+    - name: Build Docker image
+      docker_image:
+        name: "{{ docker_image }}"
+        build:
+          path: "~/sedd-training"
+        source: build
+        force_source: yes
+
+- name: Deploy Storage Services (NAS)
+  hosts: storage
+  tasks:
+    - name: Start MinIO and Redis
+      docker_compose:
+        project_src: "~/sedd-training"
+        files:
+          - docker/docker-compose.storage.yml
+        state: present
+
+    - name: Setup MinIO buckets
+      docker_compose:
+        project_src: "~/sedd-training"
+        files:
+          - docker/docker-compose.storage.yml
+        profiles:
+          - setup
+        state: present
+
+- name: Deploy Ray Head Node (Laptop)
+  hosts: coordinators
+  tasks:
+    - name: Start Ray head node
+      docker_compose:
+        project_src: "."
+        services:
+          - ray-head
+        state: present
+
+- name: Deploy Ray Workers (Workstation)
+  hosts: workers
+  tasks:
+    - name: Start Ray worker with GPUs
+      docker_compose:
+        project_src: "~/sedd-training"
+        files:
+          - docker/docker-compose.workstation.yml
+        services:
+          - ray-worker
+        state: present
+
+- name: Verify Deployment
+  hosts: coordinators
+  tasks:
+    - name: Check Ray cluster status
+      docker_container_exec:
+        container: sedd-ray-head
+        command: ray status
+      register: ray_status
+
+    - name: Display cluster status
+      debug:
+        msg: "{{ ray_status.stdout }}"

@@ -1,0 +1,87 @@
+#!/bin/bash
+set -e
+
+# Deploy Ray Cluster to Kubernetes
+# This script deploys Ray as part of the Titans infrastructure
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
+
+echo "🚀 Deploying Ray Cluster to Kubernetes"
+echo "=================================="
+
+# Set Kubernetes context
+export KUBECONFIG=~/.kube/microk8s-config
+
+# Check if kubectl is working
+if ! kubectl get nodes >/dev/null 2>&1; then
+    echo "❌ Error: Cannot connect to Kubernetes cluster"
+    echo "Make sure MicroK8s is running and KUBECONFIG is set correctly"
+    exit 1
+fi
+
+echo "✅ Connected to Kubernetes cluster"
+
+# Deploy using Kustomize
+echo "📦 Applying Kustomize configuration..."
+cd "$PROJECT_ROOT"
+
+# Build and apply the configuration
+kubectl apply -k kustomize/base/
+
+echo "⏳ Waiting for Ray head to be ready..."
+kubectl wait --namespace=ray-cluster \
+    --for=condition=available \
+    --timeout=300s \
+    deployment/sedd-ray-head
+
+echo "⏳ Waiting for Ray workers to be ready..."
+kubectl wait --namespace=ray-cluster \
+    --for=condition=available \
+    --timeout=300s \
+    deployment/sedd-ray-worker-gpu
+
+# Check Ray cluster status
+echo "📊 Ray Cluster Status:"
+kubectl get pods -n ray-cluster
+echo ""
+
+# Show service endpoints
+echo "🌐 Ray Services:"
+kubectl get services -n ray-cluster
+echo ""
+
+# Get external access info
+RAY_DASHBOARD_PORT=$(kubectl get service sedd-ray-head-service -n ray-cluster -o jsonpath='{.spec.ports[?(@.name=="dashboard")].nodePort}')
+RAY_CLIENT_PORT=$(kubectl get service sedd-ray-head-service -n ray-cluster -o jsonpath='{.spec.ports[?(@.name=="client")].nodePort}')
+
+NODE_IP=$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
+
+echo "🎯 Ray Cluster Access:"
+echo "  Dashboard: http://$NODE_IP:$RAY_DASHBOARD_PORT"
+echo "  Client:    ray://$NODE_IP:$RAY_CLIENT_PORT"
+echo ""
+
+# Test connectivity
+echo "🔍 Testing Ray connectivity..."
+python3 -c "
+import ray
+import sys
+
+try:
+    ray.init('ray://$NODE_IP:$RAY_CLIENT_PORT')
+    print('✅ Ray connection successful!')
+    print(f'   Resources: {ray.cluster_resources()}')
+    ray.shutdown()
+except Exception as e:
+    print(f'❌ Ray connection failed: {e}')
+    sys.exit(1)
+"
+
+echo ""
+echo "🎉 Ray cluster deployment complete!"
+echo ""
+echo "Next steps:"
+echo "1. Update your Titans config to use: ray://$NODE_IP:$RAY_CLIENT_PORT"
+echo "2. Run: python scripts/setup_networking.py"
+echo "3. Monitor at: http://$NODE_IP:$RAY_DASHBOARD_PORT"

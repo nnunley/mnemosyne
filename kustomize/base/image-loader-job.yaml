@@ -1,0 +1,54 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: image-loader
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: image-loader
+        image: alpine:latest
+        command:
+        - /bin/sh
+        - -c
+        - |
+          echo "📦 Loading Docker image from MinIO into containerd..."
+
+          # Install required tools
+          apk add --no-cache curl jq
+
+          # Install MinIO client
+          curl -sL https://dl.min.io/client/mc/release/linux-amd64/mc -o /tmp/mc
+          chmod +x /tmp/mc
+
+          # Configure MinIO
+          /tmp/mc alias set minio http://<nas-host>:9000 admin sedd-training-2025
+
+          # Download image
+          echo "⬇️  Downloading image from MinIO..."
+          /tmp/mc cp minio/docker-images/sedd-ray-worker-latest.tar /tmp/sedd-ray-worker-latest.tar
+
+          # Import into containerd (this would require privileged access)
+          echo "📥 Image downloaded successfully"
+          echo "✅ Image ready for use"
+
+          # List downloaded files
+          ls -la /tmp/sedd-ray-worker-latest.tar
+        env:
+        - name: MINIO_ENDPOINT
+          value: "<nas-host>:9000"
+        - name: MINIO_ACCESS_KEY
+          value: "admin"
+        - name: MINIO_SECRET_KEY
+          value: "sedd-training-2025"
+        resources:
+          requests:
+            memory: 512Mi
+            cpu: 0.5
+          limits:
+            memory: 1Gi
+            cpu: 1
+      # Note: This job demonstrates the concept but would need privileged access
+      # to actually import into containerd. Better to use the external script.

@@ -1,0 +1,152 @@
+apiVersion: ray.io/v1
+kind: RayCluster
+metadata:
+  name: mnemosyne-ray-cluster
+  namespace: ray-cluster
+spec:
+  # Ray head pod configuration
+  headGroupSpec:
+    serviceType: NodePort
+    rayStartParams:
+      dashboard-host: '0.0.0.0'
+      block: 'true'
+      num-cpus: '4'
+      memory: '8589934592'  # 8GB
+    template:
+      spec:
+        containers:
+        - name: ray-head
+          image: rayproject/ray:2.10.0-py310
+          ports:
+          - containerPort: 6379
+            name: gcs
+          - containerPort: 8265
+            name: dashboard
+          - containerPort: 10001
+            name: client
+          - containerPort: 8000
+            name: serve
+          resources:
+            limits:
+              cpu: "4"
+              memory: "8Gi"
+            requests:
+              cpu: "4"
+              memory: "8Gi"
+          volumeMounts:
+          - mountPath: /tmp/ray
+            name: ray-logs
+          env:
+          # MLflow tracking
+          - name: MLFLOW_TRACKING_URI
+            value: "http://mlflow-service.mlflow.svc.cluster.local:5000"
+          # Aim tracking
+          - name: AIM_SERVER_URL
+            value: "aim://aim-server.aim-tracking.svc.cluster.local:53800"
+          # SeaweedFS S3
+          - name: AWS_ACCESS_KEY_ID
+            value: "admin"
+          - name: AWS_SECRET_ACCESS_KEY
+            value: "admin_secret"
+          - name: S3_ENDPOINT_URL
+            value: "http://seaweedfs-s3.seaweedfs.svc.cluster.local:8333"
+          - name: S3_BUCKET
+            value: "mnemosyne"
+          # Python version
+          - name: PYTHON_VERSION
+            value: "3.10"
+        volumes:
+        - name: ray-logs
+          emptyDir: {}
+
+  # Ray worker pods configuration
+  workerGroupSpecs:
+  # CPU workers
+  - replicas: 2
+    minReplicas: 1
+    maxReplicas: 10
+    groupName: cpu-worker
+    rayStartParams:
+      block: 'true'
+      num-cpus: '8'
+      memory: '16106127360'  # 15GB
+    template:
+      spec:
+        containers:
+        - name: ray-worker
+          image: rayproject/ray:2.10.0-py310
+          resources:
+            limits:
+              cpu: "8"
+              memory: "16Gi"
+            requests:
+              cpu: "8"
+              memory: "16Gi"
+          volumeMounts:
+          - mountPath: /tmp/ray
+            name: ray-logs
+          env:
+          # Same env vars as head node
+          - name: MLFLOW_TRACKING_URI
+            value: "http://mlflow-service.mlflow.svc.cluster.local:5000"
+          - name: AIM_SERVER_URL
+            value: "aim://aim-server.aim-tracking.svc.cluster.local:53800"
+          - name: AWS_ACCESS_KEY_ID
+            value: "admin"
+          - name: AWS_SECRET_ACCESS_KEY
+            value: "admin_secret"
+          - name: S3_ENDPOINT_URL
+            value: "http://seaweedfs-s3.seaweedfs.svc.cluster.local:8333"
+          - name: S3_BUCKET
+            value: "mnemosyne"
+        volumes:
+        - name: ray-logs
+          emptyDir: {}
+
+  # GPU workers (if available)
+  - replicas: 0
+    minReplicas: 0
+    maxReplicas: 2
+    groupName: gpu-worker
+    rayStartParams:
+      block: 'true'
+      num-cpus: '8'
+      num-gpus: '1'
+      memory: '16106127360'  # 15GB
+    template:
+      spec:
+        containers:
+        - name: ray-worker
+          image: rayproject/ray-ml:2.10.0-py310-gpu
+          resources:
+            limits:
+              cpu: "8"
+              memory: "16Gi"
+              nvidia.com/gpu: "1"
+            requests:
+              cpu: "8"
+              memory: "16Gi"
+              nvidia.com/gpu: "1"
+          volumeMounts:
+          - mountPath: /tmp/ray
+            name: ray-logs
+          env:
+          # Same env vars as head node
+          - name: MLFLOW_TRACKING_URI
+            value: "http://mlflow-service.mlflow.svc.cluster.local:5000"
+          - name: AIM_SERVER_URL
+            value: "aim://aim-server.aim-tracking.svc.cluster.local:53800"
+          - name: AWS_ACCESS_KEY_ID
+            value: "admin"
+          - name: AWS_SECRET_ACCESS_KEY
+            value: "admin_secret"
+          - name: S3_ENDPOINT_URL
+            value: "http://seaweedfs-s3.seaweedfs.svc.cluster.local:8333"
+          - name: S3_BUCKET
+            value: "mnemosyne"
+        volumes:
+        - name: ray-logs
+          emptyDir: {}
+
+  # Enable autoscaling
+  enableInTreeAutoscaling: true

@@ -1,0 +1,130 @@
+apiVersion: ray.io/v1
+kind: RayCluster
+metadata:
+  name: production-ray-cluster
+  namespace: ray-cluster
+  labels:
+    environment: production
+    component: compute
+spec:
+  rayVersion: '2.47.1'
+  headGroupSpec:
+    rayStartParams:
+      dashboard-host: '0.0.0.0'
+      block: 'true'
+      redis-password: ''
+      num-cpus: '0'  # Don't schedule tasks on head node
+    template:
+      spec:
+        containers:
+        - name: ray-head
+          image: rayproject/ray:2.47.1-py311
+          ports:
+          - containerPort: 6379
+            name: gcs-server
+          - containerPort: 8265
+            name: dashboard
+          - containerPort: 10001
+            name: client
+          resources:
+            requests:
+              cpu: 2
+              memory: 4Gi
+            limits:
+              cpu: 4
+              memory: 8Gi
+          env:
+          - name: RAY_DISABLE_IMPORT_WARNING
+            value: "1"
+          - name: RAY_DISABLE_PYARROW_WARNINGS
+            value: "1"
+          - name: RAY_LOG_TO_STDERR
+            value: "1"
+          # Environment from cluster config
+          - name: MLFLOW_TRACKING_URI
+            valueFrom:
+              configMapKeyRef:
+                name: cluster-config
+                key: MLFLOW_TRACKING_URI
+          - name: SEAWEEDFS_S3_ENDPOINT
+            valueFrom:
+              configMapKeyRef:
+                name: cluster-config
+                key: SEAWEEDFS_S3_ENDPOINT
+          volumeMounts:
+          - name: ray-logs
+            mountPath: /tmp/ray
+        volumes:
+        - name: ray-logs
+          emptyDir: {}
+  workerGroupSpecs:
+  - replicas: 2
+    minReplicas: 1
+    maxReplicas: 4
+    groupName: cpu-workers
+    rayStartParams:
+      num-cpus: '4'
+      num-gpus: '0'
+    template:
+      spec:
+        containers:
+        - name: ray-worker
+          image: rayproject/ray:2.47.1-py311
+          resources:
+            requests:
+              cpu: 2
+              memory: 4Gi
+            limits:
+              cpu: 4
+              memory: 8Gi
+          env:
+          - name: RAY_DISABLE_IMPORT_WARNING
+            value: "1"
+          - name: RAY_DISABLE_PYARROW_WARNINGS
+            value: "1"
+          - name: RAY_LOG_TO_STDERR
+            value: "1"
+          # Environment from cluster config
+          - name: MLFLOW_TRACKING_URI
+            valueFrom:
+              configMapKeyRef:
+                name: cluster-config
+                key: MLFLOW_TRACKING_URI
+          - name: SEAWEEDFS_S3_ENDPOINT
+            valueFrom:
+              configMapKeyRef:
+                name: cluster-config
+                key: SEAWEEDFS_S3_ENDPOINT
+          volumeMounts:
+          - name: ray-logs
+            mountPath: /tmp/ray
+        volumes:
+        - name: ray-logs
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: production-ray-head
+  namespace: ray-cluster
+  labels:
+    environment: production
+    component: compute
+spec:
+  type: NodePort
+  selector:
+    ray.io/cluster: production-ray-cluster
+    ray.io/node-type: head
+  ports:
+  - name: dashboard
+    port: 8265
+    targetPort: 8265
+    nodePort: 30268
+  - name: client
+    port: 10001
+    targetPort: 10001
+    nodePort: 30004
+  - name: gcs
+    port: 6379
+    targetPort: 6379
+    nodePort: 30380

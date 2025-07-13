@@ -1,0 +1,124 @@
+# Docker Compose with Named Volumes for Clean Deployment
+version: '3.8'
+
+volumes:
+  # Named volumes for persistent storage
+  sedd-datasets:
+    driver: local
+  sedd-checkpoints:
+    driver: local
+  sedd-logs:
+    driver: local
+  sedd-cache:
+    driver: local
+  minio-data:
+    driver: local
+  minio-config:
+    driver: local
+  redis-data:
+    driver: local
+
+services:
+  # MinIO - S3-Compatible Object Storage
+  minio:
+    image: minio/minio:latest
+    container_name: sedd-minio
+    hostname: minio
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-sedd-admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-sedd-training-2024}
+      MINIO_REGION_NAME: us-east-1
+    ports:
+      - "9000:9000"  # S3 API
+      - "9001:9001"  # Web Console
+    volumes:
+      - minio-data:/data
+      - minio-config:/root/.minio
+    command: server /data --console-address ":9001"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+
+  # Redis for caching and metadata
+  redis:
+    image: redis:7-alpine
+    container_name: sedd-redis
+    hostname: redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    command: redis-server --appendonly yes --maxmemory 2gb --maxmemory-policy allkeys-lru
+    restart: unless-stopped
+
+  # Ray Head Node
+  ray-head:
+    image: rayproject/ray:latest-gpu
+    container_name: sedd-ray-head
+    hostname: ray-head
+    environment:
+      - RAY_HEAD_PORT=${RAY_HEAD_PORT:-10001}
+      - RAY_DASHBOARD_PORT=${RAY_DASHBOARD_PORT:-8265}
+    ports:
+      - "${RAY_HEAD_PORT:-10001}:${RAY_HEAD_PORT:-10001}"
+      - "${RAY_DASHBOARD_PORT:-8265}:${RAY_DASHBOARD_PORT:-8265}"
+    volumes:
+      - sedd-datasets:/datasets:ro
+      - sedd-checkpoints:/checkpoints
+      - sedd-logs:/logs
+    command: ["ray", "start", "--head", "--port=${RAY_HEAD_PORT:-10001}", "--dashboard-port=${RAY_DASHBOARD_PORT:-8265}", "--dashboard-host=0.0.0.0", "--block"]
+    restart: unless-stopped
+
+  # Ray Worker (for GPU nodes)
+  ray-worker:
+    image: rayproject/ray:latest-gpu
+    container_name: sedd-ray-worker
+    environment:
+      - RAY_HEAD_ADDRESS=${RAY_HEAD_ADDRESS:-ray-head:10001}
+      - CUDA_VISIBLE_DEVICES=all
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    volumes:
+      - sedd-datasets:/datasets:ro
+      - sedd-checkpoints:/checkpoints
+      - sedd-logs:/logs
+    command: ["ray", "start", "--address=${RAY_HEAD_ADDRESS:-ray-head:10001}", "--block"]
+    depends_on:
+      - ray-head
+    restart: unless-stopped
+
+  # Training Service
+  trainer:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: sedd-training:latest
+    container_name: sedd-trainer
+    environment:
+      - RAY_ADDRESS=${RAY_HEAD_ADDRESS:-ray://ray-head:10001}
+      - AWS_ENDPOINT_URL=http://minio:9000
+      - AWS_ACCESS_KEY_ID=sedd-trainer
+      - AWS_SECRET_ACCESS_KEY=sedd-trainer-password-2024
+      - USE_S3_DATA=true
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - sedd-datasets:/workspace/datasets
+      - sedd-checkpoints:/workspace/checkpoints
+      - sedd-logs:/workspace/logs
+      - sedd-cache:/workspace/.cache
+      - ./train_config.yaml:/workspace/train_config.yaml:ro
+    depends_on:
+      - ray-head
+      - minio
+      - redis
+    command: ["python", "train_distributed.py", "--stage", "1"]
+    profiles:
+      - training

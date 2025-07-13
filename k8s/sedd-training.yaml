@@ -1,0 +1,341 @@
+# SEDD Training on Kubernetes with Ray
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sedd-training
+---
+# MinIO Storage for datasets and checkpoints
+apiVersion: v1
+kind: Service
+metadata:
+  name: minio
+  namespace: sedd-training
+spec:
+  selector:
+    app: minio
+  ports:
+    - name: api
+      port: 9000
+      targetPort: 9000
+      nodePort: 30900
+    - name: console
+      port: 9001
+      targetPort: 9001
+      nodePort: 30901
+  type: NodePort
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: minio
+  namespace: sedd-training
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: minio
+  template:
+    metadata:
+      labels:
+        app: minio
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: as6604t-b9cb  # Run on NAS
+      containers:
+      - name: minio
+        image: minio/minio:latest
+        args:
+        - server
+        - /data
+        - --console-address
+        - ":9001"
+        env:
+        - name: MINIO_ROOT_USER
+          value: "sedd-admin"
+        - name: MINIO_ROOT_PASSWORD
+          value: "sedd-training-2024"
+        ports:
+        - containerPort: 9000
+        - containerPort: 9001
+        volumeMounts:
+        - name: minio-data
+          mountPath: /data
+        resources:
+          requests:
+            memory: "1Gi"
+            cpu: "500m"
+          limits:
+            memory: "2Gi"
+            cpu: "1000m"
+      volumes:
+      - name: minio-data
+        hostPath:
+          path: /volume1/sedd-data
+          type: DirectoryOrCreate
+---
+# Redis for caching and coordination
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: sedd-training
+spec:
+  selector:
+    app: redis
+  ports:
+    - port: 6379
+      targetPort: 6379
+  type: ClusterIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: sedd-training
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: as6604t-b9cb  # Run on NAS
+      containers:
+      - name: redis
+        image: redis:7-alpine
+        command: ["redis-server"]
+        args: ["--appendonly", "yes", "--maxmemory", "1gb", "--maxmemory-policy", "allkeys-lru"]
+        ports:
+        - containerPort: 6379
+        volumeMounts:
+        - name: redis-data
+          mountPath: /data
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "250m"
+          limits:
+            memory: "1Gi"
+            cpu: "500m"
+      volumes:
+      - name: redis-data
+        hostPath:
+          path: /volume1/redis-data
+          type: DirectoryOrCreate
+---
+# Ray Cluster for distributed training
+apiVersion: ray.io/v1
+kind: RayCluster
+metadata:
+  name: sedd-ray-cluster
+  namespace: sedd-training
+spec:
+  rayVersion: '2.9.0'
+  headGroupSpec:
+    rayStartParams:
+      dashboard-host: '0.0.0.0'
+      object-store-memory: '1000000000'  # 1GB
+    template:
+      spec:
+        nodeSelector:
+          kubernetes.io/hostname: as6604t-b9cb  # Run head on NAS
+        containers:
+        - name: ray-head
+          image: rayproject/ray:2.9.0-py310
+          resources:
+            limits:
+              cpu: "2"
+              memory: "4Gi"
+            requests:
+              cpu: "1"
+              memory: "2Gi"
+          ports:
+          - containerPort: 6379
+            name: gcs-server
+          - containerPort: 8265
+            name: dashboard
+          - containerPort: 10001
+            name: client
+          volumeMounts:
+          - mountPath: /tmp/ray
+            name: ray-logs
+          env:
+          - name: RAY_DISABLE_IMPORT_WARNING
+            value: "1"
+        volumes:
+        - name: ray-logs
+          emptyDir: {}
+  workerGroupSpecs:
+  - replicas: 1
+    minReplicas: 1
+    maxReplicas: 1
+    groupName: gpu-workers
+    rayStartParams:
+      num-gpus: "2"
+    template:
+      spec:
+        nodeSelector:
+          nvidia.com/gpu: "true"  # Run on GPU node (workstation)
+        containers:
+        - name: ray-worker
+          image: rayproject/ray:2.9.0-py310-gpu
+          lifecycle:
+            preStop:
+              exec:
+                command: ["/bin/sh","-c","ray stop"]
+          resources:
+            limits:
+              nvidia.com/gpu: 2
+              cpu: "8"
+              memory: "16Gi"
+            requests:
+              nvidia.com/gpu: 2
+              cpu: "4"
+              memory: "8Gi"
+          volumeMounts:
+          - mountPath: /tmp/ray
+            name: ray-logs
+          - mountPath: /data
+            name: shared-data
+          env:
+          - name: RAY_DISABLE_IMPORT_WARNING
+            value: "1"
+        volumes:
+        - name: ray-logs
+          emptyDir: {}
+        - name: shared-data
+          persistentVolumeClaim:
+            claimName: sedd-shared-data
+---
+# Persistent Volume for shared data
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: sedd-shared-data-pv
+  namespace: sedd-training
+spec:
+  capacity:
+    storage: 100Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  nfs:
+    server: as6604t-b9cb
+    path: /volume1/sedd-shared
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: sedd-shared-data
+  namespace: sedd-training
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 100Gi
+---
+# Ray Head Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: ray-head
+  namespace: sedd-training
+spec:
+  selector:
+    ray.io/cluster: sedd-ray-cluster
+    ray.io/group: headgroup
+  ports:
+    - name: client
+      port: 10001
+      targetPort: 10001
+      nodePort: 30001
+    - name: dashboard
+      port: 8265
+      targetPort: 8265
+      nodePort: 30265
+    - name: gcs
+      port: 6379
+      targetPort: 6379
+  type: NodePort
+---
+# Training Job
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: sedd-training-stage1
+  namespace: sedd-training
+spec:
+  template:
+    spec:
+      nodeSelector:
+        nvidia.com/gpu: "true"
+      containers:
+      - name: sedd-trainer
+        image: python:3.10-slim
+        command: ["/bin/bash"]
+        args:
+        - -c
+        - |
+          pip install ray[default]==2.9.0 torch transformers datasets boto3 numpy tqdm
+          python -c "
+          import ray
+          import torch
+
+          # Connect to Ray cluster
+          ray.init('ray://ray-head:10001')
+
+          print('Ray cluster connected!')
+          print(f'Available resources: {ray.available_resources()}')
+
+          # Simple training simulation
+          @ray.remote(num_gpus=1)
+          def train_worker():
+              import torch
+              device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+              print(f'Training on device: {device}')
+
+              # Simulate training
+              x = torch.randn(1000, 100).to(device)
+              y = torch.randn(1000, 1).to(device)
+              model = torch.nn.Linear(100, 1).to(device)
+              loss_fn = torch.nn.MSELoss()
+              optimizer = torch.optim.Adam(model.parameters())
+
+              for epoch in range(10):
+                  pred = model(x)
+                  loss = loss_fn(pred, y)
+                  optimizer.zero_grad()
+                  loss.backward()
+                  optimizer.step()
+                  print(f'Epoch {epoch}, Loss: {loss.item():.4f}')
+
+              return 'Training complete!'
+
+          # Run training on both GPUs
+          workers = [train_worker.remote() for _ in range(2)]
+          results = ray.get(workers)
+          print('All workers completed:', results)
+
+          ray.shutdown()
+          "
+        resources:
+          limits:
+            nvidia.com/gpu: 2
+            cpu: "4"
+            memory: "8Gi"
+          requests:
+            nvidia.com/gpu: 2
+            cpu: "2"
+            memory: "4Gi"
+        env:
+        - name: RAY_ADDRESS
+          value: "ray://ray-head:10001"
+        - name: PYTHONUNBUFFERED
+          value: "1"
+      restartPolicy: Never
+  backoffLimit: 3

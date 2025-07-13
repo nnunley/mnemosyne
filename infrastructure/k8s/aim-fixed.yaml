@@ -1,0 +1,119 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: aim-tracking
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: aim-data
+  namespace: aim-tracking
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aim-server
+  namespace: aim-tracking
+  labels:
+    app: aim-server
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: aim-server
+  template:
+    metadata:
+      labels:
+        app: aim-server
+    spec:
+      initContainers:
+      - name: init-aim-repo
+        image: aimstack/aim:latest
+        command:
+        - /bin/bash
+        - -c
+        - |
+          echo "Initializing Aim repository..."
+          cd /opt/aim
+          if [ ! -f ".aim/meta.db" ]; then
+            aim init --yes
+            echo "Aim repository initialized"
+          else
+            echo "Aim repository already exists"
+          fi
+        volumeMounts:
+        - name: aim-storage
+          mountPath: /opt/aim
+      containers:
+      - name: aim
+        image: aimstack/aim:latest
+        command:
+        - aim
+        - up
+        - --host
+        - "0.0.0.0"
+        - --port
+        - "43800"
+        - --repo
+        - /opt/aim
+        ports:
+        - containerPort: 43800
+          name: http
+        - containerPort: 53800
+          name: grpc
+        env:
+        - name: AIM_UI_BASE_PATH
+          value: "/"
+        resources:
+          requests:
+            memory: 512Mi
+            cpu: 500m
+          limits:
+            memory: 2Gi
+            cpu: 2000m
+        volumeMounts:
+        - name: aim-storage
+          mountPath: /opt/aim
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 43800
+          initialDelaySeconds: 30
+          periodSeconds: 30
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 43800
+          initialDelaySeconds: 10
+          periodSeconds: 10
+      volumes:
+      - name: aim-storage
+        persistentVolumeClaim:
+          claimName: aim-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: aim-server
+  namespace: aim-tracking
+  labels:
+    app: aim-server
+spec:
+  type: NodePort
+  selector:
+    app: aim-server
+  ports:
+  - name: http
+    port: 43800
+    targetPort: 43800
+    nodePort: 30480
+  - name: grpc
+    port: 53800
+    targetPort: 53800
+    nodePort: 30581
