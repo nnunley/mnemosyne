@@ -1,0 +1,103 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: sedd-training-infrastructure
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+
+  source:
+    repoURL: https://github.com/yourusername/diffusion_model
+    targetRevision: main
+    path: k8s/
+
+    # If using Kustomize
+    # kustomize:
+    #   namePrefix: sedd-
+    #   commonLabels:
+    #     app: sedd-training
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: default
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+      allowEmpty: false
+    syncOptions:
+    - CreateNamespace=true
+    - PruneLast=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+
+  # Health assessment rules
+  ignoreDifferences:
+  - group: ray.io
+    kind: RayCluster
+    jsonPointers:
+    - /status
+  - group: apps
+    kind: Deployment
+    jsonPointers:
+    - /spec/replicas
+
+---
+# Separate app for monitoring stack
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: sedd-monitoring
+  namespace: argocd
+spec:
+  project: default
+
+  source:
+    repoURL: https://github.com/yourusername/diffusion_model
+    targetRevision: main
+    path: k3s-setup/monitoring/manifests
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+
+  syncPolicy:
+    automated:
+      prune: false  # Don't prune monitoring resources
+      selfHeal: true
+
+---
+# Training jobs managed by ArgoCD
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: sedd-training-jobs
+  namespace: argocd
+spec:
+  project: default
+
+  source:
+    repoURL: https://github.com/yourusername/diffusion_model
+    targetRevision: main
+    path: k8s/training-jobs/
+
+    # Use directory recursion
+    directory:
+      recurse: true
+      jsonnet: {}
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ray-cluster
+
+  syncPolicy:
+    syncOptions:
+    - CreateNamespace=true
+    - Replace=true  # Replace training jobs instead of updating

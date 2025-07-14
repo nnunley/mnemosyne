@@ -1,0 +1,154 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sedd-training-launcher
+  namespace: ray-cluster
+data:
+  launch_training.py: |
+    #!/usr/bin/env python3
+    """Launch SEDD training on Ray cluster using K8s internal DNS"""
+
+    import os
+    import sys
+    import ray
+    import logging
+    from pathlib import Path
+
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+    logger = logging.getLogger(__name__)
+
+    def main():
+        # Environment variables with K8s internal DNS
+        ray_address = os.getenv('RAY_ADDRESS', 'ray://sedd-ray-head-service.ray-cluster.svc.cluster.local:10001')
+        mlflow_uri = os.getenv('MLFLOW_TRACKING_URI', 'http://mlflow-server.mlflow.svc.cluster.local:5000')
+        aim_url = os.getenv('AIM_SERVER_URL', 'aim://aim-server.aim-tracking.svc.cluster.local:53800')
+
+        logger.info(f"Ray Address: {ray_address}")
+        logger.info(f"MLflow URI: {mlflow_uri}")
+        logger.info(f"Aim URL: {aim_url}")
+
+        # Connect to Ray
+        try:
+            logger.info("Connecting to Ray cluster...")
+            ray.init(ray_address)
+            logger.info(f"Connected! Cluster resources: {ray.cluster_resources()}")
+        except Exception as e:
+            logger.error(f"Failed to connect to Ray: {e}")
+            logger.info("Continuing with local execution...")
+
+        # Import and run the actual training script
+        sys.path.insert(0, '/app')
+        from train_sedd_phase1 import main as train_main
+
+        # Run training
+        train_main()
+
+        # Cleanup
+        if ray.is_initialized():
+            ray.shutdown()
+
+    if __name__ == "__main__":
+        main()
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sedd-training-controller
+  namespace: ray-cluster
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sedd-training-controller
+  template:
+    metadata:
+      labels:
+        app: sedd-training-controller
+    spec:
+      containers:
+      - name: trainer
+        image: rayproject/ray:2.35.0-py311
+        command: ["python", "/launcher/launch_training.py"]
+        env:
+        # Ray cluster - K8s internal DNS
+        - name: RAY_ADDRESS
+          value: "ray://sedd-ray-head-service.ray-cluster.svc.cluster.local:10001"
+
+        # MLflow - K8s internal DNS
+        - name: MLFLOW_TRACKING_URI
+          value: "http://mlflow-server.mlflow.svc.cluster.local:5000"
+        - name: MLFLOW_EXPERIMENT_NAME
+          value: "sedd_phase1_k8s"
+
+        # Aim - K8s internal DNS
+        - name: AIM_SERVER_URL
+          value: "aim://aim-server.aim-tracking.svc.cluster.local:53800"
+
+        # SeaweedFS S3 - K8s internal DNS
+        - name: AWS_ENDPOINT_URL
+          value: "http://seaweedfs-s3.seaweedfs.svc.cluster.local:8333"
+        - name: AWS_ACCESS_KEY_ID
+          valueFrom:
+            secretKeyRef:
+              name: seaweedfs-secret
+              key: access_key
+              optional: true
+        - name: AWS_SECRET_ACCESS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: seaweedfs-secret
+              key: secret_key
+              optional: true
+        - name: S3_BUCKET
+          value: "sedd-checkpoints"
+
+        # Redis - K8s internal DNS
+        - name: REDIS_URL
+          value: "redis://redis-service.ray-cluster.svc.cluster.local:6379"
+
+        # Other configs
+        - name: PYTHONUNBUFFERED
+          value: "1"
+
+        resources:
+          requests:
+            memory: "4Gi"
+            cpu: "2"
+          limits:
+            memory: "8Gi"
+            cpu: "4"
+
+        volumeMounts:
+        - name: launcher
+          mountPath: /launcher
+        - name: training-code
+          mountPath: /app
+
+      volumes:
+      - name: launcher
+        configMap:
+          name: sedd-training-launcher
+          defaultMode: 0755
+      - name: training-code
+        # Mount your actual training code here
+        # Option 1: Use a Git sync sidecar
+        # Option 2: Build into custom image
+        # Option 3: Mount from PVC
+        emptyDir: {}
+
+---
+# Service to expose metrics/monitoring
+apiVersion: v1
+kind: Service
+metadata:
+  name: sedd-training-service
+  namespace: ray-cluster
+spec:
+  selector:
+    app: sedd-training-controller
+  ports:
+  - name: metrics
+    port: 8080
+    targetPort: 8080
+  type: ClusterIP

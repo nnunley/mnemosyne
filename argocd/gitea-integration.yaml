@@ -1,0 +1,112 @@
+# ArgoCD configuration for Gitea integration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-cm
+  namespace: argocd
+data:
+  # Gitea repository server configuration
+  repositories: |
+    - type: git
+      url: http://gitea.gitea.svc.cluster.local:3000/gitea/diffusion_model.git
+      name: diffusion-model
+      insecure: true
+
+  # Webhook configuration for Gitea
+  webhook.gitea.secret: argocd-gitea-webhook
+
+  # Application instance label key
+  application.instanceLabelKey: argocd.argoproj.io/instance
+
+  # Server configuration
+  server.insecure: true
+
+  # Enable local users
+  accounts.admin: apiKey, login
+
+---
+# Secret for Gitea webhook
+apiVersion: v1
+kind: Secret
+metadata:
+  name: argocd-gitea-webhook
+  namespace: argocd
+type: Opaque
+data:
+  # webhook secret (base64 encoded "diffusion-model-webhook")
+  secret: ZGlmZnVzaW9uLW1vZGVsLXdlYmhvb2s=
+
+---
+# Gitea repository credentials
+apiVersion: v1
+kind: Secret
+metadata:
+  name: gitea-repo-secret
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: repository
+type: Opaque
+stringData:
+  type: git
+  url: http://gitea.gitea.svc.cluster.local:3000/gitea/diffusion_model.git
+  username: gitea  # Your Gitea username
+  password: gitea_password  # Your Gitea password or token
+
+---
+# ArgoCD Application for Ray cluster
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ray-cluster
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: http://gitea.gitea.svc.cluster.local:3000/gitea/diffusion_model.git
+    targetRevision: main
+    path: kustomize/base/ray-only
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ray-cluster
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+    - PruneLast=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+
+---
+# ArgoCD Application for training jobs
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: sedd-training
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: http://gitea.gitea.svc.cluster.local:3000/gitea/diffusion_model.git
+    targetRevision: main
+    path: k8s/training-jobs
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: default
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+    retry:
+      limit: 3
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 1m

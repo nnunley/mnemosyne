@@ -1,0 +1,40 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"argoproj.io/v1alpha1","kind":"Application","metadata":{"annotations":{},"labels":{"app.kubernetes.io/part-of":"sedd-training"},"name":"sedd-monitoring","namespace":"argocd"},"spec":{"destination":{"namespace":"monitoring","server":"https://kubernetes.default.svc"},"project":"sedd-training","source":{"path":"k8s/monitoring","repoURL":"http://gitea.gitea.svc.cluster.local:3000/gitea/diffusion_model.git","targetRevision":"main"},"syncPolicy":{"automated":{"prune":true,"selfHeal":true},"syncOptions":["CreateNamespace=true"]}}}
+  creationTimestamp: "2025-07-14T02:02:56Z"
+  generation: 3
+  labels:
+    app.kubernetes.io/part-of: sedd-training
+  name: sedd-monitoring
+  namespace: argocd
+  resourceVersion: "50978"
+  uid: 45704f79-af75-4440-995e-e5eb6273b8a1
+spec:
+  destination:
+    namespace: monitoring
+    server: https://kubernetes.default.svc
+  project: sedd-training
+  source:
+    path: k8s/monitoring
+    repoURL: http://gitea.gitea.svc.cluster.local:3000/gitea/diffusion_model.git
+    targetRevision: main
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+status:
+  conditions:
+  - lastTransitionTime: "2025-07-14T02:02:56Z"
+    message: 'error getting cluster by server "https://kubernetes.default.svc": error
+      retrieving argocd-cm: configmap "argocd-cm" not found'
+    type: InvalidSpecError
+  health:
+    lastTransitionTime: "2025-07-14T02:02:56Z"
+    status: Unknown
+  sync:
+    status: Unknown

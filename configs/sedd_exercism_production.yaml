@@ -1,0 +1,116 @@
+# SEDD Production Training Configuration
+# With Exercism 26-language dataset
+
+experiment:
+  name: "sedd_exercism_v2_production"
+  tags:
+    - "sedd"
+    - "exercism"
+    - "multi-language"
+    - "production"
+
+# Ray configuration
+ray:
+  address: "ray://<gpu-host>:30001"  # NodePort for external access
+  runtime_env:
+    working_dir: "."
+    pip:
+      - torch>=2.0.0
+      - transformers>=4.30.0
+      - datasets>=2.14.0
+      - numpy
+      - tqdm
+      - aim
+      - mlflow
+
+# Dataset configuration
+dataset:
+  name: "exercism_v2"
+  languages: "all"  # Use all 26 languages
+  paradigms: null  # Use all paradigms
+  max_length: 512
+  min_length: 20
+  tokenizer: "gpt2"
+  vocab_size: 50257
+  cache_dir: "./data/exercism_cache"
+  num_workers: 8
+
+# Model configuration
+model:
+  type: "sedd"
+  hidden_size: 768
+  num_layers: 12
+  num_heads: 12
+  intermediate_size: 3072
+  dropout: 0.1
+
+# Diffusion configuration
+diffusion:
+  timesteps: 1000
+  schedule_type: "uniform"
+  beta_start: 0.0001
+  beta_end: 0.02
+
+# SEDD-specific configuration
+sedd:
+  loss_type: "score_entropy"
+  parameterization: "ratio"
+  score_network:
+    time_embed_dim: 128
+    use_concrete_score: true
+  sampling:
+    method: "tweedie"
+    tau_leaping: true
+    predictor_steps: 10
+    corrector_steps: 0
+
+# Training configuration
+training:
+  batch_size: 32
+  learning_rate: 1e-4
+  warmup_steps: 1000
+  max_steps: 100000
+  gradient_accumulation_steps: 4
+  fp16: true
+  gradient_checkpointing: true
+  save_every: 5000
+  eval_every: 1000
+  log_every: 100
+
+# Distributed training
+distributed:
+  strategy: "ray"
+  num_workers: 2
+  use_gpu: true
+  resources_per_worker:
+    CPU: 4
+    GPU: 1
+
+# Logging configuration
+logging:
+  mlflow:
+    tracking_uri: "http://<gpu-host>:30500"
+    experiment_name: "sedd_exercism_production"
+  aim:
+    repo: "aim://<gpu-host>:30480"
+    experiment: "sedd_exercism_production"
+  wandb:
+    project: "sedd-exercism"
+    entity: null  # Set if using W&B
+
+# Checkpointing
+checkpoint:
+  save_dir: "./checkpoints/sedd_exercism_v2"
+  s3_bucket: "sedd-checkpoints"
+  s3_endpoint: "http://<gpu-host>:30333"  # SeaweedFS
+  keep_last_n: 5
+
+# Evaluation configuration
+evaluation:
+  compute_perplexity: true
+  compute_bleu: true
+  compute_mauve: true
+  infilling_test: true
+  generation_samples: 10
+  temperature: 0.8
+  top_p: 0.95

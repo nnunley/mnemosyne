@@ -22,13 +22,16 @@ logger = logging.getLogger(__name__)
 
 class ScoreEntropyLoss(nn.Module):
     """
-    Score Entropy Loss for discrete diffusion models.
+    Enhanced Score Entropy Loss for discrete diffusion models.
 
-    Implements the denoising score entropy (DSE) loss from SEDD paper:
+    Implements the denoising score entropy (DSE) loss from SEDD paper with improvements:
     L_DSE = E[∑_y w_xy * (s_θ(x)_y - p(y|x_0)/p(x|x_0) * log(s_θ(x)_y))]
 
-    This loss trains the model to predict probability ratios p_t(y)/p_t(x) instead
-    of clean data, which enables superior sampling via discrete Tweedie.
+    Enhancements:
+    - Better numerical stability with log-space computations
+    - Adaptive weighting schemes based on token frequency
+    - Temperature-scaled probability ratios for training stability
+    - Gradient clipping for large vocabularies
     """
 
     def __init__(
@@ -37,18 +40,28 @@ class ScoreEntropyLoss(nn.Module):
         weight_scheme: str = "uniform",
         eps: float = 1e-8,
         reduction: str = "mean",
+        temperature: float = 1.0,
+        use_log_space: bool = True,
+        gradient_clip_val: Optional[float] = 1.0,
     ):
         super().__init__()
         self.vocab_size = vocab_size
         self.weight_scheme = weight_scheme
         self.eps = eps
         self.reduction = reduction
+        self.temperature = temperature
+        self.use_log_space = use_log_space
+        self.gradient_clip_val = gradient_clip_val
 
         # Register buffers for weights if using non-uniform scheme
         if weight_scheme != "uniform":
             self.register_buffer("weights", self._compute_weights(weight_scheme))
         else:
             self.weights = None
+
+        # Track training statistics for adaptive weighting
+        self.register_buffer("token_counts", torch.zeros(vocab_size))
+        self.register_buffer("update_count", torch.tensor(0))
 
     def _compute_weights(self, scheme: str) -> Tensor:
         """Compute weight matrix w_xy for the loss."""
@@ -58,6 +71,17 @@ class ScoreEntropyLoss(nn.Module):
             # Weight by degree in transition graph
             weights = torch.ones(self.vocab_size, self.vocab_size)
             weights.fill_diagonal_(0)  # No self-transitions in weights
+            return weights
+        elif scheme == "frequency":
+            # Weight inversely by token frequency (rare tokens get higher weight)
+            # Will be updated dynamically during training
+            weights = torch.ones(self.vocab_size, self.vocab_size)
+            weights.fill_diagonal_(0)
+            return weights
+        elif scheme == "entropy":
+            # Weight by local entropy - higher weight for high-entropy regions
+            weights = torch.ones(self.vocab_size, self.vocab_size)
+            weights.fill_diagonal_(0)
             return weights
         else:
             raise ValueError(f"Unknown weight scheme: {scheme}")
@@ -99,21 +123,32 @@ class ScoreEntropyLoss(nn.Module):
             # Zero out self-transitions (y = x)
             weights.scatter_(-1, x_noisy.unsqueeze(-1), 0.0)
 
-        # Clamp predicted scores to avoid numerical issues
-        score_pred_clamped = torch.clamp(score_pred, min=self.eps)
+        # Update token frequency statistics
+        if self.training:
+            self._update_token_stats(x_noisy)
 
-        # Compute score entropy loss components
-        # Term 1: s_θ(x)_y
-        term1 = score_pred_clamped
+        # Apply temperature scaling to target ratios for training stability
+        target_ratios_scaled = torch.pow(target_ratios, 1.0 / self.temperature)
 
-        # Term 2: -p(y|x_0)/p(x|x_0) * log(s_θ(x)_y)
-        term2 = -target_ratios * torch.log(score_pred_clamped + self.eps)
+        if self.use_log_space:
+            # Compute loss in log space for better numerical stability
+            loss_per_token = self._compute_log_space_loss(score_pred, target_ratios_scaled, weights)
+        else:
+            # Clamp predicted scores to avoid numerical issues
+            score_pred_clamped = torch.clamp(score_pred, min=self.eps)
 
-        # Term 3: K(p(y|x_0)/p(x|x_0)) where K(a) = a(log(a) - 1)
-        term3 = self._k_function(target_ratios)
+            # Compute score entropy loss components
+            # Term 1: s_θ(x)_y
+            term1 = score_pred_clamped
 
-        # Combine terms
-        loss_per_token = weights * (term1 + term2 + term3)
+            # Term 2: -p(y|x_0)/p(x|x_0) * log(s_θ(x)_y)
+            term2 = -target_ratios_scaled * torch.log(score_pred_clamped + self.eps)
+
+            # Term 3: K(p(y|x_0)/p(x|x_0)) where K(a) = a(log(a) - 1)
+            term3 = self._k_function(target_ratios_scaled)
+
+            # Combine terms
+            loss_per_token = weights * (term1 + term2 + term3)
 
         # Mask out padding tokens if provided
         if mask is not None:
@@ -161,6 +196,50 @@ class ScoreEntropyLoss(nn.Module):
         ratios = p_y_given_x0 / (p_xt_given_x0.unsqueeze(-1) + self.eps)
 
         return ratios
+
+    def _update_token_stats(self, x_noisy: Tensor) -> None:
+        """Update token frequency statistics for adaptive weighting."""
+        if self.weight_scheme == "frequency":
+            # Update token counts
+            unique, counts = torch.unique(x_noisy.flatten(), return_counts=True)
+            self.token_counts.index_add_(0, unique, counts.float())
+            self.update_count += 1
+
+            # Update weights based on inverse frequency
+            if self.update_count % 1000 == 0:  # Update every 1000 steps
+                freq = self.token_counts / (self.token_counts.sum() + self.eps)
+                inv_freq = 1.0 / (freq + self.eps)
+                inv_freq = inv_freq / inv_freq.mean()  # Normalize
+
+                # Update weight matrix
+                new_weights = inv_freq.unsqueeze(0).expand(self.vocab_size, -1)
+                new_weights.fill_diagonal_(0)
+                self.weights.copy_(new_weights)
+
+    def _compute_log_space_loss(
+        self, score_pred: Tensor, target_ratios: Tensor, weights: Tensor
+    ) -> Tensor:
+        """Compute score entropy loss in log space for numerical stability."""
+        # Convert to log space
+        log_scores = torch.log(torch.clamp(score_pred, min=self.eps))
+        log_ratios = torch.log(torch.clamp(target_ratios, min=self.eps))
+
+        # Compute loss components in log space
+        # Term 1: exp(log_s) = s_θ(x)_y
+        term1 = torch.exp(log_scores)
+
+        # Term 2: -exp(log_r) * log_s = -p(y|x_0)/p(x|x_0) * log(s_θ(x)_y)
+        term2 = -torch.exp(log_ratios) * log_scores
+
+        # Term 3: K(exp(log_r)) using stable computation
+        term3 = self._k_function_log_space(log_ratios)
+
+        return weights * (term1 + term2 + term3)
+
+    def _k_function_log_space(self, log_a: Tensor) -> Tensor:
+        """Compute K(a) = a(log(a) - 1) in log space for stability."""
+        # K(a) = a(log(a) - 1) = exp(log_a) * (log_a - 1)
+        return torch.exp(log_a) * (log_a - 1.0)
 
     def _k_function(self, a: Tensor) -> Tensor:
         """

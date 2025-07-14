@@ -178,6 +178,14 @@ Expected outcome: 25-75% perplexity reduction with 100-500+ tokens/sec generatio
 # Deploy Ray cluster to Kubernetes
 ./scripts/deploy-ray-cluster.sh
 
+# GitOps deployment operations
+./argocd/deployment-ops.sh status
+./argocd/deployment-ops.sh deploy-ray
+./argocd/deployment-ops.sh snapshot "training-run-$(date +%Y%m%d)"
+
+# Launch GPU training
+./launch_sedd_gpu.sh
+
 # Setup networking (auto-detects Ray services)
 python scripts/setup_networking.py
 
@@ -289,7 +297,6 @@ python generate.py --sampling=tweedie --steps=100
 ### Shared Infrastructure
 - **MLflow Server**: Shared across all LLM projects (Titans, Ezra Climate)
   - Deployed in `shared-services` namespace
-  - Accessible at: http://as6604t-b9cb.local:30500
   - Artifacts stored in SeaweedFS for persistence
   - Used for experiment tracking across projects
 
@@ -298,7 +305,56 @@ python generate.py --sampling=tweedie --steps=100
 - **Build System**: Kaniko for in-cluster builds
 - **Python Environment**: `uv` for dependency management
 - **Development Workflow**: LLM-managed via CLAUDE.md
-- **Network Configuration**: Same NAS and K8s setup
+
+## Service Discovery
+
+### Kubernetes Internal DNS (from manifests)
+```bash
+# Ray cluster (from k8s/raycluster-gpu.yaml)
+ray://sedd-ray-head-service.ray-cluster.svc.cluster.local:10001
+
+# MLflow (from infrastructure)
+http://mlflow-server.mlflow.svc.cluster.local:5000
+
+# ArgoCD (from argocd namespace)
+http://argocd-server.argocd.svc.cluster.local:80
+
+# Redis (from ray-cluster namespace)
+redis://redis-service.ray-cluster.svc.cluster.local:6379
+
+# Gitea (from gitea namespace)
+http://gitea.gitea.svc.cluster.local:3000
+```
+
+## Training Pipeline Configuration
+
+### Dataset
+- **Exercism v2.0**: 26 programming languages, 11,211+ code samples
+- **Configuration**: `configs/sedd_phase1_20250713_195124.yaml`
+- **Batch Size**: 8 sequences of 256 tokens
+- **Training Steps**: 100 (test run)
+
+### GitOps Workflow
+1. **Code changes** → Git commit → Gitea webhook
+2. **ArgoCD sync** → Kubernetes deployment
+3. **Monitoring** → Grafana/MLflow tracking
+4. **Rollback** → Snapshot restore capabilities
+
+### Known Issues & Solutions
+1. **Ray Version Mismatch**: Local Ray 2.47.1 vs Cluster Ray 2.35.0
+   - **Solution**: Run training jobs inside cluster with matching Ray version
+
+2. **GPU Runtime**: Requires `runtimeClassName: nvidia` for GPU access
+   - **Solution**: All GPU jobs use nvidia runtime class
+
+3. **ArgoCD Sync**: Repository connection requires Gitea credentials
+   - **Solution**: Manual deployment until Gitea auth configured
+
+## Local Development Note
+
+Local-specific configuration, IP addresses, ports, and current deployment status are documented in `CLAUDE.local.md` (not version controlled).
+
+---
 
 ## Git Commit Policy
 

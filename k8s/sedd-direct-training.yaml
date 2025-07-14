@@ -1,0 +1,71 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: sedd-direct-training
+  namespace: default
+spec:
+  template:
+    metadata:
+      labels:
+        app: sedd-training-direct
+    spec:
+      containers:
+      - name: trainer
+        image: pytorch/pytorch:2.0.1-cuda11.7-cudnn8-runtime
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          set -e
+          echo "🚀 Starting SEDD Direct Training"
+
+          # Install git and clone repo
+          apt-get update && apt-get install -y git
+
+          # Clone the training code
+          git clone https://github.com/yourusername/diffusion_model.git /app || echo "Using mounted code"
+          cd /app
+
+          # Install dependencies
+          pip install transformers datasets mlflow aim numpy scipy \
+                      scikit-learn pandas pyyaml tqdm
+
+          # Set environment variables for K8s services
+          export MLFLOW_TRACKING_URI="http://mlflow-server.mlflow.svc.cluster.local:5000"
+          export AWS_ENDPOINT_URL="http://seaweedfs-s3.seaweedfs.svc.cluster.local:8333"
+          export AWS_ACCESS_KEY_ID="admin"
+          export AWS_SECRET_ACCESS_KEY="admin"
+          export S3_BUCKET="sedd-checkpoints"
+          export EXPERIMENT_NAME="sedd_phase1_direct"
+          export CUDA_VISIBLE_DEVICES="0,1"
+
+          # Run training locally (no Ray)
+          echo "Starting training..."
+          python train_sedd_phase1.py --config configs/sedd_phase1_20250713_195124.yaml
+
+        resources:
+          requests:
+            memory: "32Gi"
+            cpu: "8"
+            nvidia.com/gpu: 2
+          limits:
+            memory: "48Gi"
+            cpu: "12"
+            nvidia.com/gpu: 2
+
+        volumeMounts:
+        - name: code
+          mountPath: /app
+        - name: dshm
+          mountPath: /dev/shm
+
+      volumes:
+      - name: code
+        # Mount your code here - using emptyDir for now
+        emptyDir: {}
+      - name: dshm
+        emptyDir:
+          medium: Memory
+          sizeLimit: 16Gi
+
+      restartPolicy: OnFailure
+  backoffLimit: 3

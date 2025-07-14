@@ -1,0 +1,113 @@
+checkpoint:
+  keep_last_n: 3
+  save_dir: ./checkpoints/sedd_phase1
+  save_optimizer: true
+  save_scheduler: true
+dataset:
+  cache_dir: ./data/exercism_cache
+  languages:
+  - python
+  - javascript
+  - rust
+  - go
+  - java
+  max_length: 512
+  min_length: 20
+  name: exercism_v2
+  num_workers: 4
+  paradigms: null
+  tokenizer: gpt2
+diffusion:
+  beta_end: 0.02
+  beta_start: 0.0001
+  discrete: true
+  schedule_type: uniform
+  timesteps: 1000
+  transition_matrix: uniform
+evaluation:
+  compute_loss_components: true
+  compute_perplexity: true
+  eval_batch_size: 32
+  num_eval_samples: 5
+  sample_during_eval: true
+experiment:
+  description: SEDD foundation training with score entropy loss
+  name: sedd_exercism_phase1_20250713_195124
+  phase: foundation
+  tags:
+  - sedd
+  - exercism
+  - phase1
+  - foundation
+logging:
+  aim:
+    experiment: sedd_phase1
+    repo: null
+  log_dir: ./logs/sedd_phase1
+  mlflow:
+    experiment_name: sedd_phase1
+    tracking_uri: null
+  tensorboard: true
+  wandb:
+    entity: null
+    project: null
+model:
+  dropout: 0.1
+  hidden_size: 768
+  intermediate_size: 3072
+  max_position_embeddings: 512
+  memory_enabled: false
+  num_heads: 12
+  num_layers: 12
+  titans_config: null
+  type: sedd_base
+  vocab_size: 50257
+multimodal:
+  enabled: false
+  future_modalities:
+  - code
+  - math
+  - vision
+  notes: FastVLM-style efficient encoding planned for Phase 4
+  vision_encoder: null
+ray:
+  address: ray://<gpu-host>:30001
+  num_workers: 1
+  resources_per_worker:
+    CPU: 4
+    GPU: 1
+  runtime_env:
+    pip:
+    - torch>=2.0.0
+    - transformers>=4.30.0
+    - datasets>=2.14.0
+    - tqdm
+    - numpy
+    - pyyaml
+    working_dir: .
+  use_gpu: true
+sedd:
+  loss_type: score_entropy
+  parameterization: ratio
+  sampling:
+    corrector_steps: 0
+    method: tweedie
+    predictor_steps: 100
+    tau_leaping: true
+  score_network:
+    normalize_ratios: true
+    time_embed_dim: 128
+    use_concrete_score: true
+training:
+  batch_size: 64
+  eval_every: 500
+  fp16: true
+  gradient_accumulation_steps: 2
+  gradient_checkpointing: true
+  learning_rate: 0.0004
+  log_every: 50
+  lr_min: 1.0e-05
+  lr_scheduler: cosine
+  max_steps: 50000
+  save_every: 2500
+  warmup_steps: 2000

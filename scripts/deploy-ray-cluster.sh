@@ -11,12 +11,12 @@ echo "🚀 Deploying Ray Cluster to Kubernetes"
 echo "=================================="
 
 # Set Kubernetes context
-export KUBECONFIG=~/.kube/microk8s-config
+export KUBECONFIG=~/.kube/k3s-workstation-config
 
 # Check if kubectl is working
 if ! kubectl get nodes >/dev/null 2>&1; then
     echo "❌ Error: Cannot connect to Kubernetes cluster"
-    echo "Make sure MicroK8s is running and KUBECONFIG is set correctly"
+    echo "Make sure k3s is running and KUBECONFIG is set correctly"
     exit 1
 fi
 

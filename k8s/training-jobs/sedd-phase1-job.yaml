@@ -1,0 +1,160 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: sedd-phase1-training
+  namespace: default
+  labels:
+    app: sedd-training
+    phase: "1"
+    experiment: foundation
+spec:
+  template:
+    metadata:
+      labels:
+        app: sedd-training
+        phase: "1"
+    spec:
+      restartPolicy: OnFailure
+      containers:
+      - name: sedd-trainer
+        image: rayproject/ray-ml:2.9.0-py310-gpu
+        imagePullPolicy: IfNotPresent
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          # Install dependencies
+          pip install transformers datasets tokenizers tqdm pyyaml
+
+          # Clone the repo (or mount via ConfigMap/PVC)
+          git clone https://github.com/yourusername/diffusion_model.git /workspace
+          cd /workspace
+
+          # Alternative: Copy code from ConfigMap
+          # cp -r /code/* /workspace/
+
+          # Set up environment
+          export RAY_ADDRESS=ray://mnemosyne-ray-cluster-head-svc:10001
+          export MLFLOW_TRACKING_URI=http://mlflow-server.mlflow:5000
+          export CUDA_VISIBLE_DEVICES=0
+
+          # Run training
+          python train_sedd_cluster.py \
+            --config configs/sedd_phase1_production.yaml \
+            --num-workers 1
+        env:
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        - name: RAY_ADDRESS
+          value: "ray://mnemosyne-ray-cluster-head-svc:10001"
+        - name: MLFLOW_TRACKING_URI
+          value: "http://mlflow-server.mlflow:5000"
+        resources:
+          requests:
+            memory: "16Gi"
+            cpu: "4"
+            nvidia.com/gpu: "1"
+          limits:
+            memory: "32Gi"
+            cpu: "8"
+            nvidia.com/gpu: "1"
+        volumeMounts:
+        - name: config
+          mountPath: /configs
+        - name: code
+          mountPath: /code
+        - name: cache
+          mountPath: /root/.cache
+      volumes:
+      - name: config
+        configMap:
+          name: sedd-training-config
+      - name: code
+        configMap:
+          name: sedd-code
+      - name: cache
+        emptyDir: {}
+---
+# ConfigMap for training configuration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sedd-training-config
+  namespace: default
+data:
+  sedd_phase1_production.yaml: |
+    experiment:
+      name: "sedd_exercism_phase1_cluster"
+      phase: "foundation"
+      description: "SEDD foundation training on Ray cluster"
+
+    model:
+      type: "sedd_base"
+      vocab_size: 50257
+      hidden_size: 768
+      num_layers: 12
+      num_heads: 12
+      intermediate_size: 3072
+      dropout: 0.1
+      max_position_embeddings: 512
+      memory_enabled: false
+
+    diffusion:
+      timesteps: 1000
+      schedule_type: "uniform"
+      beta_start: 0.0001
+      beta_end: 0.02
+      discrete: true
+
+    sedd:
+      loss_type: "score_entropy"
+      parameterization: "ratio"
+      score_network:
+        time_embed_dim: 128
+        use_concrete_score: true
+        normalize_ratios: true
+      sampling:
+        method: "tweedie"
+        tau_leaping: true
+        predictor_steps: 100
+
+    dataset:
+      name: "exercism_v2"
+      languages: ["python", "javascript", "rust", "go", "java"]
+      max_length: 512
+      min_length: 20
+      tokenizer: "gpt2"
+      cache_dir: "/root/.cache/exercism"
+      num_workers: 4
+
+    training:
+      batch_size: 64
+      learning_rate: 4e-4
+      warmup_steps: 2000
+      max_steps: 50000
+      gradient_accumulation_steps: 2
+      fp16: true
+      gradient_checkpointing: true
+      save_every: 2500
+      eval_every: 500
+      log_every: 50
+      lr_scheduler: "cosine"
+      lr_min: 1e-5
+
+    distributed:
+      num_workers: 1
+      use_gpu: true
+      resources_per_worker:
+        CPU: 4
+        GPU: 1
+
+    checkpoint:
+      save_dir: "s3://sedd-checkpoints/phase1"
+      s3_endpoint: "http://seaweedfs-s3.seaweedfs:8333"
+      keep_last_n: 3
+
+    logging:
+      mlflow:
+        tracking_uri: "http://mlflow-server.mlflow:5000"
+        experiment_name: "sedd_phase1_cluster"
+      tensorboard: true
+      log_dir: "s3://sedd-logs/phase1"

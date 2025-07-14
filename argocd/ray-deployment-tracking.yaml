@@ -1,0 +1,121 @@
+# ArgoCD Project for SEDD Training Infrastructure
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: sedd-training
+  namespace: argocd
+spec:
+  description: SEDD Training Infrastructure with Ray cluster
+  sourceRepos:
+  - 'http://gitea.gitea.svc.cluster.local:3000/gitea/diffusion_model.git'
+  - 'https://github.com/ray-project/kuberay.git'
+  destinations:
+  - namespace: ray-cluster
+    server: https://kubernetes.default.svc
+  - namespace: default
+    server: https://kubernetes.default.svc
+  - namespace: kuberay-system
+    server: https://kubernetes.default.svc
+  clusterResourceWhitelist:
+  - group: '*'
+    kind: '*'
+  namespaceResourceWhitelist:
+  - group: '*'
+    kind: '*'
+
+---
+# Ray Cluster Application with Git tracking
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ray-cluster-gpu
+  namespace: argocd
+  annotations:
+    # Track deployment history
+    argocd.argoproj.io/tracking-method: annotation
+  labels:
+    app.kubernetes.io/part-of: sedd-training
+spec:
+  project: sedd-training
+  source:
+    repoURL: http://gitea.gitea.svc.cluster.local:3000/gitea/diffusion_model.git
+    targetRevision: main
+    path: kustomize/base/ray-only
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ray-cluster
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+    - PruneLast=true
+    - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+  # Rollback configuration
+  revisionHistoryLimit: 10
+
+---
+# Training Jobs Application
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: sedd-training-jobs
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/tracking-method: annotation
+  labels:
+    app.kubernetes.io/part-of: sedd-training
+spec:
+  project: sedd-training
+  source:
+    repoURL: http://gitea.gitea.svc.cluster.local:3000/gitea/diffusion_model.git
+    targetRevision: main
+    path: k8s/training-jobs
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: default
+  syncPolicy:
+    automated:
+      prune: false  # Don't auto-prune training jobs
+      selfHeal: false  # Manual control for training jobs
+    syncOptions:
+    - CreateNamespace=true
+    retry:
+      limit: 3
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 2m
+  revisionHistoryLimit: 20  # Keep more history for training jobs
+
+---
+# Monitoring Application for ArgoCD
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: sedd-monitoring
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: sedd-training
+spec:
+  project: sedd-training
+  source:
+    repoURL: http://gitea.gitea.svc.cluster.local:3000/gitea/diffusion_model.git
+    targetRevision: main
+    path: k8s/monitoring
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
