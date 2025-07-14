@@ -383,3 +383,43 @@ Local-specific configuration, IP addresses, ports, and current deployment status
 - Waiting until "everything is done" to commit
 
 **Remember**: Smaller commits make the history more useful for debugging, reviewing, and understanding code evolution.
+
+## Issue Tracking with git-issue
+
+Use `git-issue` to track larger implementation efforts and bugs:
+
+### Basic Commands:
+```bash
+# Create new issue
+git issue create "Initialize DiscreteForwardProcess with transition matrices"
+
+# Update issue state/priority
+git issue update <id> state in-progress
+git issue update <id> priority high
+
+# Add implementation notes
+git issue comment <id> "Need to integrate DiscreteUniformTransition from discrete_diffusion.py"
+
+# Link issue to commit
+git issue link <id> <commit>
+
+# List all issues
+git issue list
+
+# Show issue details
+git issue show <id>
+```
+
+### Current Open Issues:
+- **#8f0529c**: Initialize proper DiscreteForwardProcess with transition matrices (high priority)
+- **#4617615**: Create custom SEDD-specific MLflow metrics (medium priority)
+- **#f028913**: Fix MPS device tensor dtype compatibility for Apple Silicon
+
+### When to Create Issues:
+- Multi-step implementation tasks (e.g., "Implement Phase 2 Score Entropy Loss")
+- Bugs that require investigation
+- Performance optimizations
+- Architecture refactoring
+- Features that span multiple files/commits
+
+This keeps larger efforts organized and provides context for future development.

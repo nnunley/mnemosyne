@@ -25,8 +25,9 @@ ray:
 
 # Dataset configuration
 dataset:
-  name: "exercism_v2"
-  languages: "all"  # Use all 26 languages
+  name: "exercism"
+  programming_languages: "all"  # Use all 26 languages
+  natural_languages: ["en"]  # English (ISO 639-1)
   paradigms: null  # Use all paradigms
   max_length: 512
   min_length: 20

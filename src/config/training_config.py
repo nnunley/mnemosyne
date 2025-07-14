@@ -4,14 +4,16 @@ Pydantic configuration models for SEDD training.
 Provides type-safe configuration handling with validation and serialization.
 """
 
-from typing import Optional, List, Dict, Any, Literal
 from pathlib import Path
-from pydantic import BaseModel, Field, field_validator, model_validator
+from typing import Any, Dict, List, Literal, Optional
+
 import yaml
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class ExperimentConfig(BaseModel):
     """Experiment configuration."""
+
     name: str = Field(..., description="Experiment name")
     version: str = Field("1.0", description="Experiment version")
     description: Optional[str] = Field(None, description="Experiment description")
@@ -20,6 +22,7 @@ class ExperimentConfig(BaseModel):
 
 class ModelConfig(BaseModel):
     """Model architecture configuration."""
+
     type: str = Field("sedd_enhanced", description="Model type")
     vocab_size: int = Field(50257, description="Vocabulary size", ge=1)
     max_position_embeddings: int = Field(512, description="Maximum sequence length", ge=1)
@@ -28,17 +31,20 @@ class ModelConfig(BaseModel):
     num_heads: int = Field(12, description="Number of attention heads", ge=1)
     intermediate_size: int = Field(3072, description="FFN intermediate size", ge=1)
     dropout: float = Field(0.1, description="Dropout probability", ge=0.0, le=1.0)
-    
-    @field_validator('num_heads')
+
+    @field_validator("num_heads")
     @classmethod
     def heads_divide_hidden(cls, v, info):
-        if info.data.get('hidden_size') and info.data['hidden_size'] % v != 0:
-            raise ValueError(f"hidden_size ({info.data['hidden_size']}) must be divisible by num_heads ({v})")
+        if info.data.get("hidden_size") and info.data["hidden_size"] % v != 0:
+            raise ValueError(
+                f"hidden_size ({info.data['hidden_size']}) must be divisible by num_heads ({v})"
+            )
         return v
 
 
 class DiffusionConfig(BaseModel):
     """Diffusion process configuration."""
+
     timesteps: int = Field(1000, description="Number of diffusion timesteps", ge=1)
     schedule_type: Literal["linear", "cosine", "exponential"] = Field(
         "cosine", description="Noise schedule type"
@@ -50,24 +56,25 @@ class DiffusionConfig(BaseModel):
 
 class ScoreNetworkConfig(BaseModel):
     """Score network configuration."""
+
     time_embed_dim: int = Field(128, description="Time embedding dimension", ge=1)
     use_positional_encoding: bool = Field(True, description="Use positional encoding")
 
 
 class EnhancedFeaturesConfig(BaseModel):
     """Enhanced SEDD features configuration."""
+
     use_log_space: bool = Field(True, description="Use log-space computations")
     temperature: float = Field(1.0, description="Temperature for sampling", gt=0.0)
-    weight_scheme: Literal["uniform", "degree", "frequency", "entropy", "adaptive", "learned"] = Field(
-        "uniform", description="Weighting scheme"
-    )
+    weight_scheme: Literal[
+        "uniform", "degree", "frequency", "entropy", "adaptive", "learned"
+    ] = Field("uniform", description="Weighting scheme")
 
 
 class SamplingConfig(BaseModel):
     """Sampling configuration."""
-    method: Literal["euler", "tweedie", "ddim"] = Field(
-        "tweedie", description="Sampling method"
-    )
+
+    method: Literal["euler", "tweedie", "ddim"] = Field("tweedie", description="Sampling method")
     tau_leaping: bool = Field(True, description="Use tau-leaping optimization")
     predictor_steps: int = Field(50, description="Number of predictor steps", ge=1)
     schedule: Literal["linear", "cosine", "exponential", "adaptive"] = Field(
@@ -77,6 +84,7 @@ class SamplingConfig(BaseModel):
 
 class SyntaxMaskingConfig(BaseModel):
     """Syntax-aware masking configuration."""
+
     enabled: bool = Field(True, description="Enable syntax-aware masking")
     mask_probability: float = Field(0.15, description="Token masking probability", ge=0.0, le=1.0)
     preserve_keywords: bool = Field(True, description="Preserve programming language keywords")
@@ -87,31 +95,29 @@ class SyntaxMaskingConfig(BaseModel):
 
 class SEDDConfig(BaseModel):
     """SEDD-specific configuration."""
+
     score_network: ScoreNetworkConfig = Field(
-        default_factory=ScoreNetworkConfig,
-        description="Score network configuration"
+        default_factory=ScoreNetworkConfig, description="Score network configuration"
     )
     enhanced_features: EnhancedFeaturesConfig = Field(
-        default_factory=EnhancedFeaturesConfig,
-        description="Enhanced features configuration"
+        default_factory=EnhancedFeaturesConfig, description="Enhanced features configuration"
     )
     sampling: SamplingConfig = Field(
-        default_factory=SamplingConfig,
-        description="Sampling configuration"
+        default_factory=SamplingConfig, description="Sampling configuration"
     )
 
 
 class DatasetConfig(BaseModel):
     """Dataset configuration."""
+
     name: str = Field("exercism", description="Dataset name")
     type: str = Field("exercism", description="Dataset type")
     programming_languages: List[str] = Field(
         default_factory=lambda: ["python", "javascript", "rust", "go", "java"],
-        description="Programming languages to include"
+        description="Programming languages to include",
     )
     natural_languages: List[str] = Field(
-        default_factory=lambda: ["en"],
-        description="Natural languages (ISO 639-1 codes)"
+        default_factory=lambda: ["en"], description="Natural languages (ISO 639-1 codes)"
     )
     paradigms: Optional[List[str]] = Field(None, description="Programming paradigms")
     max_length: int = Field(512, description="Maximum sequence length", ge=1)
@@ -119,22 +125,23 @@ class DatasetConfig(BaseModel):
     tokenizer: str = Field("gpt2", description="Tokenizer name")
     cache_dir: Path = Field(Path("./data/exercism_cache"), description="Cache directory")
     num_workers: int = Field(4, description="Number of data loading workers", ge=0)
-    
-    @field_validator('cache_dir', mode='before')
+
+    @field_validator("cache_dir", mode="before")
     @classmethod
     def convert_cache_dir(cls, v):
         return Path(v) if isinstance(v, str) else v
-    
-    @field_validator('max_length')
+
+    @field_validator("max_length")
     @classmethod
     def max_length_valid(cls, v, info):
-        if info.data.get('min_length') and v < info.data['min_length']:
+        if info.data.get("min_length") and v < info.data["min_length"]:
             raise ValueError(f"max_length ({v}) must be >= min_length ({info.data['min_length']})")
         return v
 
 
 class TrainingConfig(BaseModel):
     """Training configuration."""
+
     batch_size: int = Field(32, description="Batch size per device", ge=1)
     learning_rate: float = Field(3e-4, description="Initial learning rate", gt=0.0)
     max_steps: int = Field(100000, description="Maximum training steps", ge=1)
@@ -149,54 +156,54 @@ class TrainingConfig(BaseModel):
     )
     lr_min: float = Field(1e-5, description="Minimum learning rate", gt=0.0)
     weight_decay: float = Field(0.01, description="Weight decay", ge=0.0)
-    
-    @field_validator('lr_min')
+
+    @field_validator("lr_min")
     @classmethod
     def lr_min_valid(cls, v, info):
-        if info.data.get('learning_rate') and v > info.data['learning_rate']:
-            raise ValueError(f"lr_min ({v}) must be <= learning_rate ({info.data['learning_rate']})")
+        if info.data.get("learning_rate") and v > info.data["learning_rate"]:
+            raise ValueError(
+                f"lr_min ({v}) must be <= learning_rate ({info.data['learning_rate']})"
+            )
         return v
 
 
 class DistributedConfig(BaseModel):
     """Distributed training configuration."""
+
     enabled: bool = Field(True, description="Enable distributed training")
     num_workers: int = Field(2, description="Number of workers", ge=1)
     use_gpu: bool = Field(True, description="Use GPU for training")
     resources_per_worker: Dict[str, int] = Field(
-        default_factory=lambda: {"CPU": 4, "GPU": 1},
-        description="Resources per worker"
+        default_factory=lambda: {"CPU": 4, "GPU": 1}, description="Resources per worker"
     )
 
 
 class RayConfig(BaseModel):
     """Ray cluster configuration."""
+
     address: str = Field(
         "ray://sedd-ray-head-service.ray-cluster.svc.cluster.local:10001",
-        description="Ray cluster address"
+        description="Ray cluster address",
     )
     dashboard_url: Optional[str] = Field(
-        "http://<gpu-host>:31265",
-        description="Ray dashboard URL"
+        "http://<gpu-host>:31265", description="Ray dashboard URL"
     )
 
 
 class MLFlowConfig(BaseModel):
     """MLflow configuration."""
+
     tracking_uri: str = Field(
-        "http://<gpu-host>:30500",
-        description="MLflow tracking server URI"
+        "http://<gpu-host>:30500", description="MLflow tracking server URI"
     )
-    experiment_name: str = Field(
-        "sedd_enhanced_7hr",
-        description="MLflow experiment name"
-    )
+    experiment_name: str = Field("sedd_enhanced_7hr", description="MLflow experiment name")
     run_name: Optional[str] = Field(None, description="MLflow run name")
     tags: Dict[str, str] = Field(default_factory=dict, description="MLflow tags")
 
 
 class WandbConfig(BaseModel):
     """Weights & Biases configuration."""
+
     enabled: bool = Field(False, description="Enable W&B logging")
     project: str = Field("sedd-training", description="W&B project name")
     entity: Optional[str] = Field(None, description="W&B entity")
@@ -205,14 +212,9 @@ class WandbConfig(BaseModel):
 
 class LoggingConfig(BaseModel):
     """Logging configuration."""
-    mlflow: MLFlowConfig = Field(
-        default_factory=MLFlowConfig,
-        description="MLflow configuration"
-    )
-    wandb: WandbConfig = Field(
-        default_factory=WandbConfig,
-        description="W&B configuration"
-    )
+
+    mlflow: MLFlowConfig = Field(default_factory=MLFlowConfig, description="MLflow configuration")
+    wandb: WandbConfig = Field(default_factory=WandbConfig, description="W&B configuration")
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = Field(
         "INFO", description="Logging level"
     )
@@ -220,14 +222,14 @@ class LoggingConfig(BaseModel):
 
 class CheckpointConfig(BaseModel):
     """Checkpointing configuration."""
+
     save_dir: Path = Field(
-        Path("./checkpoints/sedd_enhanced"),
-        description="Checkpoint save directory"
+        Path("./checkpoints/sedd_enhanced"), description="Checkpoint save directory"
     )
     keep_last_n: int = Field(5, description="Number of checkpoints to keep", ge=1)
     resume_from: Optional[Path] = Field(None, description="Resume from checkpoint")
-    
-    @field_validator('save_dir', 'resume_from', mode='before')
+
+    @field_validator("save_dir", "resume_from", mode="before")
     @classmethod
     def convert_paths(cls, v):
         return Path(v) if v and isinstance(v, str) else v
@@ -235,6 +237,7 @@ class CheckpointConfig(BaseModel):
 
 class TrainingConfigComplete(BaseModel):
     """Complete training configuration."""
+
     experiment: ExperimentConfig
     model: ModelConfig
     diffusion: DiffusionConfig
@@ -245,21 +248,22 @@ class TrainingConfigComplete(BaseModel):
     ray: RayConfig
     logging: LoggingConfig
     checkpoint: CheckpointConfig
-    
+
     @classmethod
     def from_yaml(cls, path: Path) -> "TrainingConfigComplete":
         """Load configuration from YAML file."""
-        with open(path, 'r') as f:
+        with open(path, "r") as f:
             data = yaml.safe_load(f)
         return cls(**data)
-    
+
     def to_yaml(self, path: Path) -> None:
         """Save configuration to YAML file."""
-        with open(path, 'w') as f:
+        with open(path, "w") as f:
             yaml.dump(self.dict(), f, default_flow_style=False, sort_keys=False)
-    
+
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary with proper type conversion."""
+
         def convert_paths(obj):
             if isinstance(obj, Path):
                 return str(obj)
@@ -268,38 +272,42 @@ class TrainingConfigComplete(BaseModel):
             elif isinstance(obj, list):
                 return [convert_paths(item) for item in obj]
             return obj
-        
+
         return convert_paths(self.dict())
-    
-    @model_validator(mode='after')
+
+    @model_validator(mode="after")
     def validate_config(self):
         """Perform cross-field validation."""
         # Ensure batch size is appropriate for distributed training
         if self.distributed and self.training:
-            if self.distributed.enabled and self.training.batch_size * self.distributed.num_workers > 256:
+            if (
+                self.distributed.enabled
+                and self.training.batch_size * self.distributed.num_workers > 256
+            ):
                 import warnings
+
                 warnings.warn(
                     f"Large effective batch size: {self.training.batch_size} * {self.distributed.num_workers} = "
                     f"{self.training.batch_size * self.distributed.num_workers}. Consider reducing batch_size."
                 )
-        
+
         return self
 
 
 def validate_and_load_config(config_path: Path) -> TrainingConfigComplete:
     """
     Load and validate configuration from YAML file.
-    
+
     Args:
         config_path: Path to configuration YAML file
-        
+
     Returns:
         Validated configuration object
-        
+
     Raises:
         ValidationError: If configuration is invalid
     """
     if not config_path.exists():
         raise FileNotFoundError(f"Configuration file not found: {config_path}")
-    
+
     return TrainingConfigComplete.from_yaml(config_path)

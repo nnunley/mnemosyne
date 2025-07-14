@@ -3,18 +3,18 @@
 # Import configuration classes for backward compatibility
 try:
     from .training_config import (
-        ModelConfig, 
-        TrainingConfig,
         DatasetConfig,
         ExperimentConfig,
-        TrainingConfigComplete,
+        ModelConfig,
         SyntaxMaskingConfig,
-        validate_and_load_config
+        TrainingConfig,
+        TrainingConfigComplete,
+        validate_and_load_config,
     )
 except ImportError:
     # Fallback for tests that expect old config structure
     class ModelConfig:
         pass
-    
+
     class TrainingConfig:
         pass

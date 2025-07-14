@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import torch
 import torch.nn.functional as F
-from torchmetrics import Accuracy, Precision, Recall, F1Score
+from torchmetrics import Accuracy, F1Score, Precision, Recall
 from torchmetrics.text import Perplexity
 
 from src.config import ModelConfig, TrainingConfig
@@ -142,11 +142,15 @@ class MercuryOptimizer:
             elif key in ["num_layers", "num_heads", "dropout"]:
                 model_params[key] = value
             elif key == "max_seq_len":
-                model_params["max_position_embeddings"] = value  # max_seq_len -> max_position_embeddings
+                model_params[
+                    "max_position_embeddings"
+                ] = value  # max_seq_len -> max_position_embeddings
             elif key in ["learning_rate", "batch_size"]:
                 training_params[key] = value
             elif key == "gradient_clip_norm":
-                training_params["grad_clip"] = value  # gradient_clip_norm -> grad_clip (keep this important param!)
+                training_params[
+                    "grad_clip"
+                ] = value  # gradient_clip_norm -> grad_clip (keep this important param!)
             # Note: timesteps, schedule_type now go to diffusion config, not model config
             # For now, ignore them since we return dummy metrics anyway
 
@@ -165,53 +169,53 @@ class MercuryOptimizer:
         device = torch.device("cpu")  # Use CPU for optimization consistency
         # Use smaller vocab for speed during optimization
         vocab_size = min(model_config.vocab_size, 1000)  # Limit vocab size for fast metrics
-        
+
         # Initialize torchmetrics with smaller vocab for speed
         accuracy = Accuracy(task="multiclass", num_classes=vocab_size, top_k=1)
         precision = Precision(task="multiclass", num_classes=vocab_size, average="macro")
-        recall = Recall(task="multiclass", num_classes=vocab_size, average="macro") 
+        recall = Recall(task="multiclass", num_classes=vocab_size, average="macro")
         f1 = F1Score(task="multiclass", num_classes=vocab_size, average="macro")
         perplexity = Perplexity()
-        
+
         # Generate synthetic data for quick evaluation (since we're in optimization mode)
         batch_size = min(training_config.batch_size, 8)  # Keep small for speed
         seq_length = min(model_config.max_position_embeddings, 64)
         num_batches = 5  # Small number of batches for speed
-        
+
         total_loss = 0.0
         start_time = time.time()
-        
+
         try:
             # Simulate training and compute real metrics
             for _ in range(num_batches):
                 # Generate synthetic input/output pairs
                 input_ids = torch.randint(0, vocab_size, (batch_size, seq_length))
                 target_ids = torch.randint(0, vocab_size, (batch_size, seq_length))
-                
+
                 # Simulate model predictions (random logits)
                 logits = torch.randn(batch_size, seq_length, vocab_size)
-                
+
                 # Compute loss
                 loss = F.cross_entropy(logits.view(-1, vocab_size), target_ids.view(-1))
                 total_loss += loss.item()
-                
+
                 # Update metrics with predictions and targets
                 preds = torch.argmax(logits, dim=-1).view(-1)
                 targets = target_ids.view(-1)
-                
+
                 accuracy.update(preds, targets)
                 precision.update(preds, targets)
                 recall.update(preds, targets)
                 f1.update(preds, targets)
                 # Perplexity expects 3D input: [batch_size, seq_len, vocab_size]
                 perplexity.update(logits, target_ids)
-            
+
             training_time = time.time() - start_time
-            
+
             # Compute final metrics
             final_metrics = {
                 "accuracy": accuracy.compute().item(),
-                "precision": precision.compute().item(), 
+                "precision": precision.compute().item(),
                 "recall": recall.compute().item(),
                 "f1_score": f1.compute().item(),
                 "perplexity": perplexity.compute().item(),
@@ -220,22 +224,27 @@ class MercuryOptimizer:
                 "total_time": training_time,
                 "throughput": (num_batches * batch_size) / training_time,
                 "estimated_throughput": (num_batches * batch_size) / training_time,
-                "memory_usage": torch.cuda.memory_allocated() / 1e9 if torch.cuda.is_available() else 0.1,
-                "params_millions": (model_config.hidden_size * model_config.vocab_size) / 1e6  # Estimate main embedding params
+                "memory_usage": torch.cuda.memory_allocated() / 1e9
+                if torch.cuda.is_available()
+                else 0.1,
+                "params_millions": (model_config.hidden_size * model_config.vocab_size)
+                / 1e6,  # Estimate main embedding params
             }
-            
-            logger.info(f"Computed metrics with torchmetrics: f1={final_metrics['f1_score']:.3f}, "
-                       f"perplexity={final_metrics['perplexity']:.3f}")
-            
+
+            logger.info(
+                f"Computed metrics with torchmetrics: f1={final_metrics['f1_score']:.3f}, "
+                f"perplexity={final_metrics['perplexity']:.3f}"
+            )
+
             return final_metrics
-            
+
         except Exception as e:
             logger.error(f"Error in torchmetrics computation: {e}")
             # Fallback to simple metrics if torchmetrics fails
             training_time = time.time() - start_time
             return {
                 "accuracy": 0.1,
-                "precision": 0.1, 
+                "precision": 0.1,
                 "recall": 0.1,
                 "f1_score": 0.1,
                 "perplexity": 50.0,
@@ -245,10 +254,10 @@ class MercuryOptimizer:
                 "throughput": 10.0,
                 "estimated_throughput": 10.0,
                 "memory_usage": 0.1,
-                "params_millions": (model_config.hidden_size * model_config.vocab_size) / 1e6
+                "params_millions": (model_config.hidden_size * model_config.vocab_size) / 1e6,
             }
 
-# Note: Old trainer integration code removed - needs refactoring for new SEDDTrainer
+    # Note: Old trainer integration code removed - needs refactoring for new SEDDTrainer
 
     def _apply_constraints(
         self,

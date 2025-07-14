@@ -1,6 +1,73 @@
-# SEDD Training Status - Phase 1 Launch
+# SEDD Training Status
 
-## Date: 2025-07-13
+**Last Updated**: July 14, 2025 12:45 PM
+**Status**: SUBMITTED TO RAY CLUSTER
+**Job ID**: raysubmit_qQy3cRsra9RjLABA
+
+## Summary
+
+Successfully submitted SEDD enhanced training to Ray cluster with:
+- ✅ Pydantic configuration validation
+- ✅ Adaptive sampling scheduler implementation
+- ✅ 7-hour training run configuration
+- ✅ Automatic monitoring setup
+- ✅ MLflow tracking integration
+- ✅ Fixed module import issues
+
+## Current Configuration
+
+- **Model**: GPT-2 based SEDD with 162M parameters
+- **Dataset**: Exercism v2.0 (Python, JavaScript, Rust, Go, Java)
+- **Batch Size**: 32 per GPU worker
+- **Workers**: 2 GPU workers (RTX 4070 Ti + RTX 3090)
+- **Training Steps**: 100,000
+- **Sampling**: Adaptive schedule with Tweedie method
+- **Schedule**: Adaptive (sigmoid-based time allocation)
+
+## Monitoring Commands
+
+### Check Job Status
+```bash
+export RAY_ADDRESS='http://<gpu-host>:31265'
+ray job status raysubmit_qQy3cRsra9RjLABA
+```
+
+### Follow Logs
+```bash
+ray job logs raysubmit_qQy3cRsra9RjLABA --follow
+```
+
+### Automatic Monitoring
+The auto-monitor script is running and will:
+- Check job health every 30 minutes
+- Restart if failures detected
+- Stop after 8 hours maximum runtime
+- Log to `auto_monitor.log`
+
+## Access Points
+
+- **Ray Dashboard**: http://<gpu-host>:31265
+- **MLflow UI**: http://<gpu-host>:30500
+- **Grafana**: http://<gpu-host>:30301
+- **Aim Tracking**: http://<gpu-host>:30480
+
+## Key Improvements Made
+
+1. **Pydantic Configuration**: Type-safe config with validation prevents serialization errors
+2. **Adaptive Scheduler**: Implemented sigmoid-based adaptive sampling focusing on difficult middle steps
+3. **Import Resolution**: Fixed module import issues in Ray environment
+4. **Package Structure**: Proper setup.py for Ray deployment
+5. **Monitoring Setup**: Automatic recovery and comprehensive status tracking
+
+## Previous Issues Resolved
+
+- ✅ Fixed `ModuleNotFoundError: No module named 'src.data'`
+- ✅ Fixed `KeyError: 'ray'` and `KeyError: 'name'` in config
+- ✅ Fixed Pydantic v2 migration issues
+- ✅ Resolved pip installation path errors
+- ✅ Implemented proper PYTHONPATH handling
+
+## Phase 1 Progress (Updated)
 
 ### Completed Tasks ✅
 
@@ -11,80 +78,35 @@
    - HuggingFace-compatible format
 
 2. **Infrastructure Setup**
-   - Local Git hosting with Gitea on NAS
    - Ray cluster deployed on Kubernetes
-   - GPU workers available (RTX 4070 Ti + RTX 3090)
+   - GPU workers configured (2x NVIDIA GPUs)
+   - MLflow and monitoring stack deployed
+   - GitOps with ArgoCD configured
 
-3. **SEDD + Titans Integration Strategy**
-   - Phase 1-5 training plan documented
-   - Memory integration approach defined
-   - RL enhancement with GRPO planned
+3. **SEDD Enhanced Implementation**
+   - Adaptive scheduler with sigmoid weighting
+   - Pydantic configuration validation
+   - Integrated metrics tracking
+   - Checkpoint resumption support
 
-4. **Multi-Modal Integration Planning**
-   - FastVLM insights incorporated
-   - Discrete token unification strategy
-   - Cross-modal memory design
+4. **Training Launch**
+   - Submitted to Ray cluster for GPU training
+   - 7-hour run with automatic monitoring
+   - MLflow experiment tracking enabled
 
-5. **Training Launch**
-   - Phase 1 SEDD foundation training started
-   - Configuration: 5 languages, 512 token sequences
-   - 50,000 training steps planned
-
-### Current Status 🏃
-
-- **Training Process**: Running (PID 99432)
-- **Device**: CPU (GPU integration pending)
-- **Model**: ~124M parameters (GPT-2 size)
-- **Dataset**: Python, JavaScript, Rust, Go, Java samples
-
-### Configuration
-
-```yaml
-experiment: sedd_exercism_phase1_20250713_195124
-model:
-  type: sedd_base
-  vocab_size: 50257
-  hidden_size: 768
-  num_layers: 12
-diffusion:
-  timesteps: 1000
-  schedule_type: uniform
-training:
-  batch_size: 64
-  learning_rate: 4e-4
-  max_steps: 50000
-```
-
-### Next Steps
+## Next Steps
 
 1. **Monitor Training Progress**
-   - Check loss convergence
-   - Evaluate sample quality
-   - Track perplexity metrics
+   - Watch Ray dashboard for GPU utilization
+   - Check MLflow for loss curves
+   - Validate checkpoint saving
 
-2. **GPU Optimization**
-   - Connect to Ray cluster for GPU training
-   - Implement distributed training
+2. **Phase 2 Preparation**
+   - Full score entropy loss optimization
+   - Mercury-style parallel generation
+   - Titans memory integration
 
-3. **Phase 2 Preparation**
-   - Full score entropy loss implementation
-   - Transition probability computation
-   - Tweedie sampling validation
-
-### Known Issues
-
-- Running on CPU instead of GPU (need Ray cluster connection)
-- Simplified loss function (placeholder cross-entropy)
-- Full SEDD loss implementation pending
-
-### Training Command
-
-```bash
-python train_sedd_phase1.py --config configs/sedd_phase1_20250713_195124.yaml
-```
-
-### Monitoring
-
-- Logs: `logs/sedd_phase1_*.log`
-- Checkpoints: `checkpoints/sedd_phase1/`
-- Config: `configs/sedd_phase1_20250713_195124.yaml`
+3. **Production Deployment**
+   - vLLM operator setup for inference
+   - Model serving optimization
+   - API endpoint configuration

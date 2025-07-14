@@ -19,11 +19,16 @@ from typing import Dict, List, Optional, Tuple, Union
 import matplotlib.pyplot as plt
 import mlflow
 import numpy as np
-import seaborn as sns
 import torch
 import torch.nn.functional as F
-from scipy import stats
 from torch import Tensor
+
+try:
+    import seaborn as sns
+    SEABORN_AVAILABLE = True
+except ImportError:
+    SEABORN_AVAILABLE = False
+    sns = None
 
 try:
     from torch.utils.tensorboard import SummaryWriter

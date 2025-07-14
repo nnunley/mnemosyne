@@ -193,6 +193,63 @@ class UniformTransitionMatrix(DiscreteTransitionMatrix):
     def get_stationary_distribution(self) -> Tensor:
         """Uniform distribution is the stationary distribution."""
         return torch.ones(self.vocab_size, device=self.device) / self.vocab_size
+    
+    def add_noise(self, x_clean: Tensor, t: Tensor) -> Tuple[Tensor, Tensor]:
+        """
+        Add noise to clean data x_clean at timestep t.
+        
+        Args:
+            x_clean: Clean token indices [batch_size, seq_len]
+            t: Timestep values in [0, 1] [batch_size]
+        
+        Returns:
+            x_noisy: Noisy token indices [batch_size, seq_len]
+            x_clean: Original clean tokens (unchanged)
+        """
+        batch_size, seq_len = x_clean.shape
+        
+        # Get transition probabilities for each timestep
+        transition_probs = self.forward(t)  # [batch_size, vocab_size, vocab_size]
+        
+        # Sample noisy tokens
+        x_noisy = torch.zeros_like(x_clean)
+        
+        for b in range(batch_size):
+            for s in range(seq_len):
+                # Get distribution over new tokens given original token
+                clean_token = x_clean[b, s]
+                probs = transition_probs[b, :, clean_token]  # [vocab_size]
+                
+                # Sample new token
+                x_noisy[b, s] = torch.multinomial(probs, 1).item()
+        
+        return x_noisy, x_clean
+    
+    def get_transition_probs(self, x_clean: Tensor, x_noisy: Tensor, t: Tensor) -> Tensor:
+        """
+        Get transition probabilities from x_clean to x_noisy at timestep t.
+        
+        Args:
+            x_clean: Clean token indices [batch_size, seq_len]
+            x_noisy: Noisy token indices [batch_size, seq_len]
+            t: Timestep values in [0, 1] [batch_size]
+        
+        Returns:
+            Transition probabilities [batch_size, seq_len]
+        """
+        batch_size, seq_len = x_clean.shape
+        
+        # Get full transition matrix
+        transition_matrix = self.forward(t)  # [batch_size, vocab_size, vocab_size]
+        
+        # Extract specific transition probabilities
+        probs = torch.zeros(batch_size, seq_len, device=self.device)
+        
+        for b in range(batch_size):
+            for s in range(seq_len):
+                probs[b, s] = transition_matrix[b, x_noisy[b, s], x_clean[b, s]]
+        
+        return probs
 
 
 class AbsorbingTransitionMatrix(DiscreteTransitionMatrix):

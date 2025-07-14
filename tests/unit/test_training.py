@@ -3,8 +3,9 @@ Test cases for the training script functionality.
 Updated for new SEDDTrainer architecture.
 """
 
-import pytest
 from pathlib import Path
+
+import pytest
 import torch
 
 from src.training.trainer import SEDDTrainer
@@ -21,10 +22,10 @@ class TestSEDDTrainer:
     def test_architecture_components(self):
         """Test that new SEDDTrainer architecture components can be imported."""
         # Import validation for strategy pattern
-        from src.training.strategies import LocalStrategy
         from src.config import TrainingConfigComplete
-        
+        from src.training.strategies import LocalStrategy
+
         assert LocalStrategy is not None
         assert TrainingConfigComplete is not None
-        
+
         # This confirms the new architecture is properly set up

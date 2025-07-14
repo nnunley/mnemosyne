@@ -44,7 +44,7 @@ norecursedirs = temp_* external *checkout*
    - Implementation: `./src/models/mercury.py` (our code)
    - Research reference: `./docs/Mercury_*.pdf`
 
-3. **SEDD**: Score Entropy Discrete Diffusion  
+3. **SEDD**: Score Entropy Discrete Diffusion
    - Implementation: `./src/models/sedd_*.py` (our code)
    - Research reference: `./docs/Discrete_Diffusion_*.pdf`
 
