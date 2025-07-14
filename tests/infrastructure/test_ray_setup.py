@@ -268,8 +268,8 @@ class TestRayDistributedSetup:
 
         import ray.data
 
-        # Create simple dataset
-        data = list(range(100))
+        # Create simple dataset with dict structure for consistency
+        data = [{"item": i} for i in range(100)]
         dataset = ray.data.from_items(data)
 
         # Test basic operations
@@ -282,7 +282,9 @@ class TestRayDistributedSetup:
         # Test map operation
         doubled = dataset.map(lambda x: {"item": x["item"] * 2})
         doubled_items = [row["item"] for row in doubled.take(5)]
-        assert doubled_items == [0, 2, 4, 6, 8]
+        # Note: Ray data ordering may vary, so we check if the items are correctly doubled
+        expected_first_five = [0, 2, 4, 6, 8]
+        assert sorted(doubled_items) == sorted(expected_first_five)
 
 
 if __name__ == "__main__":

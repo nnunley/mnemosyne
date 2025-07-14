@@ -272,7 +272,7 @@ class TestHyperParameterOptimizer:
 class TestMercuryOptimizer:
     """Test MercuryOptimizer integration class."""
 
-    @patch("src.optimization.integration.MercuryTrainer")
+    @patch("src.optimization.integration.SEDDTrainer")
     def test_objective_function(self, mock_trainer_class):
         """Test objective function with mocked training."""
         # Setup mocks
@@ -318,19 +318,19 @@ class TestMercuryOptimizer:
         optimizer = MercuryOptimizer(base_config=config)
 
         hyperparams = {
-            "d_model": 256,
+            "d_model": 256,  # Will be converted to hidden_size
             "num_layers": 4,
             "learning_rate": 1e-4,
             "batch_size": 4,
-            "timesteps": 50,
+            "timesteps": 50,  # Will be ignored (goes to diffusion config)
         }
 
         model_config, training_config = optimizer._convert_hyperparams(hyperparams)
 
-        # Check conversions
-        assert model_config.d_model == 256
+        # Check conversions - updated for new config structure
+        assert model_config.hidden_size == 256  # d_model -> hidden_size in new config
         assert model_config.num_layers == 4
-        assert model_config.timesteps == 50
+        # Note: timesteps moved to diffusion config in new structure
         assert training_config.learning_rate == 1e-4
         assert training_config.batch_size == 4
 
