@@ -105,6 +105,40 @@ class DeviceManager:
                     f"Tensor {i} is on {tensor.device}, expected {reference_device}"
                 )
 
+    @staticmethod
+    def get_optimal_dtype(device: Union[str, torch.device]) -> torch.dtype:
+        """Get optimal dtype for a specific device."""
+        if isinstance(device, str):
+            device = torch.device(device)
+
+        if device.type == "cuda":
+            return torch.bfloat16  # CUDA supports bfloat16
+        elif device.type == "mps":
+            return torch.float32  # MPS doesn't support bfloat16 or float64
+        else:
+            return torch.float32  # Default for CPU and other devices
+
+    @staticmethod
+    def ensure_compatible_dtype(
+        tensor: torch.Tensor, device: Union[str, torch.device]
+    ) -> torch.Tensor:
+        """Ensure tensor has compatible dtype for the target device."""
+        if isinstance(device, str):
+            device = torch.device(device)
+
+        target_dtype = DeviceManager.get_optimal_dtype(device)
+
+        # Handle MPS-specific incompatibilities
+        if device.type == "mps":
+            # MPS doesn't support float64, convert to float32
+            if tensor.dtype == torch.float64:
+                tensor = tensor.to(torch.float32)
+            # MPS doesn't support bfloat16, convert to float32
+            elif tensor.dtype == torch.bfloat16:
+                tensor = tensor.to(torch.float32)
+
+        return tensor
+
 
 class TensorUtils:
     """Utilities for common tensor operations."""

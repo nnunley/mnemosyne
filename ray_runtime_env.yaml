@@ -1,0 +1,15 @@
+python: "3.11"
+pip: ray_requirements.txt
+env_vars:
+  TOKENIZERS_PARALLELISM: "false"
+  PYTHONUNBUFFERED: "1"
+  # Add PYTHONPATH to ensure src modules are found
+  PYTHONPATH: "."
+excludes:
+  - "__pycache__"
+  - "*.pyc"
+  - ".git"
+  - ".pytest_cache"
+  - "logs/"
+  - "checkpoints/"
+  - "*.egg-info"

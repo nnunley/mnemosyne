@@ -1,0 +1,87 @@
+checkpoint:
+  keep_last_n: 2
+  resume_from: null
+  save_dir: ./checkpoints/test_consolidation
+dataset:
+  cache_dir: ./data/exercism_cache
+  languages:
+  - python
+  max_length: 128
+  min_length: 10
+  name: exercism_v2
+  num_workers: 0
+  paradigms: null
+  tokenizer: gpt2
+  type: exercism_v2
+diffusion:
+  beta_end: 0.02
+  beta_start: 0.0001
+  discrete: true
+  schedule_type: cosine
+  timesteps: 50
+distributed:
+  num_workers: 1
+  resources_per_worker:
+    CPU: 2
+    GPU: 0
+  use_gpu: false
+  force_cpu: true
+experiment:
+  description: Test consolidation script
+  name: test_consolidation
+  phase: testing
+  tags:
+  - test
+  - consolidation
+  version: '1.0'
+logging:
+  log_dir: ./logs/test_consolidation
+  mlflow:
+    experiment_name: test_consolidation
+    tracking_uri: http://<gpu-host>:30500
+  sampling_eval_frequency: 100
+  sampling_num_examples: 2
+  tensorboard: false
+  use_integrated_metrics: false
+model:
+  dropout: 0.1
+  hidden_size: 256
+  intermediate_size: 512
+  max_position_embeddings: 128
+  num_heads: 8
+  num_layers: 4
+  type: sedd_enhanced
+  vocab_size: 2000
+ray:
+  address: ray://sedd-ray-head-service.ray-cluster.svc.cluster.local:10001
+sedd:
+  enhanced_features:
+    temperature: 0.9
+    use_log_space: true
+    weight_scheme: uniform
+  loss_type: score_entropy
+  parameterization: ratio
+  sampling:
+    method: tweedie
+    predictor_steps: 10
+    schedule: linear
+    tau_leaping: false
+  score_network:
+    normalize_ratios: true
+    time_embed_dim: 64
+    use_concrete_score: true
+training:
+  batch_size: 1
+  eval_every: 10
+  fp16: false
+  grad_clip: 1.0
+  gradient_accumulation_steps: 1
+  gradient_checkpointing: false
+  learning_rate: 0.001
+  log_every: 5
+  lr_min: 1.0e-05
+  lr_scheduler: linear
+  max_steps: 20
+  save_every: 10
+  warmup_steps: 5
+  weight_decay: 0.01

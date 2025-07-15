@@ -18,16 +18,16 @@ class AdaptedDiffusionWithMemory(nn.Module):
         self.diffusion_model = ARToDiffusionAdapter(base_model)
         # Your existing memory module
         self.memory = NeuralMemoryModule(memory_config)
-    
+
     def forward(self, x, timesteps):
         # Memory augmentation works identically
         memory_output = self.memory.retrieve(x)
         hidden_states = self.diffusion_model(x, timesteps, memory_output)
-        
+
         # Surprise-based storage during generation
         if self.memory.should_store(hidden_states):
             self.memory.store(hidden_states)
-        
+
         return hidden_states
 ```
 
@@ -47,17 +47,17 @@ class NeurosymbolicDiffusionModel(nn.Module):
         # Hidden state encoding to specialized vector space
         self.symbolic_encoder = nn.Linear(hidden_dim, symbolic_dim)
         self.symbolic_decoder = nn.Linear(symbolic_dim, hidden_dim)
-    
+
     def forward(self, x, timesteps):
         hidden = self.diffusion_model.get_hidden_states(x, timesteps)
-        
+
         # Project to symbolic space for reasoning
         symbolic_repr = self.symbolic_encoder(hidden)
         # Apply rule-based transformations
         symbolic_out = self.apply_symbolic_rules(symbolic_repr)
         # Project back
         enhanced_hidden = hidden + self.symbolic_decoder(symbolic_out)
-        
+
         return self.diffusion_model.decode(enhanced_hidden)
 ```
 
@@ -74,7 +74,7 @@ class AdaptedDiffusionMoE(nn.Module):
     def __init__(self, base_model, num_experts=8):
         # Start with adapted Qwen model
         self.adapted_base = ARToDiffusionAdapter(base_model)
-        
+
         # Add MoE layers (from DeepSeek-V2)
         self.moe_layers = nn.ModuleList([
             MoELayer(
@@ -98,19 +98,19 @@ class LatentReasoningDiffusion(nn.Module):
     def __init__(self, adapted_model, max_depth=10):
         self.model = adapted_model
         self.max_depth = max_depth
-        
+
     def generate(self, x, timesteps):
         # Iterative refinement with dynamic depth
         hidden = self.model.encode(x)
-        
+
         for depth in range(self.max_depth):
             # Each iteration refines the latent representation
             hidden = self.model.refine_latent(hidden, timesteps)
-            
+
             # Early exit if converged
             if self.has_converged(hidden):
                 break
-        
+
         return self.model.decode(hidden)
 ```
 
@@ -212,45 +212,45 @@ Starting from Qwen + your enhancements gives you:
 class MnemosyneQwenDiffusion(nn.Module):
     def __init__(self, config):
         super().__init__()
-        
+
         # 1. Load pretrained Qwen
         base = AutoModel.from_pretrained("Qwen/Qwen2.5-Coder-7B")
-        
+
         # 2. Adapt to diffusion
         self.core = ARToDiffusionAdapter(
             base_model=base,
             annealing_steps=config.annealing_steps
         )
-        
+
         # 3. Add Titans memory
         self.memory = NeuralMemoryModule(config.memory_config)
-        
+
         # 4. Add symbolic reasoning
         self.symbolic = NeurosymbolicModule(config.symbolic_config)
-        
+
         # 5. Add MoE routing
         self.moe = MoERouter(config.moe_config)
-        
+
         # 6. Add latent reasoning
         self.latent_reasoner = LatentReasoner(config.reasoning_config)
-    
+
     def forward(self, x, timesteps):
         # Memory retrieval
         memory_context = self.memory.retrieve(x)
-        
+
         # Core diffusion with memory
         hidden = self.core(x, timesteps, memory_context)
-        
+
         # Symbolic enhancement
         hidden = self.symbolic.enhance(hidden)
-        
+
         # MoE routing
         hidden = self.moe(hidden)
-        
+
         # Latent reasoning if needed
         if self.training or timesteps[0] < 50:  # More reasoning at later steps
             hidden = self.latent_reasoner(hidden)
-        
+
         return hidden
 ```
 

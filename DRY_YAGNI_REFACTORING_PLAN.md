@@ -71,7 +71,7 @@ diffusion_model/
 
 **Current Fragmentation:**
 - Ray Dashboard: http://<gpu-host>:31265
-- MLflow UI: http://<gpu-host>:30500  
+- MLflow UI: http://<gpu-host>:30500
 - Grafana: http://<gpu-host>:30301
 - Aim Tracking: http://<gpu-host>:30480
 
@@ -79,7 +79,7 @@ diffusion_model/
 
 **Tasks:**
 - [ ] Configure MLflow metrics export to Prometheus
-- [ ] Configure Aim metrics export to Prometheus  
+- [ ] Configure Aim metrics export to Prometheus
 - [ ] Integrate Ray cluster metrics into Grafana
 - [ ] Add GPU/NVIDIA metrics to Grafana
 - [ ] Create unified dashboard layout:
@@ -103,14 +103,14 @@ diffusion_model/
 - Infrastructure health at a glance
 - Can debug issues without switching between UIs
 
-### **Phase 3: Infrastructure Scorched Earth** 
+### **Phase 3: Infrastructure Scorched Earth**
 **Goal**: Remove over-engineered deployment complexity
 
 **DELETE Targets:**
 - [ ] **kustomize/** directory entirely (37 YAML files → 0)
 - [ ] **ansible/** directory (not using Ansible)
 - [ ] **docker/** directory (multiple unused approaches)
-- [ ] **helm/** directory (not using Helm)  
+- [ ] **helm/** directory (not using Helm)
 - [ ] **infrastructure/terraform/** (not using Terraform)
 - [ ] **jsonnet/** directory (not using Jsonnet)
 - [ ] **gitops/** directory (over-engineered for current needs)
@@ -173,7 +173,7 @@ diffusion_model/
 
 **Metrics:**
 - **Training Scripts**: 16 → 1 (94% reduction)
-- **Infrastructure Files**: ~100 → ~10 (90% reduction)  
+- **Infrastructure Files**: ~100 → ~10 (90% reduction)
 - **Monitoring UIs**: 4 → 1 (consolidated)
 - **Config Systems**: 3+ → 1 (Pydantic only)
 
@@ -191,7 +191,7 @@ diffusion_model/
 - All 15 old training scripts deleted
 - Local development workflow preserved
 
-**Phase 2 Complete When:**  
+**Phase 2 Complete When:**
 - All metrics visible in single Grafana dashboard
 - No need to check multiple monitoring UIs
 - Training progress clearly visible in real-time

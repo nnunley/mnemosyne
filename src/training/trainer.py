@@ -108,6 +108,10 @@ class SEDDTrainer:
             paradigms=self.config.dataset.paradigms,
             cache_dir=self.config.dataset.cache_dir,
         )
+
+        # For testing with smaller models, limit vocabulary size
+        if self.config.model.vocab_size < 50257:  # GPT-2 vocab size
+            dataset._vocab_size_limit = self.config.model.vocab_size
         self.logger.info(f"Dataset loaded with {len(dataset)} samples")
 
         # Create dataloader
@@ -117,23 +121,23 @@ class SEDDTrainer:
         model = self.strategy.create_model(self.config, device)
 
         # Initialize discrete forward process with transition matrix
-        from src.models.discrete_diffusion import UniformTransitionMatrix, DiscreteForwardProcess
-        
+        from src.models.discrete_diffusion import DiscreteForwardProcess, UniformTransitionMatrix
+
         # Create transition matrix (uniform for now, can switch to absorbing later)
         transition_matrix = UniformTransitionMatrix(
-            vocab_size=self.config.model.vocab_size,
-            device=device
+            vocab_size=self.config.model.vocab_size, device=device
         )
-        
+
         # Create forward diffusion process
         forward_process = DiscreteForwardProcess(
             transition_matrix=transition_matrix,
             schedule_type=self.config.diffusion.schedule_type,
             num_timesteps=self.config.diffusion.timesteps,
         )
-        
+
         # Initialize SEDD loss function
         from src.models.sedd_losses import ScoreEntropyLoss
+
         criterion = ScoreEntropyLoss(
             vocab_size=self.config.model.vocab_size,
             weight_scheme=self.config.sedd.enhanced_features.weight_scheme,
@@ -164,18 +168,20 @@ class SEDDTrainer:
 
         # Setup monitoring
         monitoring = self.strategy.setup_monitoring(self.config)
-        
+
         # Initialize sampling quality tracker
         from src.training.sampling_quality_metrics import SamplingQualityTracker
+
         sampling_tracker = SamplingQualityTracker(
             vocab_size=self.config.model.vocab_size,
             num_timesteps=self.config.diffusion.timesteps,
             use_mlflow=bool(monitoring and "mlflow" in monitoring),
             use_tensorboard=False,  # Can be enabled if needed
         )
-        
+
         # Initialize SEDD-specific MLflow tracker
-        from src.training.sedd_mlflow_metrics import SEDDMLflowTracker, SEDDMetrics
+        from src.training.sedd_mlflow_metrics import SEDDMetrics, SEDDMLflowTracker
+
         sedd_tracker = None
         if monitoring and "mlflow" in monitoring:
             sedd_tracker = SEDDMLflowTracker(
@@ -212,25 +218,37 @@ class SEDDTrainer:
                 with torch.cuda.amp.autocast() if scaler else contextlib.nullcontext():
                     # Apply forward diffusion to get noisy input
                     x_noisy = forward_process.q_sample(input_ids, t)
-                    
+
                     # Get transition probabilities for the loss
                     # This gives us p(x_t | x_0) needed for score entropy loss
-                    transition_probs = forward_process.get_transition_probs(
-                        x_start=input_ids,
-                        x_t=x_noisy,
-                        t=t
+                    continuous_t = (
+                        t.float() / forward_process.num_timesteps
+                    )  # Convert to continuous time
+                    full_transition_probs = forward_process.transition_matrix(
+                        continuous_t
+                    )  # [batch_size, vocab_size, vocab_size]
+
+                    # Extract transition probabilities for actual tokens
+                    # full_transition_probs[b, :, input_ids[b, s]] gives p(y | x_0 = input_ids[b, s])
+                    batch_size, seq_len = input_ids.shape
+                    transition_probs = torch.zeros(
+                        batch_size, seq_len, self.config.model.vocab_size, device=device
                     )
-                    
+                    for b in range(batch_size):
+                        for s in range(seq_len):
+                            clean_token = input_ids[b, s]
+                            transition_probs[b, s, :] = full_transition_probs[b, :, clean_token]
+
                     # Compute scores from the model
                     scores = model(x_noisy, t)
-                    
+
                     # Compute proper SEDD score entropy loss
                     loss = criterion(
                         score_pred=scores,
                         x_noisy=x_noisy,
                         x_clean=input_ids,
                         transition_probs=transition_probs,
-                        mask=attention_mask
+                        mask=attention_mask,
                     )
 
                 # Backward pass
@@ -270,7 +288,7 @@ class SEDDTrainer:
                             "epoch": epoch,
                             "global_step": global_step,
                         }
-                        
+
                         # Compute and log SEDD-specific metrics
                         if not sedd_tracker or env_context.get("rank", 0) != 0:
                             # Skip SEDD metrics if no tracker or not rank 0
@@ -283,20 +301,20 @@ class SEDDTrainer:
                                 transition_probs=transition_probs,
                                 timesteps=t,
                             )
-                            
+
                             # Transition matrix metrics
                             transition_metrics = sedd_tracker.compute_transition_matrix_metrics(
                                 transition_matrix=transition_matrix.Q,
                                 stationary_dist=transition_matrix.get_stationary_distribution(),
                             )
-                            
+
                             # Discrete-specific metrics
                             discrete_metrics = sedd_tracker.compute_discrete_specific_metrics(
                                 generated_samples=x_noisy,
                                 scores=scores,
                                 reference_samples=input_ids,
                             )
-                            
+
                             # Create SEDDMetrics object
                             sedd_metrics = SEDDMetrics(
                                 score_entropy=score_metrics["score_entropy"],
@@ -310,22 +328,26 @@ class SEDDTrainer:
                                 acceptance_rate=1.0,  # Placeholder
                                 tau_leaping_efficiency=1.0,  # Placeholder
                                 vocabulary_coverage=discrete_metrics["vocabulary_coverage"],
-                                rare_token_score_accuracy=discrete_metrics["rare_token_score_accuracy"],
+                                rare_token_score_accuracy=discrete_metrics[
+                                    "rare_token_score_accuracy"
+                                ],
                                 position_wise_entropy=discrete_metrics["position_wise_entropy"],
                                 forward_kl_divergence=0.0,  # Computed during evaluation
                                 reverse_kl_divergence=0.0,  # Computed during evaluation
                                 path_straightness=1.0,  # Computed during evaluation
                             )
-                            
+
                             # Log to MLflow
                             sedd_tracker.log_metrics(sedd_metrics, step=global_step)
-                            
+
                             # Add key SEDD metrics to main metrics
-                            metrics.update({
-                                "sedd_score_entropy": sedd_metrics.score_entropy,
-                                "sedd_ratio_accuracy": sedd_metrics.ratio_accuracy,
-                                "sedd_vocab_coverage": sedd_metrics.vocabulary_coverage,
-                            })
+                            metrics.update(
+                                {
+                                    "sedd_score_entropy": sedd_metrics.score_entropy,
+                                    "sedd_ratio_accuracy": sedd_metrics.ratio_accuracy,
+                                    "sedd_vocab_coverage": sedd_metrics.vocabulary_coverage,
+                                }
+                            )
 
                         # Report metrics via strategy
                         self.strategy.report_metrics(metrics, global_step)
@@ -347,10 +369,15 @@ class SEDDTrainer:
                     if global_step % self.config.training.eval_every == 0 and global_step > 0:
                         if env_context.get("rank", 0) == 0:
                             self._evaluate_sampling(
-                                model, sampling_tracker, tokenizer, device, global_step,
-                                sedd_tracker=sedd_tracker, forward_process=forward_process
+                                model,
+                                sampling_tracker,
+                                tokenizer,
+                                device,
+                                global_step,
+                                sedd_tracker=sedd_tracker,
+                                forward_process=forward_process,
                             )
-                    
+
                     # Check if done
                     if global_step >= self.config.training.max_steps:
                         self.logger.info(f"Reached maximum steps!")
@@ -369,67 +396,73 @@ class SEDDTrainer:
             "total_steps": global_step,
             "total_epochs": epoch,
         }
-    
-    def _evaluate_sampling(self, model, sampling_tracker, tokenizer, device, step,
-                          sedd_tracker=None, forward_process=None):
+
+    def _evaluate_sampling(
+        self,
+        model,
+        sampling_tracker,
+        tokenizer,
+        device,
+        step,
+        sedd_tracker=None,
+        forward_process=None,
+    ):
         """Evaluate model with sampling quality metrics."""
         model.eval()
-        
+
         try:
             # Generate a small batch of samples for evaluation
             batch_size = min(4, self.config.training.batch_size)
             seq_length = min(128, self.config.dataset.max_length)
-            
+
             # Start from random noise
             x_T = torch.randint(
-                0, self.config.model.vocab_size, 
-                (batch_size, seq_length), 
-                device=device
+                0, self.config.model.vocab_size, (batch_size, seq_length), device=device
             )
-            
+
             # Track denoising path for metrics
             denoising_path = []
             forward_path = []
             reverse_trajectory = []
-            
+
             # Forward diffusion path (for SEDD metrics)
             if not sedd_tracker or not forward_process:
                 # Skip forward path if no SEDD tracker
                 pass
             else:
-                x_0 = torch.randint(0, self.config.model.vocab_size,
-                                  (batch_size, seq_length), device=device)
-                for t_fwd in range(0, self.config.diffusion.timesteps, 
-                                  self.config.diffusion.timesteps // 10):
+                x_0 = torch.randint(
+                    0, self.config.model.vocab_size, (batch_size, seq_length), device=device
+                )
+                for t_fwd in range(
+                    0, self.config.diffusion.timesteps, self.config.diffusion.timesteps // 10
+                ):
                     t_batch_fwd = torch.full((batch_size,), t_fwd, device=device)
                     x_t_fwd = forward_process.q_sample(x_0, t_batch_fwd)
                     forward_path.append(x_t_fwd.clone())
-            
+
             # Simple reverse diffusion (placeholder - should use proper sampler)
             x_t = x_T
             reverse_trajectory.append(x_t.clone())
-            
+
             for t in reversed(range(self.config.diffusion.timesteps)):
                 t_batch = torch.full((batch_size,), t, device=device)
-                
+
                 with torch.no_grad():
                     # Get model predictions
                     scores = model(x_t, t_batch)
-                    
+
                     # Simple deterministic sampling (argmax)
                     x_t = torch.argmax(scores, dim=-1)
-                    
+
                     if t % (self.config.diffusion.timesteps // 10) == 0:
-                        denoising_path.append({
-                            "timestep": t,
-                            "tokens": x_t.clone(),
-                            "scores": scores.clone()
-                        })
+                        denoising_path.append(
+                            {"timestep": t, "tokens": x_t.clone(), "scores": scores.clone()}
+                        )
                         reverse_trajectory.append(x_t.clone())
-            
+
             # Convert to text for logging
             generated_texts = tokenizer.batch_decode(x_t, skip_special_tokens=True)
-            
+
             # Compute sampling metrics (simplified)
             sampling_time = 1.0  # Placeholder
             metrics = sampling_tracker.compute_sampling_metrics(
@@ -439,16 +472,17 @@ class SEDDTrainer:
                 sampling_time=sampling_time,
                 compute_advanced=False,  # Skip expensive metrics during training
             )
-            
+
             # Log metrics
             sampling_tracker.log_metrics(metrics, step=step)
-            
+
             # Log sample generations
-            if hasattr(sampling_tracker, 'mlflow') and sampling_tracker.mlflow:
+            if hasattr(sampling_tracker, "mlflow") and sampling_tracker.mlflow:
                 import mlflow
+
                 for i, text in enumerate(generated_texts[:2]):  # Log first 2 samples
                     mlflow.log_text(text, f"samples/step_{step}_sample_{i}.txt")
-            
+
             # Compute SEDD path metrics during evaluation
             if not sedd_tracker or len(forward_path) == 0 or len(reverse_trajectory) == 0:
                 # Skip SEDD path metrics if missing components
@@ -460,14 +494,15 @@ class SEDDTrainer:
                     sampling_trajectory=reverse_trajectory,
                     sampling_times=sampling_times,
                 )
-                
+
                 # Compute diffusion path metrics
                 path_metrics = sedd_tracker.compute_diffusion_path_metrics(
                     forward_trajectory=forward_path,
                     reverse_trajectory=reverse_trajectory,
-                    target_distribution=torch.ones(self.config.model.vocab_size, device=device) / self.config.model.vocab_size,
+                    target_distribution=torch.ones(self.config.model.vocab_size, device=device)
+                    / self.config.model.vocab_size,
                 )
-                
+
                 # Create full SEDD metrics for evaluation
                 eval_sedd_metrics = SEDDMetrics(
                     score_entropy=0.0,  # Not computed during eval
@@ -487,14 +522,16 @@ class SEDDTrainer:
                     reverse_kl_divergence=path_metrics["reverse_kl_divergence"],
                     path_straightness=path_metrics["path_straightness"],
                 )
-                
+
                 # Log evaluation SEDD metrics
                 sedd_tracker.log_metrics(eval_sedd_metrics, step=step, log_artifacts=True)
-            
-            self.logger.info(f"Evaluation at step {step}: "
-                           f"denoising_acc={metrics.denoising_accuracy:.3f}, "
-                           f"diversity={metrics.sampling_diversity:.3f}")
-            
+
+            self.logger.info(
+                f"Evaluation at step {step}: "
+                f"denoising_acc={metrics.denoising_accuracy:.3f}, "
+                f"diversity={metrics.sampling_diversity:.3f}"
+            )
+
         except Exception as e:
             self.logger.warning(f"Evaluation failed: {e}")
         finally:

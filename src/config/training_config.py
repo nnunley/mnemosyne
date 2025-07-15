@@ -173,6 +173,7 @@ class DistributedConfig(BaseModel):
     enabled: bool = Field(True, description="Enable distributed training")
     num_workers: int = Field(2, description="Number of workers", ge=1)
     use_gpu: bool = Field(True, description="Use GPU for training")
+    force_cpu: bool = Field(False, description="Force CPU usage even if GPU available")
     resources_per_worker: Dict[str, int] = Field(
         default_factory=lambda: {"CPU": 4, "GPU": 1}, description="Resources per worker"
     )

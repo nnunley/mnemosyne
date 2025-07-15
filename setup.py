@@ -3,13 +3,12 @@
 Minimal setup.py for Ray cluster deployment
 """
 
-from setuptools import setup, find_packages
+from setuptools import find_packages, setup
 
 setup(
     name="mercury-diffusion",
     version="2.1.0",
-    packages=find_packages(where="src"),
-    package_dir={"": "src"},
+    packages=find_packages(include=["src", "src.*"]),
     python_requires=">=3.11",
     install_requires=[
         "torch>=2.0.0",

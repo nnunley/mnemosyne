@@ -1,7 +1,7 @@
 checkpoint:
   keep_last_n: 5
   resume_from: null
-  save_dir: ./checkpoints/sedd_7hr
+  save_dir: s3://ray-shared/checkpoints/sedd_7hr
 dataset:
   cache_dir: ./data/exercism_cache
   languages:

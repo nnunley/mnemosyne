@@ -101,7 +101,7 @@ logging:
 
 # Checkpointing
 checkpoint:
-  save_dir: "./checkpoints/sedd_exercism_v2"
+  save_dir: "s3://ray-shared/checkpoints/sedd_exercism_v2"
   s3_bucket: "sedd-checkpoints"
   s3_endpoint: "http://<gpu-host>:30333"  # SeaweedFS
   keep_last_n: 5

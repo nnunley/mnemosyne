@@ -3,9 +3,16 @@
 
 set -e
 
-# Configuration
+# Load environment variables from .env file if it exists
+if [ -f .env ]; then
+    set -a  # Automatically export variables
+    source <(cat .env | grep -v '^#' | grep -v '^$')
+    set +a  # Stop automatically exporting
+fi
+
+# Configuration from environment variables with fallbacks
 CONFIG_FILE="${1:-configs/sedd_7hr_training.yaml}"
-RAY_ADDRESS="${RAY_ADDRESS:-http://<gpu-host>:31265}"
+RAY_ADDRESS="${RAY_DASHBOARD_URL:-${RAY_ADDRESS:-http://<gpu-host>:31265}}"
 JOB_NAME="sedd_training_$(date +%Y%m%d_%H%M%S)"
 
 echo "🚀 Submitting SEDD training job to Ray cluster"
@@ -107,17 +114,20 @@ ray job submit \
     --runtime-env-json "{
         \"working_dir\": \".\",
         \"pip\": [
+            \"-e .\",
             \"torch>=2.0.0\",
             \"transformers>=4.30.0\",
             \"numpy>=1.21.0\",
+            \"scipy>=1.10.0\",
             \"pyyaml>=6.0\",
-            \"mlflow\",
+            \"mlflow>=2.0.0\",
+            \"datasets>=2.12.0\",
+            \"tqdm>=4.65.0\",
             \"tensorboard>=2.16.0\"
         ],
         \"env_vars\": {
             \"TOKENIZERS_PARALLELISM\": \"false\",
-            \"PYTHONUNBUFFERED\": \"1\",
-            \"PYTHONPATH\": \".\"
+            \"PYTHONUNBUFFERED\": \"1\"
         },
         \"excludes\": [
             \"__pycache__\",
@@ -126,11 +136,16 @@ ray job submit \
             \".pytest_cache\",
             \"logs/\",
             \"checkpoints/\",
-            \"*.egg-info\"
+            \"*.egg-info\",
+            \".venv/\",
+            \"docs/\",
+            \"tests/\",
+            \"*.md\",
+            \"temp_diffucoder/\"
         ]
     }" \
     --job-id "$JOB_NAME" \
-    -- python train_sedd_ray.py --config "$CONFIG_FILE" --ray-address ray://sedd-ray-head-service.ray-cluster.svc.cluster.local:10001
+    -- python train.py --mode=ray --config="$CONFIG_FILE"
 
 echo ""
 echo "📊 Job submitted with ID: $JOB_NAME"

@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Dict, Any
+from typing import Any, Dict
 
 import yaml
 
@@ -22,7 +22,7 @@ sys.path.append(str(PROJECT_ROOT))
 
 def create_setup_py():
     """Create a minimal setup.py for Ray to properly install the package."""
-    setup_content = '''#!/usr/bin/env python3
+    setup_content = """#!/usr/bin/env python3
 from setuptools import setup, find_packages
 
 setup(
@@ -44,7 +44,7 @@ setup(
         "pydantic>=2.0.0",
     ],
 )
-'''
+"""
     setup_path = PROJECT_ROOT / "setup.py"
     if not setup_path.exists():
         setup_path.write_text(setup_content)
@@ -54,33 +54,33 @@ setup(
 
 def validate_config(config_path: Path) -> Dict[str, Any]:
     """Load and validate configuration, adding missing fields."""
-    with open(config_path, 'r') as f:
+    with open(config_path, "r") as f:
         config = yaml.safe_load(f)
-    
+
     # Ensure all required fields exist
     defaults = {
-        'experiment': {
-            'name': f'sedd_training_{Path(config_path).stem}',
-            'version': '1.0',
+        "experiment": {
+            "name": f"sedd_training_{Path(config_path).stem}",
+            "version": "1.0",
         },
-        'dataset': {
-            'name': 'exercism_v2',
-            'type': 'exercism_v2',
-            'paradigms': None,
-            'min_length': 10,
+        "dataset": {
+            "name": "exercism_v2",
+            "type": "exercism_v2",
+            "paradigms": None,
+            "min_length": 10,
         },
-        'ray': {
-            'address': 'ray://sedd-ray-head-service.ray-cluster.svc.cluster.local:10001',
+        "ray": {
+            "address": "ray://sedd-ray-head-service.ray-cluster.svc.cluster.local:10001",
         },
-        'checkpoint': {
-            'save_dir': './checkpoints/sedd_enhanced',
-            'keep_last_n': 5,
+        "checkpoint": {
+            "save_dir": "./checkpoints/sedd_enhanced",
+            "keep_last_n": 5,
         },
-        'logging': {
-            'log_dir': './logs',
-        }
+        "logging": {
+            "log_dir": "./logs",
+        },
     }
-    
+
     # Deep merge defaults with config
     def deep_merge(base: dict, update: dict) -> dict:
         for key, value in update.items():
@@ -89,13 +89,13 @@ def validate_config(config_path: Path) -> Dict[str, Any]:
             else:
                 base[key] = value
         return base
-    
+
     for section, defaults_section in defaults.items():
         if section not in config:
             config[section] = defaults_section
         else:
             config[section] = deep_merge(defaults_section, config[section])
-    
+
     return config
 
 
@@ -131,13 +131,13 @@ def train_func(config):
     """Minimal training function for testing."""
     rank = train.get_context().get_world_rank()
     world_size = train.get_context().get_world_size()
-    
+
     logger.info(f"Worker {rank}/{world_size} starting...")
-    
+
     # Test imports
     tokenizer = GPT2TokenizerFast.from_pretrained("gpt2")
     tokenizer.pad_token = tokenizer.eos_token
-    
+
     # Test dataset loading
     dataset = ExercismDataset(
         data_path="data/exercism_v2.json",
@@ -145,13 +145,13 @@ def train_func(config):
         max_length=config['dataset']['max_length'],
         languages=config['dataset']['languages'],
     )
-    
+
     logger.info(f"Worker {rank}: Dataset loaded with {len(dataset)} samples")
-    
+
     # Simple training loop
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     logger.info(f"Worker {rank} using device: {device}")
-    
+
     for step in range(10):
         loss = torch.rand(1).item()
         metrics = {
@@ -161,7 +161,7 @@ def train_func(config):
         }
         train.report(metrics)
         logger.info(f"Step {step}: loss={loss:.4f}")
-    
+
     logger.info(f"Worker {rank} completed!")
 
 
@@ -170,28 +170,28 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", required=True)
     args = parser.parse_args()
-    
+
     # Load config
     with open(args.config, 'r') as f:
         config = yaml.safe_load(f)
-    
+
     # Initialize Ray
     ray.init(address=config.get('ray', {}).get('address', 'auto'))
-    
+
     from ray.train import ScalingConfig
     from ray.train.torch import TorchTrainer
-    
+
     scaling_config = ScalingConfig(
         num_workers=config.get('distributed', {}).get('num_workers', 1),
         use_gpu=config.get('distributed', {}).get('use_gpu', False),
     )
-    
+
     trainer = TorchTrainer(
         train_loop_per_worker=train_func,
         train_loop_config=config,
         scaling_config=scaling_config,
     )
-    
+
     result = trainer.fit()
     print(f"Training complete: {result.metrics}")
     ray.shutdown()
@@ -200,7 +200,7 @@ def main():
 if __name__ == "__main__":
     main()
 '''
-    
+
     script_path = PROJECT_ROOT / "train_ray_simple.py"
     script_path.write_text(script_content)
     script_path.chmod(0o755)
@@ -211,18 +211,18 @@ def submit_to_ray(config_path: Path, ray_address: str):
     """Submit training job to Ray cluster with proper setup."""
     # Validate config
     config = validate_config(config_path)
-    
+
     # Save validated config
     validated_config_path = PROJECT_ROOT / "configs" / "validated_config.yaml"
-    with open(validated_config_path, 'w') as f:
+    with open(validated_config_path, "w") as f:
         yaml.dump(config, f, default_flow_style=False)
-    
+
     # Create setup.py if needed
     setup_py = create_setup_py()
-    
+
     # Create simple training script
     training_script = create_training_script()
-    
+
     # Prepare runtime environment
     runtime_env = {
         "working_dir": str(PROJECT_ROOT),
@@ -253,37 +253,43 @@ def submit_to_ray(config_path: Path, ray_address: str):
             ".venv/",
             "docs/",
             "tests/",
-        ]
+        ],
     }
-    
+
     # Submit job
     cmd = [
-        "ray", "job", "submit",
-        "--address", ray_address,
-        "--runtime-env-json", json.dumps(runtime_env),
+        "ray",
+        "job",
+        "submit",
+        "--address",
+        ray_address,
+        "--runtime-env-json",
+        json.dumps(runtime_env),
         "--",
-        "python", "train_ray_simple.py",
-        "--config", str(validated_config_path.relative_to(PROJECT_ROOT)),
+        "python",
+        "train_ray_simple.py",
+        "--config",
+        str(validated_config_path.relative_to(PROJECT_ROOT)),
     ]
-    
+
     print(f"\n📤 Submitting job to Ray cluster...")
     print(f"Command: {' '.join(cmd)}")
-    
+
     result = subprocess.run(cmd, capture_output=True, text=True)
     print(result.stdout)
     if result.stderr:
         print(f"Errors: {result.stderr}")
-    
+
     # Extract job ID
-    for line in result.stdout.split('\n'):
-        if 'raysubmit_' in line and 'submitted successfully' in line:
+    for line in result.stdout.split("\n"):
+        if "raysubmit_" in line and "submitted successfully" in line:
             job_id = line.split("'")[1]
             print(f"\n✅ Job submitted: {job_id}")
             print(f"\nMonitor with:")
             print(f"  ray job status {job_id}")
             print(f"  ray job logs {job_id} --follow")
             return job_id
-    
+
     return None
 
 
@@ -293,27 +299,27 @@ def main():
         "--config",
         type=str,
         default="configs/sedd_7hr_training.yaml",
-        help="Path to configuration file"
+        help="Path to configuration file",
     )
     parser.add_argument(
         "--ray-address",
         type=str,
         default="http://<gpu-host>:31265",
-        help="Ray dashboard address"
+        help="Ray dashboard address",
     )
     args = parser.parse_args()
-    
+
     # Change to project root
     os.chdir(PROJECT_ROOT)
-    
+
     print(f"🚀 Setting up SEDD training for Ray cluster")
     print(f"📁 Project root: {PROJECT_ROOT}")
     print(f"📝 Config: {args.config}")
     print(f"🌐 Ray address: {args.ray_address}")
-    
+
     # Submit job
     job_id = submit_to_ray(Path(args.config), args.ray_address)
-    
+
     if job_id:
         print(f"\n🎯 Training job submitted successfully!")
     else:

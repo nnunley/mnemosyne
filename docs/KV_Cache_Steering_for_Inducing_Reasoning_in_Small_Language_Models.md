@@ -66,18 +66,18 @@ class CacheSteeringWithMemory(nn.Module):
         self.model = model
         self.memory = memory_module
         self.cache_steering = CacheSteeringModule()
-    
+
     def forward(self, x, reasoning_context=None):
         # Retrieve relevant memories
         memory_context = self.memory.retrieve(x)
-        
+
         # Apply cache steering for reasoning
         if reasoning_context:
             self.cache_steering.apply_vectors(
-                self.model.kv_cache, 
+                self.model.kv_cache,
                 reasoning_context
             )
-        
+
         # Generate with memory + steering
         return self.model(x, memory_context)
 ```
@@ -112,15 +112,15 @@ class DiffusionWithCacheSteering(nn.Module):
     def __init__(self, adapted_model, steering_config):
         self.diffusion_model = adapted_model
         self.cache_steering = CacheSteeringModule(steering_config)
-        
+
     def generate(self, prompt, reasoning_type="code"):
         # Process prompt and populate KV cache
         cache = self.diffusion_model.process_prompt(prompt)
-        
+
         # Apply reasoning steering vectors
         reasoning_vectors = self.cache_steering.get_vectors(reasoning_type)
         self.cache_steering.apply_to_cache(cache, reasoning_vectors)
-        
+
         # Generate with steered cache
         return self.diffusion_model.generate_from_cache(cache)
 ```

@@ -1,6 +1,6 @@
 checkpoint:
   keep_last_n: 3
-  save_dir: ./checkpoints/sedd_phase1
+  save_dir: s3://ray-shared/checkpoints/sedd_phase1
   save_optimizer: true
   save_scheduler: true
 dataset:

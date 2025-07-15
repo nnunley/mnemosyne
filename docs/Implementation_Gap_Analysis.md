@@ -76,7 +76,7 @@ class CacheSteeringModule(nn.Module):
         # Create steering vectors from GPT-4o traces
         # Implement one-shot cache modification
         # Integrate with existing attention layers
-        
+
     def apply_steering(self, kv_cache, reasoning_type):
         # Modify cached keys/values for reasoning
         # Support code-specific steering vectors
@@ -101,7 +101,7 @@ class MultiModelExperimentFramework:
         # Unified training pipeline
         # Comparative evaluation framework
         # Resource allocation and scheduling
-        
+
     def run_experiment(self, experiment_config):
         # Parallel model training
         # Systematic performance comparison
@@ -127,7 +127,7 @@ class CoupledGRPOTrainer(nn.Module):
         # Implement grouped preference optimization
         # Create coupled sampling scheme
         # Integrate with diffusion training
-        
+
     def compute_advantages(self, completions, rewards):
         # Leave-one-out baseline estimation
         # Coupled mask generation

@@ -207,19 +207,19 @@ class SEDDSampler:
             # Start with cosine schedule as base
             steps = torch.arange(self.num_steps + 1)
             base_schedule = torch.cos(steps / self.num_steps * math.pi / 2)
-            
+
             # Apply adaptive weighting that focuses more time on difficult middle steps
             # This creates a sigmoid-like adjustment that slows down in the middle
             adaptive_weight = torch.sigmoid(5 * (steps / self.num_steps - 0.5))
             adaptive_weight = 1 + 0.5 * (1 - adaptive_weight)
-            
+
             # Combine base schedule with adaptive weighting
             adaptive_schedule = base_schedule * adaptive_weight
-            
+
             # Normalize to maintain proper range [0, 1]
             adaptive_schedule = adaptive_schedule / adaptive_schedule[0]
             adaptive_schedule[-1] = 0.0  # Ensure final step is 0
-            
+
             return adaptive_schedule
         else:
             raise ValueError(f"Unknown schedule: {schedule_type}")

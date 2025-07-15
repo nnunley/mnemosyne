@@ -4,8 +4,16 @@
 
 set -e
 
-# Configuration
-RAY_ADDRESS="${RAY_ADDRESS:-http://<gpu-host>:31265}"
+# Load environment variables from .env file if it exists
+if [ -f .env ]; then
+    set -a  # Automatically export variables
+    source <(cat .env | grep -v '^#' | grep -v '^$')
+    set +a  # Stop automatically exporting
+fi
+
+# Configuration from environment variables with fallbacks
+RAY_ADDRESS="${RAY_DASHBOARD_URL:-${RAY_ADDRESS:-http://<gpu-host>:31265}}"
+MLFLOW_URI="${MLFLOW_TRACKING_URI:-http://<gpu-host>:30500}"
 CONFIG_FILE="configs/sedd_7hr_training.yaml"
 MAX_RUNTIME_HOURS=8
 LOG_FILE="auto_monitor.log"
@@ -38,7 +46,7 @@ $(ray job list 2>/dev/null | grep -E "raysubmit_|PENDING|RUNNING" || echo "No ac
 
 ## Ray Cluster Resources
 \`\`\`
-$(curl -s http://<gpu-host>:31265/api/cluster/resources 2>/dev/null | jq '.' || echo "Could not fetch resources")
+$(curl -s "${RAY_ADDRESS}/api/cluster/resources" 2>/dev/null | jq '.' || echo "Could not fetch resources")
 \`\`\`
 EOF
 }
@@ -52,7 +60,7 @@ find_latest_job() {
 is_job_healthy() {
     local job_id="$1"
     local status=$(ray job status "$job_id" 2>/dev/null | grep -E "Status for job" || echo "")
-    
+
     if echo "$status" | grep -E "RUNNING|PENDING" > /dev/null; then
         return 0
     else
@@ -63,12 +71,12 @@ is_job_healthy() {
 # Function to submit new training job
 submit_training() {
     echo "[$(date)] Submitting new training job..." | tee -a "$LOG_FILE"
-    
+
     ray job submit \
         --address "$RAY_ADDRESS" \
         --working-dir . \
-        --runtime-env-json='{"pip": ["torch>=2.0.0", "transformers>=4.30.0", "numpy>=1.21.0", "scipy>=1.10.0", "pyyaml>=6.0", "mlflow>=2.0.0", "tensorboard>=2.16.0", "tqdm>=4.65.0", "datasets>=2.12.0"], "env_vars": {"TOKENIZERS_PARALLELISM": "false", "PYTHONUNBUFFERED": "1", "PYTHONPATH": "."}}' \
-        -- python train_sedd_cluster.py --config "$CONFIG_FILE" \
+        --runtime-env-json='{"pip": ["torch>=2.0.0", "transformers>=4.30.0", "numpy>=1.21.0", "scipy>=1.10.0", "pyyaml>=6.0", "mlflow>=2.0.0", "tensorboard>=2.16.0", "tqdm>=4.65.0", "datasets>=2.12.0"], "env_vars": {"TOKENIZERS_PARALLELISM": "false", "PYTHONUNBUFFERED": "1", "PYTHONPATH": ".:./src"}, "excludes": ["__pycache__", "*.pyc", ".git", ".pytest_cache", "logs/", "checkpoints/", "*.egg-info", ".venv/", "docs/", "tests/", "*.md", "temp_diffucoder/"]}' \
+        -- python train.py --mode=ray --config="$CONFIG_FILE" \
         2>&1 | tee -a "$LOG_FILE"
 }
 
@@ -77,30 +85,30 @@ while true; do
     # Check runtime limit
     CURRENT_TIME=$(date +%s)
     ELAPSED_TIME=$((CURRENT_TIME - START_TIME))
-    
+
     if [ $ELAPSED_TIME -gt $MAX_RUNTIME_SECONDS ]; then
         echo "[$(date)] Maximum runtime of $MAX_RUNTIME_HOURS hours exceeded. Stopping monitoring." | tee -a "$LOG_FILE"
         update_status "STOPPED" "Maximum runtime exceeded"
         break
     fi
-    
+
     # Find current job
     CURRENT_JOB=$(find_latest_job)
-    
+
     if [ -z "$CURRENT_JOB" ]; then
         echo "[$(date)] No active job found. Submitting new training job..." | tee -a "$LOG_FILE"
         update_status "RESTARTING" "No active job found, submitting new one"
         submit_training
     else
         echo "[$(date)] Checking job: $CURRENT_JOB" | tee -a "$LOG_FILE"
-        
+
         if is_job_healthy "$CURRENT_JOB"; then
             echo "[$(date)] Job $CURRENT_JOB is healthy" | tee -a "$LOG_FILE"
-            
+
             # Get training metrics if available
             LOGS=$(ray job logs "$CURRENT_JOB" 2>/dev/null | tail -20 || echo "No logs")
             update_status "RUNNING" "Job $CURRENT_JOB is healthy"
-            
+
             # Check for specific errors in logs
             if echo "$LOGS" | grep -E "CUDA out of memory|RuntimeError|ModuleNotFoundError" > /dev/null; then
                 echo "[$(date)] Error detected in logs. Stopping job and restarting..." | tee -a "$LOG_FILE"
@@ -110,14 +118,14 @@ while true; do
             fi
         else
             echo "[$(date)] Job $CURRENT_JOB is not healthy. Checking details..." | tee -a "$LOG_FILE"
-            
+
             # Get job status
             STATUS=$(ray job status "$CURRENT_JOB" 2>/dev/null || echo "")
-            
+
             if echo "$STATUS" | grep "FAILED" > /dev/null; then
                 echo "[$(date)] Job failed. Error details:" | tee -a "$LOG_FILE"
                 echo "$STATUS" | tee -a "$LOG_FILE"
-                
+
                 # Analyze failure and potentially fix
                 if echo "$STATUS" | grep "ModuleNotFoundError" > /dev/null; then
                     echo "[$(date)] Module import error detected. Retrying with fixed imports..." | tee -a "$LOG_FILE"
@@ -127,7 +135,7 @@ while true; do
                     update_status "WAITING" "CUDA error, waiting for GPU"
                     sleep 300  # Wait 5 minutes for GPU
                 fi
-                
+
                 # Submit new job
                 submit_training
             elif echo "$STATUS" | grep "SUCCEEDED" > /dev/null; then
@@ -137,12 +145,16 @@ while true; do
             fi
         fi
     fi
-    
+
     # Check MLflow for training progress
     echo "[$(date)] Checking MLflow metrics..." | tee -a "$LOG_FILE"
-    curl -s http://<gpu-host>:30500/api/2.0/mlflow/experiments/list 2>/dev/null | \
-        jq '.experiments[] | select(.name == "sedd_enhanced_7hr")' >> "$LOG_FILE" || true
-    
+    MLFLOW_RESPONSE=$(curl -s "${MLFLOW_URI}/api/2.0/mlflow/experiments/list" 2>/dev/null)
+    if echo "$MLFLOW_RESPONSE" | jq . >/dev/null 2>&1; then
+        echo "$MLFLOW_RESPONSE" | jq '.experiments[] | select(.name == "sedd_enhanced_7hr")' >> "$LOG_FILE" 2>/dev/null || echo "No matching MLflow experiment found" >> "$LOG_FILE"
+    else
+        echo "MLflow API unavailable or returned non-JSON response" >> "$LOG_FILE"
+    fi
+
     # Wait before next check
     echo "[$(date)] Waiting 30 minutes before next check..." | tee -a "$LOG_FILE"
     sleep 1800  # 30 minutes

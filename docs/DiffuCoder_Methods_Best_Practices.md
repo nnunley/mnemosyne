@@ -81,7 +81,7 @@ def create_mask(
     special_tokens: List[int]
 ) -> torch.Tensor:
     """Create mask preserving special tokens."""
-    
+
 # Validation and error handling
 if not 0.0 <= mask_ratio <= 1.0:
     raise ValueError(f"Invalid mask ratio: {mask_ratio}")
@@ -152,13 +152,13 @@ Stage 4: Coupled-GRPO (21K hard samples)
 def create_coupled_masks(seq_len, mask_ratio):
     # Always mask
     mask1 = torch.ones(seq_len, dtype=torch.bool)
-    
+
     # Probabilistic mask
     mask2 = torch.rand(seq_len) < mask_ratio
-    
+
     # Complement mask
     mask3 = ~mask2
-    
+
     return mask1, mask2, mask3
 ```
 

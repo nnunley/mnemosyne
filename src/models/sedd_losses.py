@@ -383,12 +383,19 @@ class ConcreteScoreNetwork(nn.Module):
         batch_size, seq_len = input_ids.shape
 
         # Time embedding
+        # Ensure time is float for embedding layers
+        time = time.float()
         time_emb = self.time_embed(time.unsqueeze(-1))  # [batch_size, hidden_size]
         time_emb = time_emb.unsqueeze(1).expand(
             -1, seq_len, -1
         )  # [batch_size, seq_len, hidden_size]
 
         # Backbone forward pass
+        # Ensure input_ids are long integers for embedding lookup
+        input_ids = input_ids.long()
+        if attention_mask is not None:
+            attention_mask = attention_mask.long()
+
         hidden_states = self.backbone(
             input_ids=input_ids, attention_mask=attention_mask
         ).last_hidden_state  # [batch_size, seq_len, hidden_size]
@@ -400,7 +407,7 @@ class ConcreteScoreNetwork(nn.Module):
         scores = self.score_head(hidden_states)  # [batch_size, seq_len, vocab_size]
 
         # Mask out scores for current tokens (s_θ(x)_x = 0 by definition)
-        mask_indices = input_ids.unsqueeze(-1)  # [batch_size, seq_len, 1]
+        mask_indices = input_ids.long().unsqueeze(-1)  # [batch_size, seq_len, 1]
         scores = scores.scatter(-1, mask_indices, 0.0)
 
         return scores
