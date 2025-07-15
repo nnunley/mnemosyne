@@ -8,7 +8,8 @@ from setuptools import find_packages, setup
 setup(
     name="mercury-diffusion",
     version="2.1.0",
-    packages=find_packages(include=["src", "src.*"]),
+    packages=find_packages(),
+    package_dir={"": "."},
     python_requires=">=3.11",
     install_requires=[
         "torch>=2.0.0",

@@ -114,7 +114,7 @@ ray job submit \
     --runtime-env-json "{
         \"working_dir\": \".\",
         \"pip\": [
-            \"-e .\",
+            \".\",
             \"torch>=2.0.0\",
             \"transformers>=4.30.0\",
             \"numpy>=1.21.0\",
