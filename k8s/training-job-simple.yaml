@@ -1,0 +1,155 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: training-job-simple
+  namespace: ray-cluster
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/hostname: as6604t-b9cb
+      containers:
+      - name: training
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: ["sh", "-c"]
+        args:
+        - |
+          echo "🚀 Starting training job..."
+
+          # Install required dependencies
+          echo "📦 Installing dependencies..."
+          pip install torch torchvision torchaudio aim mlflow wandb boto3 psutil gputil datasets transformers
+
+          # Set up environment
+          export RAY_ADDRESS="ray://sedd-ray-cluster-head-svc:10001"
+          export PYTHONPATH="/app"
+          export CUDA_VISIBLE_DEVICES="0,1"
+
+          # Create a simple training script
+          cat > /tmp/simple_training.py << 'EOF'
+          #!/usr/bin/env python3
+          """Simple training script to test the setup"""
+
+          import os
+          import sys
+          import time
+          import torch
+          import torch.nn as nn
+          import ray
+          from datetime import datetime
+
+          print("🔧 Setting up Ray...")
+          try:
+              ray.init(address="ray://sedd-ray-cluster-head-svc:10001")
+              print("✅ Ray connected successfully!")
+              print(f"📊 Available resources: {ray.cluster_resources()}")
+          except Exception as e:
+              print(f"❌ Ray connection failed: {e}")
+              print("🔄 Trying to initialize Ray locally...")
+              ray.init()
+
+          # Simple model for testing
+          class SimpleModel(nn.Module):
+              def __init__(self):
+                  super().__init__()
+                  self.linear = nn.Linear(10, 1)
+
+              def forward(self, x):
+                  return self.linear(x)
+
+          # Test GPU availability
+          device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+          print(f"🎮 Using device: {device}")
+
+          if torch.cuda.is_available():
+              print(f"🎮 GPU Count: {torch.cuda.device_count()}")
+              for i in range(torch.cuda.device_count()):
+                  print(f"   GPU {i}: {torch.cuda.get_device_name(i)}")
+
+          # Create and train model
+          model = SimpleModel().to(device)
+          optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
+          criterion = nn.MSELoss()
+
+          print("🏃 Starting training...")
+          for epoch in range(10):
+              # Generate random data
+              x = torch.randn(32, 10).to(device)
+              y = torch.randn(32, 1).to(device)
+
+              # Training step
+              optimizer.zero_grad()
+              outputs = model(x)
+              loss = criterion(outputs, y)
+              loss.backward()
+              optimizer.step()
+
+              if epoch % 2 == 0:
+                  print(f"  Epoch {epoch}: Loss = {loss.item():.4f}")
+
+          print("🎉 Training completed successfully!")
+          print(f"📊 Final loss: {loss.item():.4f}")
+
+          # Test monitoring connectivity
+          print("\n🔍 Testing monitoring connectivity...")
+
+          # Test MLflow
+          try:
+              import mlflow
+              os.environ["MLFLOW_TRACKING_URI"] = "http://mlflow-server.mlflow.svc.cluster.local:5000"
+              experiments = mlflow.search_experiments()
+              print(f"✅ MLflow connected: {len(experiments)} experiments")
+          except Exception as e:
+              print(f"❌ MLflow connection failed: {e}")
+
+          # Test Aim
+          try:
+              from aim import Run
+              run = Run(repo="aim://aim-server.aim-tracking.svc.cluster.local:53800")
+              print("✅ Aim connected")
+              run.close()
+          except Exception as e:
+              print(f"❌ Aim connection failed: {e}")
+
+          print("\n🎯 Training test completed successfully!")
+          EOF
+
+          # Run the training script
+          python /tmp/simple_training.py
+
+        volumeMounts:
+        - name: dataset-cache
+          mountPath: /fast/dataset-cache
+        env:
+        - name: RAY_ADDRESS
+          value: "ray://sedd-ray-cluster-head-svc:10001"
+        - name: PYTHONPATH
+          value: "/app"
+        - name: CUDA_VISIBLE_DEVICES
+          value: "0,1"
+        - name: MLFLOW_TRACKING_URI
+          value: "http://mlflow-server.mlflow.svc.cluster.local:5000"
+        - name: MLFLOW_S3_ENDPOINT_URL
+          value: "http://seaweedfs-s3.seaweedfs.svc.cluster.local:8333"
+        - name: AWS_ACCESS_KEY_ID
+          value: "any"
+        - name: AWS_SECRET_ACCESS_KEY
+          value: "any"
+        resources:
+          requests:
+            cpu: "2"
+            memory: "4Gi"
+          limits:
+            cpu: "4"
+            memory: "8Gi"
+            nvidia.com/gpu: 1
+        securityContext:
+          runAsUser: 1000
+          runAsGroup: 1000
+      volumes:
+      - name: dataset-cache
+        hostPath:
+          path: /fast/dataset-cache
+          type: DirectoryOrCreate

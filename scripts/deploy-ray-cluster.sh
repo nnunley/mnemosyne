@@ -22,24 +22,26 @@ fi
 
 echo "✅ Connected to Kubernetes cluster"
 
-# Deploy using Kustomize
-echo "📦 Applying Kustomize configuration..."
-cd "$PROJECT_ROOT"
+# Deploy storage first (required for Ray package cache)
+echo "📦 Deploying Ray package cache storage..."
+kubectl apply -f k8s/ray-package-cache.yaml
 
-# Build and apply the configuration
-kubectl apply -k kustomize/base/
+# Create directory on host for local storage
+echo "📁 Creating package cache directory on host..."
+ssh <user>@<gpu-host> "sudo mkdir -p /opt/ray-packages && sudo chmod 755 /opt/ray-packages"
 
-echo "⏳ Waiting for Ray head to be ready..."
+# Deploy Ray cluster
+echo "📦 Deploying Ray cluster with optimized GPU allocation..."
+kubectl apply -f k8s/raycluster-gpu.yaml
+
+echo "⏳ Waiting for Ray cluster to be ready..."
 kubectl wait --namespace=ray-cluster \
-    --for=condition=available \
+    --for=condition=ready \
     --timeout=300s \
-    deployment/sedd-ray-head
+    raycluster/sedd-ray-cluster
 
-echo "⏳ Waiting for Ray workers to be ready..."
-kubectl wait --namespace=ray-cluster \
-    --for=condition=available \
-    --timeout=300s \
-    deployment/sedd-ray-worker-gpu
+echo "⏳ Checking worker group status..."
+kubectl get pods -n ray-cluster -l ray.io/cluster=sedd-ray-cluster
 
 # Check Ray cluster status
 echo "📊 Ray Cluster Status:"

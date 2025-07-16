@@ -39,6 +39,8 @@ dependencies = [
     "python-dotenv>=1.0.0",
     "wandb>=0.18.0",
     "tensorboard>=2.16.0",
+    "psutil>=7.0.0",
+    "gputil>=1.4.0",
 ]
 
 [project.optional-dependencies]

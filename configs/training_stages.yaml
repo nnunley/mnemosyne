@@ -1,0 +1,315 @@
+# Multi-Stage Training Configuration
+# Based on SmolLM3 insights for Mercury-SEDD diffusion model
+
+training_stages:
+  # Stage 1: Foundation Training (0T → 8T tokens proportionally scaled)
+  foundation:
+    name: "foundation"
+    description: "Basic pretraining following SmolLM3 Stage 1 mixture"
+    data_sources:
+      # Web Data (85% in SmolLM3)
+      - name: "fineweb_edu"
+        path: "HuggingFaceFW/fineweb-edu"
+        weight: 0.40
+        type: "web"
+        source: "huggingface"
+      - name: "fineweb2"
+        path: "HuggingFaceFW/fineweb2"
+        weight: 0.20
+        type: "web"
+        source: "huggingface"
+      - name: "dclm_baseline"
+        path: "mlfoundations/dclm-baseline-1.0"
+        weight: 0.15
+        type: "web"
+        source: "huggingface"
+
+      # Code Data (12% in SmolLM3)
+      - name: "the_stack_v2"
+        path: "bigcode/the-stack-v2-train-smol"
+        weight: 0.08
+        type: "code"
+        source: "huggingface"
+        languages: ["python", "javascript", "go", "rust", "java", "c++"]
+      - name: "starcoderdata"
+        path: "bigcode/starcoderdata"
+        weight: 0.04
+        type: "code"
+        source: "huggingface"
+        subset: "jupyter-notebooks-scripts-edu"
+
+      # Math Data (3% in SmolLM3)
+      - name: "finemath3plus"
+        path: "HuggingFaceMath/finemath3plus"
+        weight: 0.02
+        type: "math"
+        source: "huggingface"
+      - name: "infiwebmath3plus"
+        path: "HuggingFaceMath/infiwebmath3plus"
+        weight: 0.01
+        type: "math"
+        source: "huggingface"
+
+      # Multilingual (12% of web = ~10% total)
+      - name: "culture_x"
+        path: "uonlp/CulturaX"
+        weight: 0.10
+        type: "multilingual"
+        source: "huggingface"
+        languages: ["en", "es", "fr", "de", "zh", "ja", "ko", "ar", "ru", "pt"]
+
+    hyperparameters:
+      batch_size: 8
+      gradient_accumulation_steps: 4
+      learning_rate: 3e-4
+      warmup_steps: 1000
+      max_steps: 100_000
+      context_length: 256
+
+    optimizations:
+      use_gqa: false  # Start simple
+      gradient_checkpointing: true
+      mixed_precision: "fp16"
+
+  # Stage 2: Refinement (8T → 10T tokens proportionally scaled)
+  refinement:
+    name: "refinement"
+    description: "Enhanced quality following SmolLM3 Stage 2 mixture"
+    data_sources:
+      # Web Data (75% in SmolLM3)
+      - name: "fineweb_edu"
+        path: "HuggingFaceFW/fineweb-edu"
+        weight: 0.30
+        type: "web"
+        source: "huggingface"
+      - name: "fineweb2_hq"
+        path: "HuggingFaceFW/fineweb2-hq"
+        weight: 0.25
+        type: "web"
+        source: "huggingface"
+      - name: "dclm_baseline"
+        path: "mlfoundations/dclm-baseline-1.0"
+        weight: 0.10
+        type: "web"
+        source: "huggingface"
+
+      # Code Data (15% in SmolLM3)
+      - name: "the_stack_v2"
+        path: "bigcode/the-stack-v2-train-smol"
+        weight: 0.08
+        type: "code"
+        source: "huggingface"
+      - name: "stack_edu"
+        path: "bigcode/stack-edu"
+        weight: 0.05
+        type: "code"
+        source: "huggingface"
+        description: "Educational code content"
+      - name: "github_issues"
+        path: "bigcode/github-issues-filtered"
+        weight: 0.02
+        type: "code"
+        source: "huggingface"
+
+      # Math Data (10% in SmolLM3)
+      - name: "finemath4plus"
+        path: "HuggingFaceMath/finemath4plus"
+        weight: 0.04
+        type: "math"
+        source: "huggingface"
+      - name: "infiwebmath4plus"
+        path: "HuggingFaceMath/infiwebmath4plus"
+        weight: 0.03
+        type: "math"
+        source: "huggingface"
+      - name: "megamath"
+        path: "HuggingFaceMath/megamath"
+        weight: 0.03
+        type: "math"
+        source: "huggingface"
+        subset: "qwen_qa_pro_synthetic"
+
+      # Multilingual (12% of web = ~9% total)
+      - name: "culture_x"
+        path: "uonlp/CulturaX"
+        weight: 0.09
+        type: "multilingual"
+        source: "huggingface"
+
+      # Small amount of our original dataset
+      - name: "exercism_v2"
+        path: "datasets/exercism_v2"
+        weight: 0.01
+        type: "code"
+        description: "Our curated programming challenges"
+
+    hyperparameters:
+      batch_size: 4
+      gradient_accumulation_steps: 8
+      learning_rate: 1e-4
+      warmup_steps: 500
+      max_steps: 50_000
+      context_length: 512  # Extended from 256
+
+    optimizations:
+      use_gqa: true  # Enable GQA for efficiency
+      gradient_checkpointing: true
+      mixed_precision: "fp16"
+
+    special_features:
+      - "context_length_extension"
+      - "intra_document_masking"
+
+  # Stage 3: Specialization (10T → 11.1T tokens + reasoning)
+  specialization:
+    name: "specialization"
+    description: "Advanced training following SmolLM3 Stage 3 + diffusion specialization"
+    data_sources:
+      # Web Data (63% in SmolLM3)
+      - name: "fineweb_edu"
+        path: "HuggingFaceFW/fineweb-edu"
+        weight: 0.25
+        type: "web"
+        source: "huggingface"
+      - name: "fineweb2_hq"
+        path: "HuggingFaceFW/fineweb2-hq"
+        weight: 0.20
+        type: "web"
+        source: "huggingface"
+
+      # Code Data (24% in SmolLM3)
+      - name: "the_stack_v2"
+        path: "bigcode/the-stack-v2-train-smol"
+        weight: 0.12
+        type: "code"
+        source: "huggingface"
+      - name: "stack_edu"
+        path: "bigcode/stack-edu"
+        weight: 0.08
+        type: "code"
+        source: "huggingface"
+      - name: "stackexchange"
+        path: "HuggingFace/stackexchange-q-and-a"
+        weight: 0.04
+        type: "code"
+        source: "huggingface"
+
+      # Math & Reasoning Data (13% in SmolLM3)
+      - name: "open_math_reasoning"
+        path: "nvidia/OpenMathInstruct-1"
+        weight: 0.05
+        type: "math_reasoning"
+        source: "huggingface"
+      - name: "openthoughts3"
+        path: "HuggingFace/openthoughts3-1.2M"
+        weight: 0.04
+        type: "reasoning"
+        source: "huggingface"
+      - name: "llama_nemotron_post"
+        path: "nvidia/Llama-3.1-Nemotron-70B-Instruct-HF"
+        weight: 0.04
+        type: "reasoning"
+        source: "huggingface"
+        subset: "post_training_v1.1"
+
+      # Multilingual (12% of web = ~8% total)
+      - name: "culture_x"
+        path: "uonlp/CulturaX"
+        weight: 0.08
+        type: "multilingual"
+        source: "huggingface"
+
+      # Diffusion-Specific Data (10% for our specialization)
+      - name: "synthetic_diffusion"
+        path: "datasets/diffusion_sequences"
+        weight: 0.06
+        type: "synthetic"
+        description: "Generated diffusion training sequences"
+      - name: "curated_diffusion"
+        path: "datasets/hand_curated_diffusion"
+        weight: 0.03
+        type: "curated"
+        description: "Expert-curated diffusion examples"
+      - name: "exercism_v2"
+        path: "datasets/exercism_v2"
+        weight: 0.01
+        type: "code"
+        description: "Our programming challenges for code diffusion"
+
+    hyperparameters:
+      batch_size: 2
+      gradient_accumulation_steps: 16
+      learning_rate: 5e-5
+      warmup_steps: 200
+      max_steps: 20_000
+      context_length: 1024  # Further extended
+
+    optimizations:
+      use_gqa: true
+      gradient_checkpointing: true
+      mixed_precision: "bf16"  # Better for final quality
+
+    special_features:
+      - "mercury_parallel_generation"
+      - "sedd_score_entropy_loss"
+      - "tweedie_sampling_optimization"
+
+# Data Generation Pipeline
+synthetic_data_generation:
+  reasoning_chains:
+    generator_model: "gpt-4"
+    prompts_file: "prompts/reasoning_generation.txt"
+    num_samples: 50_000
+
+  diffusion_sequences:
+    generator_model: "claude-3-opus"
+    prompts_file: "prompts/diffusion_generation.txt"
+    num_samples: 20_000
+
+# Model Merging Strategy
+model_merging:
+  merge_after_stage_2:
+    base_model: "checkpoint/stage2_final"
+    merge_with: "checkpoint/stage1_best_perplexity"
+    merge_ratio: 0.7  # 70% stage2, 30% stage1
+
+  final_merge:
+    models:
+      - path: "checkpoint/stage3_final"
+        weight: 0.6
+      - path: "checkpoint/stage2_best_speed"
+        weight: 0.3
+      - path: "checkpoint/stage3_best_quality"
+        weight: 0.1
+
+# Evaluation Metrics per Stage
+evaluation:
+  foundation:
+    - perplexity
+    - token_accuracy
+    - generation_speed
+
+  refinement:
+    - perplexity
+    - reasoning_accuracy
+    - context_coherence
+    - mauve_score
+
+  specialization:
+    - diffusion_quality_metrics
+    - parallel_generation_efficiency
+    - score_entropy_convergence
+    - tweedie_sampling_accuracy
+
+# Resource Allocation (for our 2-GPU setup)
+resource_allocation:
+  gpu_assignment:
+    rtx_4070_ti: "training"  # 16GB VRAM
+    rtx_3090: "evaluation"   # 24GB VRAM
+
+  ray_config:
+    num_workers: 1
+    resources_per_worker:
+      gpu: 1
+      cpu: 8
+      memory: "32Gi"

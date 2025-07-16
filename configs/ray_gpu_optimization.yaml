@@ -1,0 +1,146 @@
+# Phase 2: GPU Memory Management Configuration
+# Optimized Ray settings for GPU memory efficiency
+
+ray_init_config:
+  # Object store memory (2GB for better GPU coordination)
+  object_store_memory: 2_147_483_648  # 2GB in bytes
+
+  # Plasma directory on fast storage
+  plasma_directory: "/tmp/plasma"
+
+  # Enable huge pages for better memory performance
+  huge_pages: true
+
+  # Ray configuration
+  runtime_env:
+    env_vars:
+      # CUDA memory settings
+      CUDA_VISIBLE_DEVICES: "0,1"
+      CUDA_LAUNCH_BLOCKING: "0"
+
+      # PyTorch CUDA settings
+      PYTORCH_CUDA_ALLOC_CONF: "max_split_size_mb:512,expandable_segments:True"
+
+      # NCCL settings for multi-GPU
+      NCCL_DEBUG: "INFO"
+      NCCL_SOCKET_IFNAME: "eth0"
+      NCCL_IB_DISABLE: "1"
+
+  # Dashboard settings
+  dashboard_host: "0.0.0.0"
+  dashboard_port: 8265
+
+  # Logging
+  logging_level: "INFO"
+  log_to_driver: false
+
+# GPU-specific worker configurations
+worker_configs:
+  # RTX 4070 Ti (16GB) - Training worker
+  training_worker:
+    resources:
+      gpu: 1
+      cpu: 8
+      memory: 32_000_000_000  # 32GB
+      custom_resources:
+        gpu_memory_gb: 16
+        gpu_type: "rtx_4070_ti"
+
+    ray_actor_options:
+      num_gpus: 1
+      max_restarts: 3
+      max_task_retries: 3
+
+    env_vars:
+      CUDA_VISIBLE_DEVICES: "0"
+      # Optimize for 16GB VRAM
+      PYTORCH_CUDA_ALLOC_CONF: "max_split_size_mb:256,expandable_segments:True"
+
+  # RTX 3090 (24GB) - Inference/Evaluation worker
+  inference_worker:
+    resources:
+      gpu: 1
+      cpu: 8
+      memory: 48_000_000_000  # 48GB
+      custom_resources:
+        gpu_memory_gb: 24
+        gpu_type: "rtx_3090"
+
+    ray_actor_options:
+      num_gpus: 1
+      max_restarts: 3
+      max_task_retries: 3
+
+    env_vars:
+      CUDA_VISIBLE_DEVICES: "1"
+      # Optimize for 24GB VRAM
+      PYTORCH_CUDA_ALLOC_CONF: "max_split_size_mb:512,expandable_segments:True"
+
+# Memory pool configurations
+memory_pools:
+  # Shared memory for data loading
+  data_loading_pool:
+    size_gb: 16
+    location: "/dev/shm"
+
+  # Model checkpoint pool
+  checkpoint_pool:
+    size_gb: 32
+    location: "/fast/checkpoints"
+
+  # Gradient accumulation pool
+  gradient_pool:
+    size_gb: 8
+    location: "/tmp/gradients"
+
+# Optimization strategies
+optimization_strategies:
+  # Gradient checkpointing settings
+  gradient_checkpointing:
+    enabled: true
+    checkpoint_every_n_layers: 4
+
+  # Mixed precision settings
+  mixed_precision:
+    enabled: true
+    backend: "amp"  # PyTorch AMP
+    opt_level: "O2"  # Mixed precision with FP16
+
+  # Memory efficiency
+  memory_efficiency:
+    gradient_accumulation_steps: 16
+    micro_batch_size: 2
+    activation_checkpointing: true
+    cpu_offload: false  # We have enough GPU memory
+
+  # Data loading optimization
+  data_loading:
+    num_workers: 4
+    pin_memory: true
+    prefetch_factor: 2
+    persistent_workers: true
+
+# Monitoring configuration
+monitoring:
+  # GPU metrics collection
+  gpu_metrics:
+    enabled: true
+    collection_interval: 10  # seconds
+    metrics:
+      - gpu_utilization
+      - gpu_memory_used
+      - gpu_memory_free
+      - gpu_temperature
+      - gpu_power_draw
+
+  # Memory profiling
+  memory_profiling:
+    enabled: true
+    profile_every_n_steps: 100
+    output_dir: "/tmp/memory_profiles"
+
+  # Performance alerts
+  alerts:
+    gpu_memory_threshold: 0.95  # Alert at 95% memory usage
+    gpu_temperature_threshold: 83  # Celsius
+    oom_prevention: true

@@ -286,3 +286,4 @@ quality_optimization/
 conversational_demo.py.bak
 CLAUDE.local.md
 temp_diffucoder/
+.aider*

@@ -1,0 +1,55 @@
+# Phase 2: Local Dataset Cache Storage
+# High-speed NVMe storage for active datasets
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: dataset-cache
+  labels:
+    type: local
+    app: training
+    performance: nvme
+spec:
+  capacity:
+    storage: 100Gi
+  accessModes:
+    - ReadWriteMany
+  storageClassName: fast-local
+  hostPath:
+    path: /fast/dataset-cache  # NVMe mount point
+  persistentVolumeReclaimPolicy: Retain
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+      - matchExpressions:
+        - key: kubernetes.io/hostname
+          operator: In
+          values:
+          - ndn-master
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: dataset-cache
+  namespace: ray-cluster
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: fast-local
+  resources:
+    requests:
+      storage: 100Gi
+  selector:
+    matchLabels:
+      type: local
+      performance: nvme
+---
+# StorageClass for fast local storage
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: fast-local
+provisioner: kubernetes.io/no-provisioner
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Retain
+parameters:
+  type: nvme-ssd

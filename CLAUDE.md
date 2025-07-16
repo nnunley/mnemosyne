@@ -119,6 +119,17 @@ Expected outcome: 25-75% perplexity reduction with 100-500+ tokens/sec generatio
   - No token expansion or specialized training data required
   - 3.5B model achieves 50B model performance through depth scaling
 
+### 8. SmolLM3: Multi-Stage Training and Architectural Innovations
+- **Blog Post**: https://huggingface.co/blog/smollm3
+- **Markdown**: `docs/SMOLLM3_TRAINING_INSIGHTS.md`
+- **Key Contributions**:
+  - 3-stage training pipeline with progressive data refinement
+  - Grouped Query Attention (GQA) for memory efficiency
+  - Synthetic data generation for specialized capabilities
+  - Context length extension mid-training
+  - Model merging to combine checkpoint strengths
+- **Relevance**: Direct application to Mercury-SEDD training pipeline
+
 ## Development Plan
 
 ### Integration Strategy
@@ -175,16 +186,17 @@ Expected outcome: 25-75% perplexity reduction with 100-500+ tokens/sec generatio
 ## Quick Commands
 
 ```bash
-# Deploy Ray cluster to Kubernetes
-./scripts/deploy-ray-cluster.sh
+# Deploy Ray cluster with KubeRay best practices (WORKING ✅)
+kubectl apply -f k8s/raycluster-official.yaml
 
-# GitOps deployment operations
-./argocd/deployment-ops.sh status
-./argocd/deployment-ops.sh deploy-ray
-./argocd/deployment-ops.sh snapshot "training-run-$(date +%Y%m%d)"
+# Test Ray cluster connectivity
+ray job submit --address http://<gpu-host>:31265 -- echo "Hello Ray"
 
-# Launch GPU training
-./launch_sedd_gpu.sh
+# Access Ray dashboard
+open http://<gpu-host>:31265
+
+# Deploy full Phase 1 architecture fixes
+./scripts/apply-phase1-fixes.sh
 
 # Setup networking (auto-detects Ray services)
 python scripts/setup_networking.py
@@ -196,7 +208,7 @@ python scripts/train_titans.py --config configs/mnemosyne_balanced.yaml
 python generate.py --sampling=tweedie --steps=100
 
 # Cleanup Ray cluster
-./scripts/cleanup-ray-cluster.sh
+kubectl delete raycluster sedd-ray-cluster -n ray-cluster
 ```
 
 ## Performance Targets
@@ -215,13 +227,14 @@ python generate.py --sampling=tweedie --steps=100
 - **Alternative Tools**: Buildah/Podman on Linux workstation as fallback
 
 ### Distributed Computing
-- **Ray Cluster**: Deployed via Kustomize in Kubernetes
-  - Head node: 4 CPUs, 8GB RAM (sedd-ray-head-service)
-  - GPU workers: 2x NVIDIA GPUs (RTX 4070 Ti + RTX 3090)
-  - External access via NodePort (30001 for client, 30265 for dashboard)
-  - Managed through ./scripts/deploy-ray-cluster.sh
-- **Python Version**: 3.13 for all components
-- **Base Image**: python:3.13-slim
+- **Ray Cluster**: KubeRay operator with official best practices ✅
+  - Ray Version: 2.47.1 (matches local development)
+  - Head node: 4 CPUs, 8GB RAM, auto-scaling enabled
+  - GPU workers: Auto-scaling 0-1 workers with NVIDIA GPU support
+  - External access via NodePort (31001 for client, 31265 for dashboard)
+  - **STATUS**: WORKING - Package upload timeouts resolved
+- **Python Version**: 3.11 (Ray cluster) / 3.13 (local development)
+- **Configuration**: `k8s/raycluster-official.yaml` following KubeRay docs
 
 ### Storage Architecture
 - **Primary Storage**: SeaweedFS (S3-compatible)

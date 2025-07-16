@@ -12,12 +12,13 @@ import sys
 from pathlib import Path
 
 # Add src to path
-sys.path.append(str(Path(__file__).parent.parent / "src"))
+sys.path.append(str(Path(__file__).parent.parent))
 
 import torch
-from config.simplified_config import SimplifiedConfig, convert_legacy_config
-from models.components import create_model_from_config
-from models.refactored_sedd import create_sedd_model
+
+from src.config.simplified_config import SimplifiedConfig, convert_legacy_config
+from src.models.components import create_model_from_config
+from src.models.refactored_sedd import create_sedd_model
 
 
 def demo_preset_loading():

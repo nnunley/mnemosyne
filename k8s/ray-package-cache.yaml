@@ -1,0 +1,39 @@
+# Ray Package Cache Storage
+# Fixes Ray package upload timeouts by providing local storage
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: ray-package-cache
+  labels:
+    type: local
+    app: ray
+spec:
+  capacity:
+    storage: 20Gi
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-storage
+  hostPath:
+    path: /opt/ray-packages
+  persistentVolumeReclaimPolicy: Retain
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ray-package-cache
+  namespace: ray-cluster
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-storage
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: local-storage
+provisioner: kubernetes.io/no-provisioner
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Retain

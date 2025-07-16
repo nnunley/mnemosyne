@@ -1,0 +1,39 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: cache-test
+  namespace: ray-cluster
+spec:
+  containers:
+  - name: test
+    image: python:3.11-slim
+    command: ["sleep", "infinity"]
+    volumeMounts:
+    - name: code
+      mountPath: /code
+    - name: dataset-cache
+      mountPath: /fast/dataset-cache
+    env:
+    - name: HF_HOME
+      value: /fast/dataset-cache/huggingface
+    - name: TRANSFORMERS_CACHE
+      value: /fast/dataset-cache/transformers
+    resources:
+      requests:
+        cpu: 2
+        memory: 8Gi
+      limits:
+        cpu: 4
+        memory: 16Gi
+  volumes:
+  - name: code
+    hostPath:
+      path: /home/ndn/development/diffusion_model
+      type: Directory
+  - name: dataset-cache
+    hostPath:
+      path: /fast/dataset-cache
+      type: Directory
+  nodeSelector:
+    kubernetes.io/hostname: as6604t-b9cb
+  restartPolicy: Never

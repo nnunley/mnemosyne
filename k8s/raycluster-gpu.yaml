@@ -11,6 +11,10 @@ spec:
       block: 'true'
     template:
       spec:
+        volumes:
+        - name: ray-packages
+          persistentVolumeClaim:
+            claimName: ray-package-cache
         containers:
         - name: ray-head
           image: rayproject/ray:2.35.0-py311
@@ -28,6 +32,9 @@ spec:
             name: dashboard
           - containerPort: 10001
             name: client
+          volumeMounts:
+          - name: ray-packages
+            mountPath: /tmp/ray-packages
           env:
           - name: RAY_enable_autoscaler
             value: "0"
@@ -40,6 +47,7 @@ spec:
       block: 'true'
     template:
       spec:
+        runtimeClassName: nvidia
         containers:
         - name: ray-worker
           image: rayproject/ray:2.35.0-py311-gpu
