@@ -1,0 +1,18 @@
+# Research configuration - balanced for experimentation
+model:
+  type: sedd
+  size: medium
+  use_flash_attention: true
+  use_rotary: true
+
+training:
+  profile: balanced
+  max_steps: 100000
+  val_interval: 1000
+
+runtime:
+  mode: ray
+  device: auto
+  use_mlflow: true
+  use_wandb: false
+  experiment_name: sedd_research

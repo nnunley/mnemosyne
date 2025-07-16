@@ -1,0 +1,16 @@
+# Debug configuration - for quick testing
+model:
+  type: sedd
+  size: small
+  dropout: 0.1
+
+training:
+  profile: fast
+  max_steps: 100
+  val_interval: 50
+
+runtime:
+  mode: local
+  device: auto
+  use_mlflow: false
+  experiment_name: debug_test
