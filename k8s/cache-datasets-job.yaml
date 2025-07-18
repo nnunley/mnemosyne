@@ -1,0 +1,190 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: dataset-cache-pvc
+  namespace: ray-cluster
+spec:
+  accessModes:
+  - ReadWriteMany
+  resources:
+    requests:
+      storage: 100Gi
+  storageClassName: local-path
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: cache-smollm3-datasets
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      volumes:
+      - name: cache-volume
+        persistentVolumeClaim:
+          claimName: dataset-cache-pvc
+      containers:
+      - name: cacher
+        image: rayproject/ray:2.47.1-py311
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          set -e
+          echo "🚀 Starting SmolLM3 dataset caching..."
+
+          # Install dependencies
+          pip install datasets transformers boto3 pyarrow tqdm
+
+          # Create cache script
+          cat > /tmp/cache_datasets.py << 'SCRIPT_EOF'
+          import os
+          import json
+          import numpy as np
+          from pathlib import Path
+          from tqdm import tqdm
+          from datasets import load_dataset
+          from transformers import AutoTokenizer
+          import pyarrow.parquet as pq
+          import pyarrow as pa
+          import logging
+
+          logging.basicConfig(level=logging.INFO)
+          logger = logging.getLogger(__name__)
+
+          # Configuration
+          CACHE_DIR = "/data/cache/smollm3_stage1"
+          MAX_SEQ_LENGTH = 512
+          CHUNK_SIZE = 10000
+
+          # Ensure cache directory exists
+          Path(CACHE_DIR).mkdir(parents=True, exist_ok=True)
+
+          # Initialize tokenizer
+          tokenizer = AutoTokenizer.from_pretrained("gpt2")
+          if tokenizer.pad_token is None:
+              tokenizer.pad_token = tokenizer.eos_token
+
+          def create_synthetic_dataset(name, dataset_type, num_samples):
+              """Create synthetic dataset for testing."""
+              logger.info(f"Creating synthetic {dataset_type} dataset: {name} ({num_samples} samples)")
+
+              cache_subdir = Path(CACHE_DIR) / name
+              cache_subdir.mkdir(exist_ok=True)
+
+              # Generate synthetic data based on type
+              if dataset_type == "web":
+                  texts = [
+                      f"This is a comprehensive guide to topic {i}. "
+                      f"It covers fundamental concepts and practical applications. "
+                      f"Understanding this topic is essential for practitioners."
+                      for i in range(num_samples)
+                  ]
+              elif dataset_type == "code":
+                  texts = [
+                      f"def function_{i}(x):\n    '''Process input {i}'''\n    return x * {i}"
+                      for i in range(num_samples)
+                  ]
+              else:  # math
+                  texts = [
+                      f"Theorem {i}: Let x be a real number. Then x^2 >= 0. "
+                      f"Proof: This follows from the properties of real numbers."
+                      for i in range(num_samples)
+                  ]
+
+              # Process in chunks
+              chunk_id = 0
+              for i in range(0, num_samples, CHUNK_SIZE):
+                  chunk_texts = texts[i:i + CHUNK_SIZE]
+
+                  # Tokenize
+                  tokens = tokenizer(
+                      chunk_texts,
+                      truncation=True,
+                      max_length=MAX_SEQ_LENGTH,
+                      padding="max_length",
+                      return_tensors="np"
+                  )
+
+                  # Save as parquet
+                  df_data = {
+                      "input_ids": tokens["input_ids"].tolist(),
+                      "attention_mask": tokens["attention_mask"].tolist(),
+                      "dataset": [name] * len(chunk_texts),
+                      "original_length": [len(t) for t in chunk_texts]
+                  }
+
+                  table = pa.table(df_data)
+                  parquet_path = cache_subdir / f"chunk_{chunk_id:06d}.parquet"
+                  pq.write_table(table, parquet_path)
+
+                  logger.info(f"Saved chunk {chunk_id} with {len(chunk_texts)} samples to {parquet_path}")
+                  chunk_id += 1
+
+          # Create datasets following SmolLM3 distribution
+          datasets = [
+              # Web (85%)
+              ("fineweb-edu", "web", 40000),      # 40%
+              ("fineweb-2", "web", 20000),        # 20%
+              ("dclm", "web", 15000),             # 15%
+              ("culturax", "web", 10000),         # 10%
+              # Code (12%)
+              ("the-stack-v2", "code", 8000),     # 8%
+              ("starcoder", "code", 4000),        # 4%
+              # Math (3%)
+              ("finemath", "math", 2000),         # 2%
+              ("infiwebmath", "math", 1000),      # 1%
+          ]
+
+          total_samples = 0
+          for name, dtype, samples in datasets:
+              create_synthetic_dataset(name, dtype, samples)
+              total_samples += samples
+
+          # Save metadata
+          metadata = {
+              "total_samples": total_samples,
+              "datasets": datasets,
+              "tokenizer": "gpt2",
+              "max_seq_length": MAX_SEQ_LENGTH,
+              "chunk_size": CHUNK_SIZE,
+              "cache_version": "1.0"
+          }
+
+          metadata_path = Path(CACHE_DIR) / "metadata.json"
+          with open(metadata_path, "w") as f:
+              json.dump(metadata, f, indent=2)
+
+          logger.info(f"✅ Caching complete! Total samples: {total_samples}")
+          logger.info(f"📁 Cache location: {CACHE_DIR}")
+          SCRIPT_EOF
+
+          # Run the caching script
+          python /tmp/cache_datasets.py
+
+          # List cache contents
+          echo "📊 Cache contents:"
+          find /data/cache -name "*.parquet" | head -20
+          du -sh /data/cache/smollm3_stage1
+
+          echo "✅ Dataset caching complete!"
+
+        volumeMounts:
+        - name: cache-volume
+          mountPath: /data/cache
+
+        resources:
+          requests:
+            cpu: "4"
+            memory: "16Gi"
+          limits:
+            cpu: "8"
+            memory: "32Gi"
+
+        env:
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        - name: HF_HOME
+          value: "/data/cache/huggingface"
+        - name: TRANSFORMERS_CACHE
+          value: "/data/cache/huggingface"

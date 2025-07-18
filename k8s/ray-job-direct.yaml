@@ -1,0 +1,57 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ray-job-direct
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: ray-job
+        image: rayproject/ray:2.47.1-py311
+        command:
+        - ray
+        - job
+        - submit
+        - --address
+        - http://sedd-ray-cluster-optimized-head-svc:8265
+        - --runtime-env-json
+        - '{"pip": ["torch", "mlflow"], "env_vars": {"MLFLOW_TRACKING_URI": "http://mlflow-server.mlflow.svc.cluster.local:5000"}}'
+        - --
+        - python
+        - -c
+        - |
+          import ray
+          print(f"Ray version: {ray.__version__}")
+          print(f"Ray initialized: {ray.is_initialized()}")
+          print(f"Available resources: {ray.available_resources()}")
+
+          import torch
+          import mlflow
+
+          mlflow.set_experiment("ray-driver-test")
+
+          @ray.remote
+          def gpu_test():
+              return {
+                  "cuda_available": torch.cuda.is_available(),
+                  "device_count": torch.cuda.device_count() if torch.cuda.is_available() else 0,
+                  "node": ray.get_runtime_context().get_node_id()
+              }
+
+          with mlflow.start_run():
+              mlflow.log_param("test_type", "ray_driver")
+              mlflow.log_param("ray_version", ray.__version__)
+
+              # Run on multiple nodes
+              results = ray.get([gpu_test.remote() for _ in range(4)])
+
+              for i, result in enumerate(results):
+                  print(f"Task {i}: {result}")
+                  mlflow.log_metric("cuda_available", float(result["cuda_available"]), step=i)
+
+              print("✅ Ray driver job completed!")
+        env:
+        - name: PYTHONUNBUFFERED
+          value: "1"

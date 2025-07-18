@@ -1,0 +1,62 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ray-job-success
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: ray-job
+        image: rayproject/ray:2.47.1-py311
+        command:
+        - ray
+        - job
+        - submit
+        - --address
+        - http://sedd-ray-cluster-optimized-head-svc:8265
+        - --
+        - python
+        - -c
+        - |
+          import ray
+          import os
+          from datetime import datetime
+
+          print(f"🚀 Ray Job Started at {datetime.now()}")
+          print(f"Ray version: {ray.__version__}")
+
+          # Define a simple Ray task
+          @ray.remote
+          def process_data(i):
+              import time
+              import socket
+              time.sleep(0.1)  # Simulate work
+              return {
+                  "task_id": i,
+                  "timestamp": datetime.now().isoformat(),
+                  "hostname": socket.gethostname(),
+                  "node_id": ray.get_runtime_context().get_node_id()[:8]
+              }
+
+          # Submit tasks
+          print("\n📊 Submitting 20 tasks to Ray cluster...")
+          futures = [process_data.remote(i) for i in range(20)]
+
+          # Get results
+          results = ray.get(futures)
+
+          # Print summary
+          nodes = set(r["node_id"] for r in results)
+          print(f"\n✅ Processed {len(results)} tasks across {len(nodes)} nodes")
+
+          for node in nodes:
+              node_tasks = [r for r in results if r["node_id"] == node]
+              print(f"   Node {node}: {len(node_tasks)} tasks")
+
+          print(f"\n🎉 Ray job completed successfully!")
+          print(f"🔗 View in Ray dashboard: http://<gpu-host>:31266")
+        env:
+        - name: PYTHONUNBUFFERED
+          value: "1"

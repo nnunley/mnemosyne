@@ -18,6 +18,7 @@ Usage:
 
 import argparse
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -28,6 +29,16 @@ sys.path.append(str(PROJECT_ROOT))
 from src.config.training_config import validate_and_load_config
 from src.training.strategies import create_strategy
 from src.training.trainer import SEDDTrainer
+
+# Setup monitoring environment variables
+os.environ["MLFLOW_TRACKING_URI"] = os.environ.get(
+    "MLFLOW_TRACKING_URI", "http://mlflow-server.mlflow.svc.cluster.local:5000"
+)
+os.environ["MLFLOW_S3_ENDPOINT_URL"] = os.environ.get(
+    "MLFLOW_S3_ENDPOINT_URL", "http://seaweedfs-s3.seaweedfs.svc.cluster.local:8333"
+)
+os.environ["AWS_ACCESS_KEY_ID"] = os.environ.get("AWS_ACCESS_KEY_ID", "any")
+os.environ["AWS_SECRET_ACCESS_KEY"] = os.environ.get("AWS_SECRET_ACCESS_KEY", "any")
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
@@ -40,9 +51,19 @@ def setup_ray_environment(config):
     try:
         import ray
 
-        # Initialize Ray with cluster address
-        logger.info(f"🔗 Connecting to Ray cluster: {config.ray.address}")
-        ray.init(address=config.ray.address)
+        # Check if already initialized
+        if ray.is_initialized():
+            logger.info("✅ Ray already initialized")
+        else:
+            # Try environment variable first, then config
+            ray_address = os.environ.get("RAY_ADDRESS", config.ray.address)
+
+            # If address is "auto", try to detect from K8s service
+            if ray_address == "auto":
+                ray_address = "ray://sedd-ray-cluster-head-svc:10001"
+
+            logger.info(f"🔗 Connecting to Ray cluster: {ray_address}")
+            ray.init(address=ray_address)
 
         # Show cluster resources
         resources = ray.cluster_resources()
@@ -60,6 +81,22 @@ def setup_ray_environment(config):
 
     except Exception as e:
         logger.error(f"❌ Failed to connect to Ray cluster: {e}")
+        # Try alternative addresses
+        alt_addresses = [
+            "ray://sedd-ray-cluster-head-svc.ray-cluster.svc.cluster.local:10001",
+            "ray://<gpu-host>:31001",
+            os.environ.get("RAY_ADDRESS", None),
+        ]
+
+        for addr in alt_addresses:
+            if addr:
+                try:
+                    logger.info(f"🔄 Trying alternative address: {addr}")
+                    ray.init(address=addr)
+                    return True
+                except:
+                    continue
+
         return False
 
 
@@ -252,6 +289,15 @@ Examples:
             result = run_ray_training(config)
 
         logger.info("🎉 Training completed successfully!")
+
+        # Display monitoring dashboards
+        logger.info("\n📊 Check your metrics at:")
+        logger.info(f"  - Ray Dashboard: http://<gpu-host>:31265")
+        logger.info(f"  - MLflow: http://<gpu-host>:30500")
+        logger.info(f"  - Grafana: http://<gpu-host>:30030")
+        if os.environ.get("WANDB_API_KEY"):
+            logger.info(f"  - Weights & Biases: https://wandb.ai/")
+
         return 0
 
     except KeyboardInterrupt:

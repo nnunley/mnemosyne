@@ -1,0 +1,107 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: sedd-training-fixed
+  namespace: ray-cluster
+spec:
+  template:
+    metadata:
+      labels:
+        app: sedd-training
+        version: fixed
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: trainer
+        image: rayproject/ray:2.47.1-py311
+        imagePullPolicy: IfNotPresent
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          # Install dependencies
+          pip install --no-cache-dir torch transformers datasets accelerate mlflow einops
+
+          # Create a simple training script without Aim
+          cat > /tmp/train_simple.py << 'EOF'
+          import ray
+          import torch
+          import os
+          from transformers import GPT2Config, GPT2LMHeadModel
+          import mlflow
+
+          # Initialize Ray
+          print("🔄 Connecting to Ray cluster...")
+          ray.init(address=os.getenv("RAY_ADDRESS", "auto"))
+
+          # Initialize MLflow only
+          mlflow.set_tracking_uri(os.getenv("MLFLOW_TRACKING_URI"))
+          mlflow.set_experiment("sedd-simple-test")
+
+          print("🚀 Starting SEDD training run")
+          print(f"Ray cluster resources: {ray.cluster_resources()}")
+
+          # Simple SEDD-style model for testing
+          config = GPT2Config(
+              vocab_size=50257,
+              n_positions=256,
+              n_embd=768,
+              n_layer=6,
+              n_head=12
+          )
+          model = GPT2LMHeadModel(config)
+
+          print(f"Model parameters: {sum(p.numel() for p in model.parameters()):,}")
+
+          # Log to MLflow
+          with mlflow.start_run() as run:
+              mlflow.log_param("model_type", "sedd-gpt2")
+              mlflow.log_param("num_params", sum(p.numel() for p in model.parameters()))
+              mlflow.log_param("num_layers", 6)
+              mlflow.log_param("hidden_size", 768)
+
+              print(f"MLflow Run ID: {run.info.run_id}")
+              print(f"MLflow Tracking URI: {mlflow.get_tracking_uri()}")
+
+              # Simple training loop
+              optimizer = torch.optim.AdamW(model.parameters(), lr=1e-4)
+
+              for step in range(10):
+                  # Dummy data
+                  batch_size = 4
+                  seq_length = 128
+                  input_ids = torch.randint(0, 50257, (batch_size, seq_length))
+                  labels = input_ids.clone()
+
+                  # Forward pass
+                  outputs = model(input_ids=input_ids, labels=labels)
+                  loss = outputs.loss
+
+                  # Backward
+                  loss.backward()
+                  optimizer.step()
+                  optimizer.zero_grad()
+
+                  print(f"Step {step}: loss = {loss.item():.4f}")
+                  mlflow.log_metric("loss", loss.item(), step=step)
+                  mlflow.log_metric("perplexity", torch.exp(loss).item(), step=step)
+
+          print("✅ Training completed successfully!")
+          print(f"View results at: {os.getenv('MLFLOW_TRACKING_URI')}")
+          EOF
+
+          # Run the training
+          python /tmp/train_simple.py
+        env:
+        - name: RAY_ADDRESS
+          value: "ray://sedd-ray-cluster-optimized-head-svc.ray-cluster.svc.cluster.local:10001"
+        - name: MLFLOW_TRACKING_URI
+          value: "http://mlflow-server.mlflow.svc.cluster.local:5000"
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        resources:
+          requests:
+            memory: "2Gi"
+            cpu: "1"
+          limits:
+            memory: "4Gi"
+            cpu: "2"

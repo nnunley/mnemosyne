@@ -1,0 +1,161 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: sedd-foundation-training
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      runtimeClassName: nvidia
+      containers:
+      - name: trainer
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: ["ray", "job", "submit"]
+        args:
+        - "--address"
+        - "http://sedd-ray-gpu-minimal-service:8265"
+        - "--runtime-env-json"
+        - |
+          {
+            "pip": [
+              "torch", "transformers", "datasets", "mlflow", "boto3",
+              "numpy", "tqdm", "pandas", "seaborn", "matplotlib"
+            ],
+            "env_vars": {
+              "SEAWEEDFS_S3_ENDPOINT": "http://seaweedfs-s3-external.seaweedfs.svc.cluster.local:8333",
+              "MLFLOW_TRACKING_URI": "http://mlflow-server.mlflow.svc.cluster.local:5000",
+              "PYTHONPATH": "/app"
+            }
+          }
+        - "--"
+        - "python"
+        - "/app/scripts/train_sedd_foundation.py"
+        - "--config"
+        - "/app/configs/sedd_foundation_phase1.json"
+        resources:
+          requests:
+            cpu: "2"
+            memory: "8Gi"
+            nvidia.com/gpu: 1
+          limits:
+            cpu: "4"
+            memory: "16Gi"
+            nvidia.com/gpu: 1
+        volumeMounts:
+        - name: code
+          mountPath: /app
+        - name: config
+          mountPath: /app/configs
+        - name: scripts
+          mountPath: /app/scripts
+        env:
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        - name: CUDA_VISIBLE_DEVICES
+          value: "0"
+      volumes:
+      - name: code
+        configMap:
+          name: sedd-code
+      - name: config
+        configMap:
+          name: sedd-config
+      - name: scripts
+        configMap:
+          name: sedd-scripts
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sedd-code
+  namespace: ray-cluster
+data:
+  # We'll need to package the source code here
+  # For now, this is a placeholder
+  __init__.py: |
+    # SEDD source code
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sedd-config
+  namespace: ray-cluster
+data:
+  sedd_foundation_phase1.json: |
+    {
+        "model_type": "sedd_foundation",
+        "training_phase": "foundation",
+
+        "model_config": {
+            "hidden_size": 768,
+            "num_layers": 12,
+            "num_heads": 12,
+            "intermediate_size": 3072,
+            "max_sequence_length": 512,
+            "vocab_size": 50257,
+            "num_timesteps": 1000,
+            "dropout": 0.1,
+            "use_gqa": true,
+            "num_kv_heads": 4
+        },
+
+        "training_config": {
+            "num_epochs": 20,
+            "batch_size": 8,
+            "learning_rate": 1e-4,
+            "weight_decay": 0.01,
+            "gradient_clip": 1.0,
+            "warmup_steps": 1000,
+            "checkpoint_every": 1000,
+            "eval_every": 500,
+            "log_every": 100
+        },
+
+        "dataset_config": {
+            "languages": [
+                "python", "javascript", "typescript", "java", "go",
+                "rust", "cpp", "c", "ruby", "php"
+            ],
+            "max_samples_per_language": 1000,
+            "validation_split": 0.1,
+            "test_split": 0.05
+        },
+
+        "smollm_phase1_config": {
+            "phase": "foundation",
+            "focus": "broad_knowledge",
+            "data_quality": "mixed",
+            "curriculum": "uniform",
+            "objective": "next_token_prediction_with_diffusion"
+        },
+
+        "ar_adaptation_config": {
+            "enable_shift": true,
+            "annealing_steps": 100000,
+            "annealing_schedule": "linear",
+            "preserve_ar_knowledge": true
+        },
+
+        "optimization": {
+            "mixed_precision": true,
+            "gradient_accumulation_steps": 4,
+            "num_workers": 4,
+            "pin_memory": true
+        },
+
+        "device": "cuda",
+        "seed": 42,
+        "experiment_name": "sedd_foundation_phase1"
+    }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sedd-scripts
+  namespace: ray-cluster
+data:
+  # We'll need to include the training script here
+  # For now, this is a placeholder
+  train_sedd_foundation.py: |
+    # Training script content

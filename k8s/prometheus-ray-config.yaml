@@ -1,0 +1,35 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-ray-config
+  namespace: monitoring
+  labels:
+    app: prometheus
+data:
+  ray-scrape-config.yml: |
+    # Ray cluster metrics scraping configuration
+    global:
+      scrape_interval: 15s
+      evaluation_interval: 15s
+
+    scrape_configs:
+    - job_name: 'ray-cluster'
+      scrape_interval: 10s
+      static_configs:
+      - targets: ['sedd-ray-metrics.ray-cluster.svc.cluster.local:8080']
+      metrics_path: /metrics
+      scheme: http
+
+    - job_name: 'ray-dashboard'
+      scrape_interval: 30s
+      static_configs:
+      - targets: ['sedd-ray-cluster-optimized-head.ray-cluster.svc.cluster.local:8265']
+      metrics_path: /api/metrics
+      scheme: http
+
+    - job_name: 'mlflow-metrics'
+      scrape_interval: 30s
+      static_configs:
+      - targets: ['mlflow-server.mlflow.svc.cluster.local:5000']
+      metrics_path: /metrics
+      scheme: http

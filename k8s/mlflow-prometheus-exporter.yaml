@@ -1,0 +1,216 @@
+# MLflow Prometheus Exporter
+# This would expose MLflow metrics to Prometheus for Grafana visualization
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mlflow-exporter-script
+  namespace: monitoring
+data:
+  mlflow_exporter.py: |
+    #!/usr/bin/env python3
+    """
+    MLflow Prometheus Exporter
+    Exposes MLflow experiment metrics as Prometheus metrics
+    """
+    import os
+    import time
+    import mlflow
+    from prometheus_client import start_http_server, Gauge, Counter, Info
+    from mlflow.tracking import MlflowClient
+    from datetime import datetime, timedelta
+
+    # Configuration
+    MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "http://mlflow-server.mlflow.svc.cluster.local:5000")
+    EXPORTER_PORT = int(os.getenv("EXPORTER_PORT", "8000"))
+    REFRESH_INTERVAL = int(os.getenv("REFRESH_INTERVAL", "30"))  # seconds
+
+    # Initialize MLflow client
+    mlflow.set_tracking_uri(MLFLOW_TRACKING_URI)
+    client = MlflowClient()
+
+    # Define Prometheus metrics
+    experiment_run_count = Gauge('mlflow_experiment_run_count', 'Number of runs per experiment', ['experiment_name', 'experiment_id'])
+    run_status = Gauge('mlflow_run_status', 'Run status (1=RUNNING, 2=SCHEDULED, 3=FINISHED, 4=FAILED)', ['run_id', 'experiment_name'])
+    run_duration = Gauge('mlflow_run_duration_seconds', 'Run duration in seconds', ['run_id', 'experiment_name'])
+
+    # Training metrics
+    train_loss = Gauge('mlflow_train_loss', 'Training loss', ['run_id', 'experiment_name'])
+    train_accuracy = Gauge('mlflow_train_accuracy', 'Training accuracy', ['run_id', 'experiment_name'])
+    perplexity = Gauge('mlflow_perplexity', 'Model perplexity', ['run_id', 'experiment_name'])
+    learning_rate = Gauge('mlflow_learning_rate', 'Learning rate', ['run_id', 'experiment_name'])
+
+    # Model metrics
+    total_parameters = Gauge('mlflow_model_parameters', 'Total model parameters', ['run_id', 'experiment_name'])
+
+    def get_run_status_value(status):
+        """Convert MLflow status to numeric value"""
+        status_map = {
+            "RUNNING": 1,
+            "SCHEDULED": 2,
+            "FINISHED": 3,
+            "FAILED": 4,
+            "KILLED": 5
+        }
+        return status_map.get(status, 0)
+
+    def collect_metrics():
+        """Collect metrics from MLflow and update Prometheus metrics"""
+        try:
+            # Get all experiments
+            experiments = client.search_experiments()
+
+            for exp in experiments:
+                exp_name = exp.name
+                exp_id = exp.experiment_id
+
+                # Count runs per experiment
+                runs = client.search_runs(experiment_ids=[exp_id])
+                experiment_run_count.labels(
+                    experiment_name=exp_name,
+                    experiment_id=exp_id
+                ).set(len(runs))
+
+                # Get recent runs (last 24 hours)
+                recent_runs = client.search_runs(
+                    experiment_ids=[exp_id],
+                    filter_string=f"created >= {int((datetime.now() - timedelta(days=1)).timestamp() * 1000)}"
+                )
+
+                for run in recent_runs.itertuples():
+                    run_id = run.run_id
+
+                    # Run status
+                    run_status.labels(
+                        run_id=run_id,
+                        experiment_name=exp_name
+                    ).set(get_run_status_value(run.status))
+
+                    # Run duration
+                    if hasattr(run, 'end_time') and run.end_time and hasattr(run, 'start_time') and run.start_time:
+                        duration = (run.end_time - run.start_time) / 1000.0  # Convert to seconds
+                        run_duration.labels(
+                            run_id=run_id,
+                            experiment_name=exp_name
+                        ).set(duration)
+
+                    # Training metrics
+                    metrics = run.data.metrics if hasattr(run.data, 'metrics') else {}
+
+                    if 'train_loss' in metrics:
+                        train_loss.labels(run_id=run_id, experiment_name=exp_name).set(metrics['train_loss'])
+
+                    if 'token_accuracy' in metrics:
+                        train_accuracy.labels(run_id=run_id, experiment_name=exp_name).set(metrics['token_accuracy'])
+
+                    if 'perplexity' in metrics:
+                        perplexity.labels(run_id=run_id, experiment_name=exp_name).set(metrics['perplexity'])
+
+                    if 'learning_rate' in metrics:
+                        learning_rate.labels(run_id=run_id, experiment_name=exp_name).set(metrics['learning_rate'])
+
+                    # Model parameters
+                    params = run.data.params if hasattr(run.data, 'params') else {}
+                    if 'total_parameters' in params:
+                        total_parameters.labels(run_id=run_id, experiment_name=exp_name).set(float(params['total_parameters']))
+
+            print(f"[{datetime.now()}] Metrics updated successfully")
+
+        except Exception as e:
+            print(f"[{datetime.now()}] Error collecting metrics: {e}")
+
+    def main():
+        """Main exporter loop"""
+        # Start Prometheus metrics server
+        start_http_server(EXPORTER_PORT)
+        print(f"MLflow Prometheus Exporter started on port {EXPORTER_PORT}")
+        print(f"MLflow tracking URI: {MLFLOW_TRACKING_URI}")
+
+        # Main loop
+        while True:
+            collect_metrics()
+            time.sleep(REFRESH_INTERVAL)
+
+    if __name__ == "__main__":
+        main()
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mlflow-exporter
+  namespace: monitoring
+  labels:
+    app: mlflow-exporter
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mlflow-exporter
+  template:
+    metadata:
+      labels:
+        app: mlflow-exporter
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+      - name: exporter
+        image: python:3.11-slim
+        command: ["sh", "-c"]
+        args:
+        - |
+          pip install mlflow prometheus-client &&
+          python /app/mlflow_exporter.py
+        env:
+        - name: MLFLOW_TRACKING_URI
+          value: "http://mlflow-server.mlflow.svc.cluster.local:5000"
+        - name: EXPORTER_PORT
+          value: "8000"
+        - name: REFRESH_INTERVAL
+          value: "30"
+        ports:
+        - containerPort: 8000
+          name: metrics
+        volumeMounts:
+        - name: script
+          mountPath: /app
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+      volumes:
+      - name: script
+        configMap:
+          name: mlflow-exporter-script
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mlflow-exporter
+  namespace: monitoring
+  labels:
+    app: mlflow-exporter
+spec:
+  selector:
+    app: mlflow-exporter
+  ports:
+  - port: 8000
+    targetPort: 8000
+    name: metrics
+---
+# Add to Prometheus scrape config
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-mlflow-scrape
+  namespace: monitoring
+data:
+  mlflow-scrape.yml: |
+    - job_name: 'mlflow-exporter'
+      static_configs:
+      - targets: ['mlflow-exporter.monitoring.svc.cluster.local:8000']
+      scrape_interval: 30s

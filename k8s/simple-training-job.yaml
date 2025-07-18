@@ -1,0 +1,129 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: simple-sedd-training
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: trainer
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: ["ray", "job", "submit"]
+        args:
+        - "--address"
+        - "http://sedd-ray-training-service:8265"
+        - "--runtime-env-json"
+        - '{"pip": ["torch", "mlflow", "numpy"]}'
+        - "--"
+        - "python"
+        - "-c"
+        - |
+          import ray
+          import torch
+          import torch.nn as nn
+          import mlflow
+          import numpy as np
+          from datetime import datetime
+
+          print(f"🚀 Simple SEDD Training - {datetime.now()}")
+
+          # Set MLflow S3 credentials
+          import os
+          os.environ["AWS_ACCESS_KEY_ID"] = "mnemosyne"
+          os.environ["AWS_SECRET_ACCESS_KEY"] = "<S3_SECRET>"
+          os.environ["MLFLOW_S3_ENDPOINT_URL"] = "http://seaweedfs-s3-external.seaweedfs.svc.cluster.local:8333"
+
+          # Initialize MLflow
+          mlflow.set_tracking_uri("http://mlflow-server.mlflow.svc.cluster.local:5000")
+          mlflow.set_experiment("sedd-simple-training")
+
+          # Simple model
+          class SimpleModel(nn.Module):
+              def __init__(self):
+                  super().__init__()
+                  self.fc1 = nn.Linear(100, 50)
+                  self.fc2 = nn.Linear(50, 1)
+
+              def forward(self, x):
+                  x = torch.relu(self.fc1(x))
+                  return self.fc2(x)
+
+          model = SimpleModel()
+          optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
+          criterion = nn.MSELoss()
+
+          # Training function that uses GPU if available
+          @ray.remote(num_gpus=1 if torch.cuda.is_available() else 0)
+          def train_step(step):
+              device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+              # Create dummy data
+              x = torch.randn(32, 100).to(device)
+              y = torch.randn(32, 1).to(device)
+
+              # Move model to device
+              model.to(device)
+
+              # Forward pass
+              pred = model(x)
+              loss = criterion(pred, y)
+
+              # Backward pass
+              optimizer.zero_grad()
+              loss.backward()
+              optimizer.step()
+
+              return {
+                  'step': step,
+                  'loss': loss.item(),
+                  'timestamp': datetime.now().isoformat(),
+                  'device': str(device)
+              }
+
+          # Run training
+          with mlflow.start_run() as run:
+              print(f"📊 MLflow Run: {run.info.run_id}")
+
+              # Log parameters
+              mlflow.log_params({
+                  'model': 'simple-neural-net',
+                  'optimizer': 'adam',
+                  'learning_rate': 0.001,
+                  'batch_size': 32
+              })
+
+              # Training loop
+              for step in range(10):
+                  result = ray.get(train_step.remote(step))
+
+                  print(f"Step {step}: loss={result['loss']:.4f} on {result['device']}")
+
+                  # Log metrics
+                  mlflow.log_metrics({
+                      'loss': result['loss'],
+                      'step': step
+                  }, step=step)
+
+                  # Simulate some other metrics
+                  mlflow.log_metrics({
+                      'learning_rate': 0.001,
+                      'batch_size': 32,
+                      'perplexity': np.exp(result['loss'])
+                  }, step=step)
+
+              # Final metrics
+              mlflow.log_metric('training_completed', 1.0)
+              print("✅ Training completed successfully!")
+              print(f"🔗 View at: http://<gpu-host>:30500/#/experiments/{run.info.experiment_id}/runs/{run.info.run_id}")
+        env:
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        resources:
+          requests:
+            cpu: "1"
+            memory: "2Gi"
+          limits:
+            cpu: "2"
+            memory: "4Gi"

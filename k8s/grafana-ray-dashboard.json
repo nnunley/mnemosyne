@@ -1,0 +1,184 @@
+{
+  "dashboard": {
+    "id": null,
+    "title": "SEDD Ray Cluster Training Dashboard",
+    "tags": ["ray", "sedd", "diffusion", "training"],
+    "style": "dark",
+    "timezone": "browser",
+    "panels": [
+      {
+        "id": 1,
+        "title": "Ray Cluster Status",
+        "type": "stat",
+        "targets": [
+          {
+            "expr": "count(up{job=\"kubernetes-pods\", kubernetes_namespace=\"ray-cluster\"} == 1)",
+            "legendFormat": "Active Pods"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "thresholds"
+            },
+            "thresholds": {
+              "steps": [
+                {"color": "red", "value": 0},
+                {"color": "yellow", "value": 1},
+                {"color": "green", "value": 2}
+              ]
+            }
+          }
+        },
+        "gridPos": {"h": 8, "w": 6, "x": 0, "y": 0}
+      },
+      {
+        "id": 2,
+        "title": "Ray Component CPU Usage",
+        "type": "timeseries",
+        "targets": [
+          {
+            "expr": "ray_component_cpu_percentage",
+            "legendFormat": "{{Component}}"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": {"mode": "palette-classic"},
+            "custom": {
+              "axisPlacement": "auto",
+              "drawStyle": "line",
+              "lineInterpolation": "linear",
+              "lineWidth": 1,
+              "fillOpacity": 0,
+              "gradientMode": "none",
+              "showPoints": "auto",
+              "pointSize": 5
+            },
+            "unit": "percent"
+          }
+        },
+        "gridPos": {"h": 8, "w": 9, "x": 6, "y": 0}
+      },
+      {
+        "id": 3,
+        "title": "Ray Memory Usage",
+        "type": "timeseries",
+        "targets": [
+          {
+            "expr": "ray_node_mem_shared_bytes",
+            "legendFormat": "Shared Memory"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": {"mode": "palette-classic"},
+            "custom": {
+              "axisPlacement": "auto",
+              "drawStyle": "line",
+              "lineInterpolation": "linear",
+              "lineWidth": 1,
+              "fillOpacity": 0,
+              "gradientMode": "none",
+              "showPoints": "auto",
+              "pointSize": 5
+            },
+            "unit": "bytes"
+          }
+        },
+        "gridPos": {"h": 8, "w": 9, "x": 15, "y": 0}
+      },
+      {
+        "id": 4,
+        "title": "Kubernetes Pods Status",
+        "type": "table",
+        "targets": [
+          {
+            "expr": "kube_pod_status_phase{namespace=\"ray-cluster\"}",
+            "legendFormat": "{{pod}} - {{phase}}"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": {"mode": "palette-classic"},
+            "custom": {
+              "displayMode": "list",
+              "orientation": "auto"
+            }
+          }
+        },
+        "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8}
+      },
+      {
+        "id": 5,
+        "title": "Training Jobs Status",
+        "type": "stat",
+        "targets": [
+          {
+            "expr": "kube_job_status_active{namespace=\"ray-cluster\"}",
+            "legendFormat": "Active Jobs"
+          },
+          {
+            "expr": "kube_job_status_succeeded{namespace=\"ray-cluster\"}",
+            "legendFormat": "Succeeded"
+          },
+          {
+            "expr": "kube_job_status_failed{namespace=\"ray-cluster\"}",
+            "legendFormat": "Failed"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": {"mode": "palette-classic"},
+            "custom": {
+              "displayMode": "list",
+              "orientation": "auto"
+            }
+          }
+        },
+        "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8}
+      },
+      {
+        "id": 6,
+        "title": "Node Resource Usage",
+        "type": "timeseries",
+        "targets": [
+          {
+            "expr": "100 - (avg by (instance) (irate(node_cpu_seconds_total{mode=\"idle\"}[5m])) * 100)",
+            "legendFormat": "CPU Usage %"
+          },
+          {
+            "expr": "(1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100",
+            "legendFormat": "Memory Usage %"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": {"mode": "palette-classic"},
+            "custom": {
+              "axisPlacement": "auto",
+              "drawStyle": "line",
+              "lineInterpolation": "linear",
+              "lineWidth": 1,
+              "fillOpacity": 0,
+              "gradientMode": "none",
+              "showPoints": "auto",
+              "pointSize": 5
+            },
+            "unit": "percent",
+            "min": 0,
+            "max": 100
+          }
+        },
+        "gridPos": {"h": 8, "w": 24, "x": 0, "y": 16}
+      }
+    ],
+    "time": {
+      "from": "now-1h",
+      "to": "now"
+    },
+    "timepicker": {},
+    "refresh": "10s",
+    "version": 1
+  }
+}

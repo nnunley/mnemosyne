@@ -1,0 +1,143 @@
+# Scaled Ray Cluster for SmolLM3 Stage 1 Training
+apiVersion: ray.io/v1
+kind: RayCluster
+metadata:
+  name: sedd-ray-training-scaled
+  namespace: ray-cluster
+spec:
+  rayVersion: '2.47.1'
+  enableInTreeAutoscaling: true
+  headGroupSpec:
+    rayStartParams:
+      dashboard-host: '0.0.0.0'
+      block: 'true'
+      num-cpus: '4'  # Increased for head node
+      object-store-memory: '4000000000'  # 4GB object store
+    template:
+      spec:
+        containers:
+        - name: ray-head
+          image: rayproject/ray:2.47.1-py311-gpu
+          resources:
+            limits:
+              cpu: "4"
+              memory: "16Gi"  # Increased memory
+            requests:
+              cpu: "4"
+              memory: "16Gi"
+          ports:
+          - containerPort: 6379
+            name: gcs
+          - containerPort: 8265
+            name: dashboard
+          - containerPort: 10001
+            name: client
+          - containerPort: 8080
+            name: metrics
+          env:
+          - name: RAY_DISABLE_IMPORT_WARNING
+            value: "1"
+          - name: RAY_PROMETHEUS_METRICS_EXPORT_PORT
+            value: "8080"
+          - name: RAY_memory_monitor_refresh_ms
+            value: "1000"
+          - name: RAY_memory_usage_threshold
+            value: "0.90"  # More conservative memory threshold
+          volumeMounts:
+          - name: fast-storage
+            mountPath: /fast
+          - name: shared-mem
+            mountPath: /dev/shm
+        nodeSelector:
+          kubernetes.io/hostname: as6604t-b9cb
+        volumes:
+        - name: fast-storage
+          hostPath:
+            path: /fast
+            type: Directory
+        - name: shared-mem
+          emptyDir:
+            medium: Memory
+            sizeLimit: 8Gi
+  workerGroupSpecs:
+  - groupName: gpu-workers
+    replicas: 2  # Start with 2 GPU workers for both GPUs
+    minReplicas: 2
+    maxReplicas: 2  # Fixed at 2 for both GPUs
+    rayStartParams:
+      block: 'true'
+      num-cpus: '6'  # More CPUs per GPU worker
+      num-gpus: '1'  # Each worker gets 1 GPU
+      object-store-memory: '8000000000'  # 8GB object store
+    template:
+      spec:
+        containers:
+        - name: ray-worker
+          image: rayproject/ray:2.47.1-py311-gpu
+          resources:
+            limits:
+              nvidia.com/gpu: 1
+              cpu: "6"
+              memory: "24Gi"  # Increased memory per GPU
+            requests:
+              nvidia.com/gpu: 1
+              cpu: "6"
+              memory: "24Gi"
+          env:
+          - name: RAY_DISABLE_IMPORT_WARNING
+            value: "1"
+          - name: NVIDIA_VISIBLE_DEVICES
+            value: "all"
+          - name: NVIDIA_DRIVER_CAPABILITIES
+            value: "compute,utility"
+          - name: RAY_PROMETHEUS_METRICS_EXPORT_PORT
+            value: "8080"
+          - name: RAY_memory_monitor_refresh_ms
+            value: "1000"
+          - name: RAY_memory_usage_threshold
+            value: "0.90"
+          - name: PYTORCH_CUDA_ALLOC_CONF
+            value: "max_split_size_mb:512"
+          volumeMounts:
+          - name: shared-mem
+            mountPath: /dev/shm
+          - name: fast-storage
+            mountPath: /fast
+        nodeSelector:
+          kubernetes.io/hostname: as6604t-b9cb
+        runtimeClassName: nvidia
+        volumes:
+        - name: shared-mem
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Gi  # Larger shared memory
+        - name: fast-storage
+          hostPath:
+            path: /fast
+            type: Directory
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sedd-ray-training-scaled-service
+  namespace: ray-cluster
+spec:
+  selector:
+    ray.io/node-type: head
+    ray.io/cluster: sedd-ray-training-scaled
+  ports:
+  - name: client
+    port: 10001
+    targetPort: 10001
+    nodePort: 31002
+  - name: dashboard
+    port: 8265
+    targetPort: 8265
+    nodePort: 31266
+  - name: gcs
+    port: 6379
+    targetPort: 6379
+  - name: metrics
+    port: 8080
+    targetPort: 8080
+  type: NodePort

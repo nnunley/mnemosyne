@@ -1,0 +1,51 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: smollm3-dataset-cache
+  namespace: ray-cluster
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app: dataset-cache
+        stage: smollm3-stage1
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/hostname: as6604t-b9cb
+      containers:
+      - name: cacher
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: ["python", "/app/scripts/cache_smollm3_dataset.py"]
+        env:
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        - name: HF_HOME
+          value: "/fast/dataset-cache/huggingface"
+        - name: TRANSFORMERS_CACHE
+          value: "/fast/dataset-cache/huggingface"
+
+        resources:
+          requests:
+            cpu: "2"
+            memory: "8Gi"
+          limits:
+            cpu: "4"
+            memory: "16Gi"
+
+        volumeMounts:
+        - name: fast-storage
+          mountPath: /fast
+        - name: code-volume
+          mountPath: /app
+
+      volumes:
+      - name: fast-storage
+        hostPath:
+          path: /fast
+          type: Directory
+      - name: code-volume
+        hostPath:
+          path: /home/ndn/development/diffusion_model
+          type: Directory

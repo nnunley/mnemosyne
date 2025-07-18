@@ -1,0 +1,131 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ray-job-script
+  namespace: ray-cluster
+data:
+  submit_job.py: |
+    from ray.job_submission import JobSubmissionClient
+    import json
+
+    # Connect to Ray cluster
+    client = JobSubmissionClient("http://sedd-ray-cluster-optimized-head-svc:8265")
+
+    # Define the job
+    job_script = """
+    import ray
+    import torch
+    import mlflow
+    from datetime import datetime
+
+    print(f'🚀 SEDD Ray Job Started - {datetime.now()}')
+
+    # Ray is already initialized when running as a job
+    print(f'Ray nodes: {ray.nodes()}')
+    print(f'Ray resources: {ray.cluster_resources()}')
+
+    # MLflow setup
+    mlflow.set_tracking_uri("http://mlflow-server.mlflow.svc.cluster.local:5000")
+    mlflow.set_experiment("sedd-ray-driver")
+
+    # Check GPU
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    print(f'🔥 Device: {device}')
+    print(f'🔥 CUDA Available: {torch.cuda.is_available()}')
+
+    # Define a Ray task
+    @ray.remote
+    def train_batch(batch_id):
+        import torch
+        import torch.nn as nn
+
+        # Simple model
+        model = nn.Linear(100, 10)
+        optimizer = torch.optim.Adam(model.parameters())
+
+        # Dummy training
+        for i in range(5):
+            x = torch.randn(32, 100)
+            y = model(x)
+            loss = y.mean()
+            loss.backward()
+            optimizer.step()
+            optimizer.zero_grad()
+
+        return {"batch_id": batch_id, "final_loss": loss.item()}
+
+    # Run distributed training
+    with mlflow.start_run():
+        mlflow.log_param("job_type", "ray_driver")
+        mlflow.log_param("device", str(device))
+        mlflow.log_param("ray_version", ray.__version__)
+
+        # Submit parallel tasks
+        futures = [train_batch.remote(i) for i in range(10)]
+        results = ray.get(futures)
+
+        # Log results
+        for result in results:
+            print(f"Batch {result['batch_id']}: loss={result['final_loss']:.4f}")
+            mlflow.log_metric("batch_loss", result["final_loss"], step=result["batch_id"])
+
+        mlflow.log_metric("num_batches", len(results))
+        print('✅ Ray job completed successfully!')
+    """
+
+    # Submit the job
+    runtime_env = {
+        "pip": ["torch", "mlflow", "numpy"],
+        "env_vars": {
+            "PYTHONUNBUFFERED": "1"
+        }
+    }
+
+    submission_id = client.submit_job(
+        entrypoint="python",
+        runtime_env=runtime_env,
+        metadata={"name": "sedd-ray-driver-job"},
+        submission_id=None,
+        entrypoint_args=["-c", job_script]
+    )
+
+    print(f"✅ Job submitted with ID: {submission_id}")
+    print(f"🔗 Check Ray dashboard: http://<gpu-host>:31266/#/jobs/{submission_id}")
+
+    # Wait for completion
+    import time
+    while True:
+        status = client.get_job_status(submission_id)
+        print(f"Job status: {status}")
+        if status.is_terminal():
+            break
+        time.sleep(5)
+
+    # Get logs
+    logs = client.get_job_logs(submission_id)
+    print("\n📋 Job logs:")
+    print(logs)
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ray-driver-submit
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: submitter
+        image: rayproject/ray:2.47.1-py311
+        command: ["python", "/scripts/submit_job.py"]
+        volumeMounts:
+        - name: script
+          mountPath: /scripts
+        env:
+        - name: PYTHONUNBUFFERED
+          value: "1"
+      volumes:
+      - name: script
+        configMap:
+          name: ray-job-script

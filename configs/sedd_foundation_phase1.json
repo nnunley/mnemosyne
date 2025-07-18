@@ -1,0 +1,65 @@
+{
+    "model_type": "sedd_foundation",
+    "training_phase": "foundation",
+
+    "model_config": {
+        "hidden_size": 768,
+        "num_layers": 12,
+        "num_heads": 12,
+        "intermediate_size": 3072,
+        "max_sequence_length": 512,
+        "vocab_size": 50257,
+        "num_timesteps": 1000,
+        "dropout": 0.1,
+        "use_gqa": true,
+        "num_kv_heads": 4
+    },
+
+    "training_config": {
+        "num_epochs": 20,
+        "batch_size": 8,
+        "learning_rate": 1e-4,
+        "weight_decay": 0.01,
+        "gradient_clip": 1.0,
+        "warmup_steps": 1000,
+        "checkpoint_every": 1000,
+        "eval_every": 500,
+        "log_every": 100
+    },
+
+    "dataset_config": {
+        "languages": [
+            "python", "javascript", "typescript", "java", "go",
+            "rust", "cpp", "c", "ruby", "php"
+        ],
+        "max_samples_per_language": 1000,
+        "validation_split": 0.1,
+        "test_split": 0.05
+    },
+
+    "smollm_phase1_config": {
+        "phase": "foundation",
+        "focus": "broad_knowledge",
+        "data_quality": "mixed",
+        "curriculum": "uniform",
+        "objective": "next_token_prediction_with_diffusion"
+    },
+
+    "ar_adaptation_config": {
+        "enable_shift": true,
+        "annealing_steps": 100000,
+        "annealing_schedule": "linear",
+        "preserve_ar_knowledge": true
+    },
+
+    "optimization": {
+        "mixed_precision": true,
+        "gradient_accumulation_steps": 4,
+        "num_workers": 4,
+        "pin_memory": true
+    },
+
+    "device": "cuda",
+    "seed": 42,
+    "experiment_name": "sedd_foundation_phase1"
+}

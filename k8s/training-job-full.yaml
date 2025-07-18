@@ -1,19 +1,24 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: training-job-full
+  name: sedd-training-full-v2
   namespace: ray-cluster
 spec:
   backoffLimit: 3
   template:
+    metadata:
+      labels:
+        app: sedd-training
+        version: full-v2
     spec:
       restartPolicy: Never
       nodeSelector:
-        kubernetes.io/hostname: as6604t-b9cb
+        kubernetes.io/hostname: ndn-master
       containers:
       - name: training
         image: rayproject/ray:2.47.1-py311-gpu
-        command: ["python", "/app/training/train_full_monitoring.py"]
+        command: ["python", "/app/train.py"]
+        args: ["--config", "/app/configs/sedd_complete_test.yaml", "--mode", "ray"]
         volumeMounts:
         - name: code-volume
           mountPath: /app
@@ -21,7 +26,7 @@ spec:
           mountPath: /fast/dataset-cache
         env:
         - name: RAY_ADDRESS
-          value: "ray://sedd-ray-cluster-head-svc:10001"
+          value: "ray://sedd-ray-cluster-optimized-head-svc.ray-cluster.svc.cluster.local:10001"
         - name: PYTHONPATH
           value: "/app"
         - name: CUDA_VISIBLE_DEVICES
@@ -38,19 +43,17 @@ spec:
           requests:
             cpu: "2"
             memory: "4Gi"
+            nvidia.com/gpu: 1  # Request 1 GPU
           limits:
             cpu: "4"
             memory: "8Gi"
-            nvidia.com/gpu: 1
+            nvidia.com/gpu: 1  # Request 1 GPU
         securityContext:
           runAsUser: 1000
           runAsGroup: 1000
       volumes:
       - name: code-volume
-        hostPath:
-          path: /home/norman/development/diffusion_model
-          type: Directory
+        configMap:
+          name: sedd-code
       - name: dataset-cache
-        hostPath:
-          path: /fast/dataset-cache
-          type: DirectoryOrCreate
+        emptyDir: {}

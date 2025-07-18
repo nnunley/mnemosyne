@@ -1,0 +1,101 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sedd-dockerfile
+  namespace: builds
+data:
+  Dockerfile: |
+    # SEDD Training Container - Simplified for testing
+    FROM rayproject/ray:2.47.1-py311-gpu
+
+    # Install Python dependencies
+    RUN pip install --no-cache-dir \
+        torch torchvision --index-url https://download.pytorch.org/whl/cu121 \
+        transformers \
+        datasets \
+        mlflow \
+        einops \
+        accelerate \
+        scipy
+
+    # Create working directory
+    WORKDIR /workspace
+
+    # Copy training script (will be mounted)
+    COPY train.py /workspace/
+
+    # Set environment variables
+    ENV PYTHONUNBUFFERED=1
+    ENV RAY_DISABLE_IMPORT_WARNING=1
+
+    CMD ["python", "train.py"]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sedd-training-script
+  namespace: builds
+data:
+  train.py: |
+    import ray
+    import torch
+    import mlflow
+    from datetime import datetime
+
+    print(f"🚀 SEDD Training Container - {datetime.now()}")
+    print(f"PyTorch version: {torch.__version__}")
+    print(f"CUDA available: {torch.cuda.is_available()}")
+
+    # Simple test
+    if torch.cuda.is_available():
+        x = torch.randn(1000, 1000).cuda()
+        y = x @ x.T
+        print(f"GPU test successful: {y.shape}")
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: sedd-kaniko-build
+  namespace: builds
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      initContainers:
+      - name: prepare-context
+        image: busybox
+        command: ['sh', '-c']
+        args:
+        - |
+          mkdir -p /workspace
+          cp /dockerfile/Dockerfile /workspace/
+          cp /scripts/train.py /workspace/
+          echo "Build context prepared"
+        volumeMounts:
+        - name: dockerfile
+          mountPath: /dockerfile
+        - name: scripts
+          mountPath: /scripts
+        - name: workspace
+          mountPath: /workspace
+      containers:
+      - name: kaniko
+        image: gcr.io/kaniko-project/executor:latest
+        args:
+        - "--context=/workspace"
+        - "--dockerfile=Dockerfile"
+        - "--destination=sedd-trainer:latest"
+        - "--no-push"
+        - "--tar-path=/workspace/image.tar"
+        volumeMounts:
+        - name: workspace
+          mountPath: /workspace
+      volumes:
+      - name: dockerfile
+        configMap:
+          name: sedd-dockerfile
+      - name: scripts
+        configMap:
+          name: sedd-training-script
+      - name: workspace
+        emptyDir: {}

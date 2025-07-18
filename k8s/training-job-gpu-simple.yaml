@@ -1,0 +1,122 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: sedd-gpu-simple
+  namespace: ray-cluster
+spec:
+  template:
+    metadata:
+      labels:
+        app: sedd-training
+        version: gpu-simple
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: training
+        image: rayproject/ray:2.47.1-py311-gpu
+        imagePullPolicy: IfNotPresent
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          # Install packages one by one
+          echo "📦 Installing PyTorch with CUDA..."
+          pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
+
+          echo "📦 Installing other dependencies..."
+          pip install transformers datasets mlflow einops scipy
+
+          # Simple GPU test
+          python -c "
+          import torch
+          print(f'🔥 CUDA Available: {torch.cuda.is_available()}')
+          if torch.cuda.is_available():
+              print(f'🔥 GPU Count: {torch.cuda.device_count()}')
+              print(f'🔥 GPU Name: {torch.cuda.get_device_name(0)}')
+              print(f'🔥 GPU Memory: {torch.cuda.get_device_properties(0).total_memory / 1e9:.2f} GB')
+
+              # Simple GPU computation
+              x = torch.randn(1000, 1000).cuda()
+              y = torch.randn(1000, 1000).cuda()
+              z = torch.matmul(x, y)
+              print(f'✅ GPU computation successful! Result shape: {z.shape}')
+          else:
+              print('❌ No GPU detected - running on CPU')
+          "
+
+          # Training script
+          cat > /tmp/train_simple_gpu.py << 'EOF'
+          import os
+          import torch
+          import torch.nn as nn
+          import mlflow
+          from transformers import GPT2Model, GPT2Config
+
+          print("🚀 Starting GPU training test")
+
+          # MLflow setup
+          mlflow.set_tracking_uri(os.getenv("MLFLOW_TRACKING_URI"))
+          mlflow.set_experiment("sedd-gpu-test")
+
+          # Device
+          device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+          print(f"🖥️ Using device: {device}")
+
+          # Simple model
+          config = GPT2Config(vocab_size=50257, n_positions=512, n_embd=768, n_layer=6)
+          model = GPT2Model(config).to(device)
+          print(f"📊 Model on GPU: {next(model.parameters()).is_cuda}")
+          print(f"📊 Parameters: {sum(p.numel() for p in model.parameters()):,}")
+
+          # Training loop
+          with mlflow.start_run():
+              mlflow.log_param("device", str(device))
+              mlflow.log_param("model_params", sum(p.numel() for p in model.parameters()))
+
+              if torch.cuda.is_available():
+                  mlflow.log_param("gpu_name", torch.cuda.get_device_name(0))
+                  mlflow.log_param("gpu_memory_gb", torch.cuda.get_device_properties(0).total_memory / 1e9)
+
+              optimizer = torch.optim.Adam(model.parameters(), lr=1e-4)
+
+              for step in range(20):
+                  # Dummy data
+                  input_ids = torch.randint(0, 50257, (4, 256)).to(device)
+
+                  # Forward
+                  outputs = model(input_ids)
+                  loss = outputs.last_hidden_state.mean()  # Dummy loss
+
+                  # Backward
+                  loss.backward()
+                  optimizer.step()
+                  optimizer.zero_grad()
+
+                  # Metrics
+                  mlflow.log_metric("loss", loss.item(), step=step)
+
+                  if torch.cuda.is_available():
+                      mlflow.log_metric("gpu_memory_used_gb", torch.cuda.memory_allocated() / 1e9, step=step)
+
+                  if step % 5 == 0:
+                      print(f"Step {step}: loss={loss.item():.4f}")
+
+              print("✅ GPU training completed!")
+          EOF
+
+          python /tmp/train_simple_gpu.py
+        env:
+        - name: MLFLOW_TRACKING_URI
+          value: "http://mlflow-server.mlflow.svc.cluster.local:5000"
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        - name: CUDA_VISIBLE_DEVICES
+          value: "0"
+        resources:
+          requests:
+            cpu: "2"
+            memory: "4Gi"
+            nvidia.com/gpu: 1
+          limits:
+            cpu: "4"
+            memory: "8Gi"
+            nvidia.com/gpu: 1

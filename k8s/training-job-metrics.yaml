@@ -1,0 +1,198 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: sedd-training-metrics
+  namespace: ray-cluster
+spec:
+  template:
+    metadata:
+      labels:
+        app: sedd-training
+        version: metrics-enhanced
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: trainer
+        image: rayproject/ray:2.47.1-py311
+        imagePullPolicy: IfNotPresent
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          # Install dependencies
+          pip install --no-cache-dir torch transformers datasets accelerate mlflow einops scipy
+
+          # Create enhanced training script with SEDD metrics
+          cat > /tmp/train_sedd_metrics.py << 'EOF'
+          import ray
+          import torch
+          import torch.nn as nn
+          import torch.nn.functional as F
+          import numpy as np
+          import os
+          from transformers import GPT2Config, GPT2LMHeadModel
+          import mlflow
+
+          # Initialize Ray
+          print("🔄 Connecting to Ray cluster...")
+          ray.init(address=os.getenv("RAY_ADDRESS", "auto"))
+
+          # Initialize MLflow
+          mlflow.set_tracking_uri(os.getenv("MLFLOW_TRACKING_URI"))
+          mlflow.set_experiment("sedd-metrics-demo")
+
+          print("🚀 Starting SEDD training with comprehensive metrics")
+          print(f"Ray cluster resources: {ray.cluster_resources()}")
+
+          # Simple SEDD-style model
+          class SimpleSEDDModel(nn.Module):
+              def __init__(self, vocab_size=50257, hidden_size=768, num_layers=6):
+                  super().__init__()
+                  self.vocab_size = vocab_size
+                  self.embeddings = nn.Embedding(vocab_size, hidden_size)
+                  self.transformer = nn.TransformerEncoder(
+                      nn.TransformerEncoderLayer(hidden_size, nhead=12, batch_first=True),
+                      num_layers=num_layers
+                  )
+                  self.output_proj = nn.Linear(hidden_size, vocab_size)
+
+              def forward(self, input_ids, timestep):
+                  embeds = self.embeddings(input_ids)
+                  # Add timestep embedding (simplified)
+                  timestep_embed = timestep.unsqueeze(-1).unsqueeze(-1) * torch.ones_like(embeds[:, :1, :])
+                  embeds = embeds + timestep_embed
+                  hidden = self.transformer(embeds)
+                  logits = self.output_proj(hidden)
+                  return logits
+
+          # Create model
+          model = SimpleSEDDModel(vocab_size=50257, hidden_size=768, num_layers=6)
+          print(f"Model parameters: {sum(p.numel() for p in model.parameters()):,}")
+
+          # SEDD-specific metrics calculation
+          def calculate_sedd_metrics(logits, labels, timestep):
+              """Calculate comprehensive SEDD metrics"""
+              metrics = {}
+
+              # Basic loss
+              loss = F.cross_entropy(logits.view(-1, logits.size(-1)), labels.view(-1))
+              metrics['loss'] = loss.item()
+              metrics['perplexity'] = torch.exp(loss).item()
+
+              # Score entropy components
+              probs = F.softmax(logits, dim=-1)
+              entropy = -torch.sum(probs * torch.log(probs + 1e-8), dim=-1).mean()
+              metrics['score_entropy'] = entropy.item()
+
+              # Score magnitude (gradient norm proxy)
+              score_magnitude = torch.norm(logits, dim=-1).mean()
+              metrics['score_magnitude'] = score_magnitude.item()
+
+              # Vocabulary coverage
+              vocab_used = torch.unique(torch.argmax(logits, dim=-1)).numel()
+              metrics['vocabulary_coverage'] = vocab_used / logits.size(-1)
+
+              # Timestep-dependent metrics
+              metrics['avg_timestep'] = timestep.mean().item()
+              metrics['timestep_variance'] = timestep.var().item()
+
+              # Transition metrics (simplified)
+              metrics['transition_entropy'] = entropy.item() * (1 - timestep.mean().item())
+              metrics['effective_sample_size'] = 1.0 / (probs.max(dim=-1)[0].mean().item())
+
+              # Discrete diffusion specific
+              metrics['ratio_accuracy'] = (torch.argmax(logits, dim=-1) == labels).float().mean().item()
+              metrics['entropy_reduction'] = max(0, np.log(logits.size(-1)) - entropy.item())
+
+              # Position-wise entropy (first 5 positions)
+              for i in range(min(5, logits.size(1))):
+                  pos_entropy = -torch.sum(probs[:, i] * torch.log(probs[:, i] + 1e-8), dim=-1).mean()
+                  metrics[f'position_{i}_entropy'] = pos_entropy.item()
+
+              # Path metrics
+              metrics['forward_kl_estimate'] = entropy.item() * timestep.mean().item()
+              metrics['reverse_kl_estimate'] = entropy.item() * (1 - timestep.mean().item())
+
+              return loss, metrics
+
+          # Training with comprehensive metrics
+          with mlflow.start_run() as run:
+              # Log model configuration
+              mlflow.log_param("model_type", "sedd-enhanced")
+              mlflow.log_param("num_params", sum(p.numel() for p in model.parameters()))
+              mlflow.log_param("num_layers", 6)
+              mlflow.log_param("hidden_size", 768)
+              mlflow.log_param("vocab_size", 50257)
+              mlflow.log_param("graph_type", "uniform")
+              mlflow.log_param("schedule_type", "cosine")
+              mlflow.log_param("num_timesteps", 1000)
+
+              print(f"MLflow Run ID: {run.info.run_id}")
+
+              optimizer = torch.optim.AdamW(model.parameters(), lr=1e-4)
+
+              for step in range(20):
+                  # Generate dummy data
+                  batch_size = 4
+                  seq_length = 128
+                  input_ids = torch.randint(0, 50257, (batch_size, seq_length))
+                  labels = input_ids.clone()
+                  timestep = torch.rand(batch_size)  # Random timesteps [0, 1]
+
+                  # Forward pass with metrics
+                  logits = model(input_ids, timestep)
+                  loss, metrics = calculate_sedd_metrics(logits, labels, timestep)
+
+                  # Backward
+                  loss.backward()
+                  torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                  optimizer.step()
+                  optimizer.zero_grad()
+
+                  # Log all metrics
+                  print(f"\nStep {step}:")
+                  for metric_name, value in metrics.items():
+                      mlflow.log_metric(metric_name, value, step=step)
+                      if metric_name in ['loss', 'score_entropy', 'vocabulary_coverage', 'ratio_accuracy']:
+                          print(f"  {metric_name}: {value:.4f}")
+
+                  # Log gradient norms
+                  total_norm = 0
+                  for p in model.parameters():
+                      if p.grad is not None:
+                          param_norm = p.grad.data.norm(2)
+                          total_norm += param_norm.item() ** 2
+                  total_norm = total_norm ** 0.5
+                  mlflow.log_metric("gradient_norm", total_norm, step=step)
+
+              # Log final summary metrics
+              mlflow.log_metric("final_loss", metrics['loss'])
+              mlflow.log_metric("final_score_entropy", metrics['score_entropy'])
+              mlflow.log_metric("final_vocabulary_coverage", metrics['vocabulary_coverage'])
+              mlflow.log_metric("training_completed", 1.0)
+
+          print("\n✅ Training completed with comprehensive SEDD metrics!")
+          print(f"View results at: {os.getenv('MLFLOW_TRACKING_URI')}")
+          print("\nKey metrics tracked:")
+          print("- Score entropy components")
+          print("- Vocabulary coverage")
+          print("- Position-wise entropy")
+          print("- Transition metrics")
+          print("- Discrete diffusion ratios")
+          EOF
+
+          # Run the enhanced training
+          python /tmp/train_sedd_metrics.py
+        env:
+        - name: RAY_ADDRESS
+          value: "ray://sedd-ray-cluster-optimized-head-svc.ray-cluster.svc.cluster.local:10001"
+        - name: MLFLOW_TRACKING_URI
+          value: "http://mlflow-server.mlflow.svc.cluster.local:5000"
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        resources:
+          requests:
+            memory: "2Gi"
+            cpu: "1"
+          limits:
+            memory: "4Gi"
+            cpu: "2"

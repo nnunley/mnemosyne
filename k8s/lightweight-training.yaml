@@ -1,0 +1,88 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: lightweight-training
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: trainer
+        image: rayproject/ray:2.47.1-py311
+        command: ["ray", "job", "submit"]
+        args:
+        - "--address"
+        - "http://sedd-ray-cluster-optimized-head-svc:8265"
+        - "--runtime-env-json"
+        - '{"pip": ["mlflow"]}'
+        - "--"
+        - "python"
+        - "-c"
+        - |
+          import ray
+          import mlflow
+          import random
+          import time
+          from datetime import datetime
+
+          print(f"🚀 Lightweight Training - {datetime.now()}")
+
+          # Initialize MLflow
+          mlflow.set_tracking_uri("http://mlflow-server.mlflow.svc.cluster.local:5000")
+          mlflow.set_experiment("sedd-lightweight")
+
+          # Simple training function
+          @ray.remote
+          def train_step(step):
+              # Simulate decreasing loss
+              base_loss = 2.0
+              loss = base_loss * (0.9 ** step) + random.uniform(-0.1, 0.1)
+              time.sleep(0.05)  # Minimal computation
+              return {
+                  'step': step,
+                  'loss': max(0.05, loss),
+                  'accuracy': min(0.95, 0.6 + step * 0.03)
+              }
+
+          # Run training
+          with mlflow.start_run() as run:
+              print(f"📊 MLflow Run: {run.info.run_id}")
+
+              # Log parameters
+              mlflow.log_params({
+                  'model': 'lightweight-sedd',
+                  'epochs': 10,
+                  'batch_size': 32
+              })
+
+              # Training loop
+              for step in range(10):
+                  result = ray.get(train_step.remote(step))
+
+                  print(f"Step {step}: loss={result['loss']:.4f}, acc={result['accuracy']:.3f}")
+
+                  # Log metrics
+                  mlflow.log_metrics({
+                      'loss': result['loss'],
+                      'accuracy': result['accuracy'],
+                      'epoch': step
+                  }, step=step)
+
+              # Final metrics
+              mlflow.log_metric('final_loss', result['loss'])
+              mlflow.log_metric('final_accuracy', result['accuracy'])
+              mlflow.log_metric('training_completed', 1.0)
+
+              print("✅ Training completed successfully!")
+              print(f"🔗 View at: http://<gpu-host>:30500/#/experiments/{run.info.experiment_id}/runs/{run.info.run_id}")
+        env:
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        resources:
+          requests:
+            cpu: "100m"
+            memory: "256Mi"
+          limits:
+            cpu: "200m"
+            memory: "512Mi"

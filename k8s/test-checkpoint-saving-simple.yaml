@@ -1,0 +1,108 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: test-checkpoint-saving-simple
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: test
+        image: python:3.11-slim
+        command:
+        - sh
+        - -c
+        - |
+          pip install boto3 torch --quiet && python -c '
+          import boto3
+          from botocore.config import Config
+          import torch
+          import torch.nn as nn
+          from datetime import datetime
+
+          print("🔍 Testing SeaweedFS Checkpoint Saving")
+          print("=" * 70)
+
+          # Configuration
+          endpoint_url = "http://seaweedfs-s3-external.seaweedfs.svc.cluster.local:8333"
+          access_key = "mnemosyne"
+          secret_key = "<S3_SECRET>"
+          bucket_name = "test-checkpoints"
+
+          print(f"📡 Endpoint: {endpoint_url}")
+          print(f"🔑 Access Key: {access_key}")
+          print(f"📦 Bucket: {bucket_name}")
+
+          # Create S3 client
+          s3_client = boto3.client(
+              "s3",
+              endpoint_url=endpoint_url,
+              aws_access_key_id=access_key,
+              aws_secret_access_key=secret_key,
+              region_name="us-east-1",
+              config=Config(signature_version="s3v4", s3={"addressing_style": "path"})
+          )
+
+          # Create bucket
+          try:
+              s3_client.head_bucket(Bucket=bucket_name)
+              print(f"✅ Bucket \"{bucket_name}\" exists")
+          except:
+              try:
+                  s3_client.create_bucket(Bucket=bucket_name)
+                  print(f"✅ Created bucket \"{bucket_name}\"")
+              except Exception as e:
+                  print(f"❌ Could not create bucket: {e}")
+                  exit(1)
+
+          # Create a simple model
+          class SimpleModel(nn.Module):
+              def __init__(self):
+                  super().__init__()
+                  self.layer = nn.Linear(10, 10)
+
+          model = SimpleModel()
+          print(f"\\n🏗️ Created model with {sum(p.numel() for p in model.parameters())} parameters")
+
+          # Save checkpoint
+          checkpoint_data = {
+              "model_state_dict": model.state_dict(),
+              "metadata": {
+                  "timestamp": datetime.now().isoformat(),
+                  "test": True
+              }
+          }
+
+          temp_path = "/tmp/test_checkpoint.pt"
+          torch.save(checkpoint_data, temp_path)
+
+          # Upload to S3
+          key = f"checkpoints/test_{datetime.now().strftime(\"%Y%m%d_%H%M%S\")}.pt"
+          try:
+              with open(temp_path, "rb") as f:
+                  s3_client.upload_fileobj(f, bucket_name, key)
+              print(f"✅ Successfully uploaded checkpoint to s3://{bucket_name}/{key}")
+
+              # Verify by listing
+              objects = s3_client.list_objects_v2(Bucket=bucket_name, Prefix="checkpoints/")
+              if "Contents" in objects:
+                  print(f"\\n📂 Checkpoints in bucket:")
+                  for obj in objects["Contents"]:
+                      print(f"  - {obj[\"Key\"]} ({obj[\"Size\"]} bytes)")
+
+              # Download and verify
+              download_path = "/tmp/downloaded_checkpoint.pt"
+              s3_client.download_file(bucket_name, key, download_path)
+              loaded = torch.load(download_path)
+              print(f"\\n✅ Successfully downloaded and loaded checkpoint")
+              print(f"  Metadata: {loaded[\"metadata\"]}")
+
+          except Exception as e:
+              print(f"❌ Error: {e}")
+              import traceback
+              traceback.print_exc()
+              exit(1)
+
+          print("\\n✅ All tests passed! SeaweedFS checkpoint saving is working correctly.")
+          '

@@ -1,0 +1,52 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ray-job-working
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: ray-job
+        image: rayproject/ray:2.47.1-py311
+        command:
+        - ray
+        - job
+        - submit
+        - --address
+        - http://sedd-ray-cluster-optimized-head-svc:8265
+        - --
+        - python
+        - -c
+        - |
+          import ray
+          print(f"🚀 Ray Job Started!")
+          print(f"Ray version: {ray.__version__}")
+
+          # Ray should already be initialized when using 'ray job submit'
+          # Let's just use it directly
+
+          @ray.remote
+          def simple_task(i):
+              import os
+              return {
+                  "task_id": i,
+                  "node_id": ray.get_runtime_context().get_node_id(),
+                  "hostname": os.environ.get("HOSTNAME", "unknown")
+              }
+
+          # Run tasks
+          print("📊 Submitting 10 tasks...")
+          results = ray.get([simple_task.remote(i) for i in range(10)])
+
+          for result in results:
+              print(f"Task {result['task_id']}: node={result['node_id'][:8]}... host={result['hostname']}")
+
+          # Check cluster resources
+          print(f"\n🔍 Cluster resources: {ray.cluster_resources()}")
+
+          print("\n✅ Ray driver job completed successfully!")
+        env:
+        - name: PYTHONUNBUFFERED
+          value: "1"

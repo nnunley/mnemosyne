@@ -1,0 +1,109 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-sedd-ray
+  namespace: monitoring
+  labels:
+    grafana_dashboard: "1"
+data:
+  sedd-ray-dashboard.json: |
+    {
+      "dashboard": {
+        "id": null,
+        "title": "SEDD Ray Cluster Training Dashboard",
+        "tags": ["ray", "sedd", "diffusion", "training"],
+        "style": "dark",
+        "timezone": "browser",
+        "panels": [
+          {
+            "id": 1,
+            "title": "Ray Cluster Status",
+            "type": "stat",
+            "targets": [
+              {
+                "expr": "count(up{job=\"kubernetes-pods\", kubernetes_namespace=\"ray-cluster\"} == 1)",
+                "legendFormat": "Active Pods"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "color": {
+                  "mode": "thresholds"
+                },
+                "thresholds": {
+                  "steps": [
+                    {"color": "red", "value": 0},
+                    {"color": "yellow", "value": 1},
+                    {"color": "green", "value": 2}
+                  ]
+                }
+              }
+            },
+            "gridPos": {"h": 8, "w": 6, "x": 0, "y": 0}
+          },
+          {
+            "id": 2,
+            "title": "Ray Component CPU Usage",
+            "type": "timeseries",
+            "targets": [
+              {
+                "expr": "ray_component_cpu_percentage",
+                "legendFormat": "{{Component}}"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "color": {"mode": "palette-classic"},
+                "custom": {
+                  "axisPlacement": "auto",
+                  "drawStyle": "line",
+                  "lineInterpolation": "linear",
+                  "lineWidth": 1,
+                  "fillOpacity": 0,
+                  "gradientMode": "none",
+                  "showPoints": "auto",
+                  "pointSize": 5
+                },
+                "unit": "percent"
+              }
+            },
+            "gridPos": {"h": 8, "w": 9, "x": 6, "y": 0}
+          },
+          {
+            "id": 3,
+            "title": "Ray Memory Usage",
+            "type": "timeseries",
+            "targets": [
+              {
+                "expr": "ray_node_mem_shared_bytes",
+                "legendFormat": "Shared Memory"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "color": {"mode": "palette-classic"},
+                "custom": {
+                  "axisPlacement": "auto",
+                  "drawStyle": "line",
+                  "lineInterpolation": "linear",
+                  "lineWidth": 1,
+                  "fillOpacity": 0,
+                  "gradientMode": "none",
+                  "showPoints": "auto",
+                  "pointSize": 5
+                },
+                "unit": "bytes"
+              }
+            },
+            "gridPos": {"h": 8, "w": 9, "x": 15, "y": 0}
+          }
+        ],
+        "time": {
+          "from": "now-1h",
+          "to": "now"
+        },
+        "timepicker": {},
+        "refresh": "10s",
+        "version": 1
+      }
+    }

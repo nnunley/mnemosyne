@@ -1,0 +1,69 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: sedd-training-gpu
+  namespace: ray-cluster
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app: sedd-training
+        version: gpu-enabled
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/hostname: ndn-master
+      containers:
+      - name: training
+        image: rayproject/ray:2.47.1-py311-gpu
+        imagePullPolicy: IfNotPresent
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          # Install dependencies
+          echo "📦 Installing GPU-enabled PyTorch and dependencies..."
+          pip install --no-cache-dir \
+            torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121 \
+            transformers datasets accelerate mlflow einops scipy pydantic omegaconf
+
+          # Verify GPU
+          python -c "import torch; print(f'🔥 GPU Available: {torch.cuda.is_available()}'); print(f'🔥 GPU Count: {torch.cuda.device_count()}'); print(f'🔥 GPU Name: {torch.cuda.get_device_name(0) if torch.cuda.is_available() else "None"}')"
+
+          # Run training
+          cd /app
+          python train.py --config configs/sedd_complete_test.yaml --mode ray
+        volumeMounts:
+        - name: code-volume
+          mountPath: /app
+        env:
+        - name: RAY_ADDRESS
+          value: "ray://sedd-ray-cluster-optimized-head-svc.ray-cluster.svc.cluster.local:10001"
+        - name: PYTHONPATH
+          value: "/app"
+        - name: CUDA_VISIBLE_DEVICES
+          value: "0"
+        - name: MLFLOW_TRACKING_URI
+          value: "http://mlflow-server.mlflow.svc.cluster.local:5000"
+        - name: MLFLOW_S3_ENDPOINT_URL
+          value: "http://seaweedfs-s3.seaweedfs.svc.cluster.local:8333"
+        - name: AWS_ACCESS_KEY_ID
+          value: "any"
+        - name: AWS_SECRET_ACCESS_KEY
+          value: "any"
+        resources:
+          requests:
+            cpu: "4"
+            memory: "8Gi"
+            nvidia.com/gpu: 1
+          limits:
+            cpu: "8"
+            memory: "16Gi"
+            nvidia.com/gpu: 1
+        securityContext:
+          runAsUser: 0  # Run as root to avoid permission issues
+      volumes:
+      - name: code-volume
+        hostPath:
+          path: /home/ndn/development/diffusion_model
+          type: DirectoryOrCreate

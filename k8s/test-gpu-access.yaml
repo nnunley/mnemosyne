@@ -1,0 +1,60 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: test-gpu-access
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      runtimeClassName: nvidia
+      containers:
+      - name: tester
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: ["ray", "job", "submit"]
+        args:
+        - "--address"
+        - "http://sedd-ray-gpu-minimal-service:8265"
+        - "--num-gpus"
+        - "1"
+        - "--runtime-env-json"
+        - '{"pip": ["torch>=2.0.0"], "env_vars": {"PYTHONUNBUFFERED": "1"}}'
+        - "--"
+        - "python"
+        - "-c"
+        - |
+          import torch
+          import ray
+
+          @ray.remote(num_gpus=1)
+          def check_gpu():
+              device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+              print(f"Device: {device}")
+              if torch.cuda.is_available():
+                  print(f"GPU: {torch.cuda.get_device_name(0)}")
+                  print(f"Memory: {torch.cuda.get_device_properties(0).total_memory / 1024**3:.1f} GB")
+
+                  # Simple GPU test
+                  x = torch.randn(1000, 1000).cuda()
+                  y = torch.randn(1000, 1000).cuda()
+                  z = torch.matmul(x, y)
+                  print(f"GPU computation successful: {z.shape}")
+              else:
+                  print("No GPU available!")
+              return str(device)
+
+          # Initialize Ray (already connected)
+          ray.init()
+
+          # Run GPU check
+          result = ray.get(check_gpu.remote())
+          print(f"Result: {result}")
+
+          print("GPU test complete!")
+        resources:
+          requests:
+            cpu: "1"
+            memory: "2Gi"
+          limits:
+            cpu: "2"
+            memory: "4Gi"

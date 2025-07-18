@@ -1,0 +1,595 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: smollm3-stage1-production
+  namespace: ray-cluster
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app: smollm3-training
+        stage: stage1-production
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/hostname: as6604t-b9cb
+      containers:
+      - name: training
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: ["ray", "job", "submit"]
+        args:
+        - "--address"
+        - "http://sedd-ray-training-service:8265"
+        - "--runtime-env-json"
+        - |
+          {
+            "pip": [
+              "torch>=2.0.0", "torchvision", "torchaudio",
+              "transformers>=4.30.0", "datasets", "accelerate",
+              "mlflow", "aim", "wandb", "einops", "scipy",
+              "pydantic", "omegaconf", "pyarrow", "boto3",
+              "tensorboard", "safetensors"
+            ],
+            "env_vars": {
+              "PYTHONUNBUFFERED": "1",
+              "CUDA_VISIBLE_DEVICES": "0",
+              "TORCH_CUDA_ARCH_LIST": "7.5;8.0;8.6",
+              "HF_HOME": "/fast/dataset-cache/huggingface",
+              "TRANSFORMERS_CACHE": "/fast/dataset-cache/huggingface",
+              "DATASET_CACHE_DIR": "/fast/dataset-cache/smollm3-stage1",
+              "HF_DATASETS_OFFLINE": "1",
+              "PYTORCH_CUDA_ALLOC_CONF": "max_split_size_mb:512"
+            }
+          }
+        - "--"
+        - "python"
+        - "-c"
+        - |
+          import os
+          import sys
+          import json
+          import time
+          import logging
+          from pathlib import Path
+          from typing import Dict, Any, Optional, List
+          import math
+
+          import torch
+          import torch.nn as nn
+          import torch.optim as optim
+          from torch.utils.data import DataLoader, Dataset, IterableDataset
+          import numpy as np
+          from transformers import AutoTokenizer, get_cosine_schedule_with_warmup
+          import mlflow
+          import pyarrow.parquet as pq
+          import ray
+          from dataclasses import dataclass
+
+          # Add source directory to path
+          sys.path.append('/app/src')
+
+          # Configure logging
+          logging.basicConfig(
+              level=logging.INFO,
+              format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+          )
+          logger = logging.getLogger(__name__)
+
+          # Set MLflow S3 credentials
+          os.environ["AWS_ACCESS_KEY_ID"] = "mnemosyne"
+          os.environ["AWS_SECRET_ACCESS_KEY"] = "<S3_SECRET>"
+          os.environ["MLFLOW_S3_ENDPOINT_URL"] = "http://seaweedfs-s3-external.seaweedfs.svc.cluster.local:8333"
+
+          # Import custom model - we'll define it inline for now
+          exec('''
+# RMSNorm implementation
+class RMSNorm(nn.Module):
+    def __init__(self, dim: int, eps: float = 1e-6):
+        super().__init__()
+        self.eps = eps
+        self.weight = nn.Parameter(torch.ones(dim))
+
+    def forward(self, x):
+        norm = x.pow(2).mean(-1, keepdim=True).sqrt()
+        return x / (norm + self.eps) * self.weight
+
+# Rotary Embedding
+class RotaryEmbedding(nn.Module):
+    def __init__(self, dim, max_position_embeddings=2048, base=10000):
+        super().__init__()
+        self.dim = dim
+        inv_freq = 1.0 / (base ** (torch.arange(0, dim, 2).float() / dim))
+        self.register_buffer("inv_freq", inv_freq)
+        self._build_cache(max_position_embeddings)
+
+    def _build_cache(self, seq_len):
+        t = torch.arange(seq_len).type_as(self.inv_freq)
+        freqs = torch.einsum("i,j->ij", t, self.inv_freq)
+        emb = torch.cat((freqs, freqs), dim=-1)
+        self.register_buffer("cos_cached", emb.cos())
+        self.register_buffer("sin_cached", emb.sin())
+
+    def forward(self, x, seq_len=None):
+        if seq_len > self.cos_cached.shape[0]:
+            self._build_cache(seq_len)
+        return self.cos_cached[:seq_len], self.sin_cached[:seq_len]
+
+def rotate_half(x):
+    x1 = x[..., : x.shape[-1] // 2]
+    x2 = x[..., x.shape[-1] // 2 :]
+    return torch.cat((-x2, x1), dim=-1)
+
+def apply_rotary_pos_emb(q, k, cos, sin):
+    q_embed = (q * cos) + (rotate_half(q) * sin)
+    k_embed = (k * cos) + (rotate_half(k) * sin)
+    return q_embed, k_embed
+
+# SmolLM3 Attention
+class SmolLM3Attention(nn.Module):
+    def __init__(self, config):
+        super().__init__()
+        self.hidden_size = config["hidden_size"]
+        self.num_heads = config["num_heads"]
+        self.num_key_value_heads = config["num_kv_heads"]
+        self.head_dim = self.hidden_size // self.num_heads
+        self.num_key_value_groups = self.num_heads // self.num_key_value_heads
+
+        self.q_proj = nn.Linear(self.hidden_size, self.num_heads * self.head_dim, bias=False)
+        self.k_proj = nn.Linear(self.hidden_size, self.num_key_value_heads * self.head_dim, bias=False)
+        self.v_proj = nn.Linear(self.hidden_size, self.num_key_value_heads * self.head_dim, bias=False)
+        self.o_proj = nn.Linear(self.num_heads * self.head_dim, self.hidden_size, bias=False)
+
+        self.rotary_emb = RotaryEmbedding(self.head_dim, config["max_seq_len"])
+
+    def forward(self, hidden_states, attention_mask=None):
+        bsz, q_len, _ = hidden_states.size()
+
+        query_states = self.q_proj(hidden_states)
+        key_states = self.k_proj(hidden_states)
+        value_states = self.v_proj(hidden_states)
+
+        query_states = query_states.view(bsz, q_len, self.num_heads, self.head_dim).transpose(1, 2)
+        key_states = key_states.view(bsz, q_len, self.num_key_value_heads, self.head_dim).transpose(1, 2)
+        value_states = value_states.view(bsz, q_len, self.num_key_value_heads, self.head_dim).transpose(1, 2)
+
+        cos, sin = self.rotary_emb(value_states, seq_len=q_len)
+        query_states, key_states = apply_rotary_pos_emb(query_states, key_states, cos, sin)
+
+        if self.num_key_value_groups > 1:
+            key_states = key_states.repeat_interleave(self.num_key_value_groups, dim=1)
+            value_states = value_states.repeat_interleave(self.num_key_value_groups, dim=1)
+
+        attn_weights = torch.matmul(query_states, key_states.transpose(2, 3)) / math.sqrt(self.head_dim)
+
+        if attention_mask is not None:
+            attn_weights = attn_weights + attention_mask
+
+        attn_weights = torch.nn.functional.softmax(attn_weights, dim=-1, dtype=torch.float32).to(query_states.dtype)
+        attn_output = torch.matmul(attn_weights, value_states)
+
+        attn_output = attn_output.transpose(1, 2).contiguous()
+        attn_output = attn_output.reshape(bsz, q_len, self.hidden_size)
+        attn_output = self.o_proj(attn_output)
+
+        return attn_output
+
+# SmolLM3 MLP
+class SmolLM3MLP(nn.Module):
+    def __init__(self, config):
+        super().__init__()
+        self.hidden_size = config["hidden_size"]
+        self.intermediate_size = config["intermediate_size"]
+
+        self.gate_proj = nn.Linear(self.hidden_size, self.intermediate_size, bias=False)
+        self.up_proj = nn.Linear(self.hidden_size, self.intermediate_size, bias=False)
+        self.down_proj = nn.Linear(self.intermediate_size, self.hidden_size, bias=False)
+        self.act_fn = nn.SiLU()
+
+    def forward(self, x):
+        return self.down_proj(self.act_fn(self.gate_proj(x)) * self.up_proj(x))
+
+# SmolLM3 Decoder Layer
+class SmolLM3DecoderLayer(nn.Module):
+    def __init__(self, config):
+        super().__init__()
+        self.self_attn = SmolLM3Attention(config)
+        self.mlp = SmolLM3MLP(config)
+        self.input_layernorm = RMSNorm(config["hidden_size"], eps=config.get("rms_norm_eps", 1e-5))
+        self.post_attention_layernorm = RMSNorm(config["hidden_size"], eps=config.get("rms_norm_eps", 1e-5))
+
+    def forward(self, hidden_states, attention_mask=None):
+        residual = hidden_states
+        hidden_states = self.input_layernorm(hidden_states)
+        hidden_states = self.self_attn(hidden_states, attention_mask)
+        hidden_states = residual + hidden_states
+
+        residual = hidden_states
+        hidden_states = self.post_attention_layernorm(hidden_states)
+        hidden_states = self.mlp(hidden_states)
+        hidden_states = residual + hidden_states
+
+        return hidden_states
+
+# SmolLM3 SEDD Model
+class SmolLM3SEDDModel(nn.Module):
+    def __init__(self, config):
+        super().__init__()
+        self.config = config
+        self.vocab_size = config["vocab_size"]
+        self.hidden_size = config["hidden_size"]
+
+        self.embed_tokens = nn.Embedding(config["vocab_size"], config["hidden_size"])
+        self.layers = nn.ModuleList([
+            SmolLM3DecoderLayer(config) for _ in range(config["num_layers"])
+        ])
+        self.norm = RMSNorm(config["hidden_size"], eps=config.get("rms_norm_eps", 1e-5))
+        self.score_head = nn.Linear(config["hidden_size"], config["vocab_size"], bias=False)
+
+        # Initialize weights
+        self.apply(self._init_weights)
+
+    def _init_weights(self, module):
+        if isinstance(module, nn.Linear):
+            torch.nn.init.normal_(module.weight, mean=0.0, std=0.02)
+            if module.bias is not None:
+                torch.nn.init.zeros_(module.bias)
+        elif isinstance(module, nn.Embedding):
+            torch.nn.init.normal_(module.weight, mean=0.0, std=0.02)
+
+    def forward(self, input_ids, attention_mask=None, timesteps=None):
+        batch_size, seq_length = input_ids.shape
+
+        hidden_states = self.embed_tokens(input_ids)
+
+        # Create causal mask
+        if attention_mask is None:
+            mask = torch.triu(torch.ones((seq_length, seq_length)), diagonal=1)
+            mask = mask.masked_fill(mask == 1, float("-inf"))
+            attention_mask = mask.unsqueeze(0).unsqueeze(0).to(hidden_states.device)
+
+        for layer in self.layers:
+            hidden_states = layer(hidden_states, attention_mask)
+
+        hidden_states = self.norm(hidden_states)
+        scores = self.score_head(hidden_states)
+
+        return scores
+''')
+
+          class SmolLM3Dataset(IterableDataset):
+              """Dataset for SmolLM3 Stage 1 cached data."""
+
+              def __init__(self, cache_dir: str = "/fast/dataset-cache/smollm3-stage1"):
+                  self.cache_dir = Path(cache_dir)
+                  self.data_files = []
+
+                  # Load dataset index
+                  index_path = self.cache_dir / "dataset_index.json"
+                  if index_path.exists():
+                      with open(index_path, "r") as f:
+                          self.index = json.load(f)
+                      logger.info(f"Loaded dataset index: {self.index['total_samples']} samples")
+                  else:
+                      logger.warning(f"No dataset index found at {index_path}")
+                      self.index = {"datasets": [], "total_samples": 0}
+
+                  # Collect all parquet files
+                  for dataset_info in self.index["datasets"]:
+                      dataset_dir = Path(dataset_info["path"])
+                      if dataset_dir.exists():
+                          parquet_files = sorted(dataset_dir.glob("*.parquet"))
+                          self.data_files.extend(parquet_files)
+
+                  logger.info(f"Found {len(self.data_files)} data files")
+
+              def __iter__(self):
+                  # Shuffle files for each epoch
+                  files = list(self.data_files)
+                  np.random.shuffle(files)
+
+                  for file_path in files:
+                      try:
+                          table = pq.read_table(file_path)
+                          df = table.to_pandas()
+
+                          # Shuffle within file
+                          indices = np.random.permutation(len(df))
+
+                          for idx in indices:
+                              row = df.iloc[idx]
+                              yield {
+                                  "input_ids": torch.tensor(row["input_ids"], dtype=torch.long),
+                                  "attention_mask": torch.tensor(row["attention_mask"], dtype=torch.long),
+                                  "labels": torch.tensor(row["input_ids"], dtype=torch.long)
+                              }
+                      except Exception as e:
+                          logger.error(f"Error reading {file_path}: {e}")
+                          continue
+
+          def collate_fn(batch):
+              """Custom collate function for batching."""
+              input_ids = torch.stack([item["input_ids"] for item in batch])
+              attention_mask = torch.stack([item["attention_mask"] for item in batch])
+              labels = torch.stack([item["labels"] for item in batch])
+
+              return {
+                  "input_ids": input_ids,
+                  "attention_mask": attention_mask,
+                  "labels": labels
+              }
+
+          def compute_sedd_loss(scores, labels, num_timesteps=1000):
+              """Compute SEDD loss with score entropy."""
+              batch_size, seq_len, vocab_size = scores.shape
+
+              # Standard cross-entropy loss
+              ce_loss = nn.functional.cross_entropy(
+                  scores.view(-1, vocab_size),
+                  labels.view(-1),
+                  ignore_index=-100
+              )
+
+              # Add score entropy regularization
+              score_probs = torch.softmax(scores, dim=-1)
+              entropy = -torch.sum(score_probs * torch.log(score_probs + 1e-8), dim=-1)
+              entropy_loss = -entropy.mean() * 0.01  # Negative because we want to maximize entropy
+
+              return ce_loss + entropy_loss, {"ce_loss": ce_loss.item(), "entropy_loss": entropy_loss.item()}
+
+          def main():
+              # Configuration
+              config = {
+                  # Model config (SmolLM3 135M)
+                  "vocab_size": 49152,
+                  "hidden_size": 576,
+                  "num_layers": 30,
+                  "num_heads": 9,
+                  "num_kv_heads": 3,
+                  "intermediate_size": 1536,
+                  "max_seq_len": 2048,
+                  "rms_norm_eps": 1e-5,
+
+                  # Training config
+                  "batch_size": 4,  # Small batch to fit in memory
+                  "gradient_accumulation_steps": 8,  # Effective batch = 32
+                  "learning_rate": 1e-3,
+                  "weight_decay": 0.1,
+                  "warmup_steps": 2000,
+                  "max_steps": 10000,  # Start with shorter run
+                  "eval_steps": 500,
+                  "save_steps": 1000,
+                  "logging_steps": 50,
+
+                  # SEDD config
+                  "num_timesteps": 1000,
+                  "noise_schedule": "cosine",
+              }
+
+              # Setup device
+              device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+              logger.info(f"Using device: {device}")
+
+              if torch.cuda.is_available():
+                  logger.info(f"GPU: {torch.cuda.get_device_name(0)}")
+                  logger.info(f"GPU Memory: {torch.cuda.get_device_properties(0).total_memory / 1024**3:.1f} GB")
+
+              # Initialize MLflow
+              mlflow.set_tracking_uri("http://mlflow-server.mlflow.svc.cluster.local:5000")
+              mlflow.set_experiment("SmolLM3-Stage1-Production")
+
+              with mlflow.start_run(run_name="smollm3-stage1-sedd"):
+                  # Log configuration
+                  mlflow.log_params(config)
+                  mlflow.log_param("framework", "SEDD")
+                  mlflow.log_param("model_type", "SmolLM3-135M")
+
+                  # Create model
+                  logger.info("Creating SmolLM3-SEDD model...")
+                  model = SmolLM3SEDDModel(config).to(device)
+
+                  # Enable gradient checkpointing
+                  if hasattr(model, "gradient_checkpointing_enable"):
+                      model.gradient_checkpointing_enable()
+
+                  total_params = sum(p.numel() for p in model.parameters())
+                  trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
+                  logger.info(f"Total parameters: {total_params:,}")
+                  logger.info(f"Trainable parameters: {trainable_params:,}")
+                  mlflow.log_param("total_parameters", total_params)
+                  mlflow.log_param("trainable_parameters", trainable_params)
+
+                  # Create dataset
+                  logger.info("Loading dataset...")
+                  dataset = SmolLM3Dataset()
+
+                  # Check if we have cached data
+                  if not dataset.data_files:
+                      logger.error("No cached dataset found! Please run dataset caching job first.")
+                      return
+
+                  dataloader = DataLoader(
+                      dataset,
+                      batch_size=config["batch_size"],
+                      collate_fn=collate_fn,
+                      num_workers=2,
+                      pin_memory=True
+                  )
+
+                  # Setup optimizer
+                  optimizer = optim.AdamW(
+                      model.parameters(),
+                      lr=config["learning_rate"],
+                      weight_decay=config["weight_decay"],
+                      betas=(0.9, 0.95),
+                      eps=1e-8
+                  )
+
+                  # Setup scheduler
+                  scheduler = get_cosine_schedule_with_warmup(
+                      optimizer,
+                      num_warmup_steps=config["warmup_steps"],
+                      num_training_steps=config["max_steps"]
+                  )
+
+                  # Training loop
+                  logger.info("Starting training...")
+                  global_step = 0
+                  running_loss = 0.0
+                  loss_components = {"ce_loss": 0.0, "entropy_loss": 0.0}
+
+                  model.train()
+                  optimizer.zero_grad()
+
+                  for epoch in range(100):  # Large number, will break on max_steps
+                      for batch in dataloader:
+                          # Move batch to device
+                          input_ids = batch["input_ids"].to(device)
+                          attention_mask = batch["attention_mask"].to(device)
+                          labels = batch["labels"].to(device)
+
+                          # Forward pass
+                          scores = model(input_ids, attention_mask)
+                          loss, components = compute_sedd_loss(scores, labels, config["num_timesteps"])
+                          loss = loss / config["gradient_accumulation_steps"]
+
+                          # Backward pass
+                          loss.backward()
+
+                          # Accumulate loss components
+                          running_loss += loss.item()
+                          for k, v in components.items():
+                              loss_components[k] += v / config["gradient_accumulation_steps"]
+
+                          # Gradient accumulation
+                          if (global_step + 1) % config["gradient_accumulation_steps"] == 0:
+                              # Gradient clipping
+                              torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+
+                              # Optimizer step
+                              optimizer.step()
+                              scheduler.step()
+                              optimizer.zero_grad()
+
+                              # Logging
+                              if global_step % config["logging_steps"] == 0:
+                                  avg_loss = running_loss / config["logging_steps"]
+                                  perplexity = math.exp(min(avg_loss * config["gradient_accumulation_steps"], 20))
+
+                                  logger.info(
+                                      f"Step {global_step}, Loss: {avg_loss:.4f}, "
+                                      f"CE Loss: {loss_components['ce_loss']/config['logging_steps']:.4f}, "
+                                      f"Entropy Loss: {loss_components['entropy_loss']/config['logging_steps']:.4f}, "
+                                      f"Perplexity: {perplexity:.2f}, "
+                                      f"LR: {scheduler.get_last_lr()[0]:.2e}"
+                                  )
+
+                                  # Log to MLflow
+                                  mlflow.log_metrics({
+                                      "train_loss": avg_loss * config["gradient_accumulation_steps"],
+                                      "ce_loss": loss_components["ce_loss"] / config["logging_steps"],
+                                      "entropy_loss": loss_components["entropy_loss"] / config["logging_steps"],
+                                      "perplexity": perplexity,
+                                      "learning_rate": scheduler.get_last_lr()[0],
+                                      "gpu_memory_used": torch.cuda.memory_allocated() / 1024**3 if torch.cuda.is_available() else 0,
+                                  }, step=global_step)
+
+                                  running_loss = 0.0
+                                  loss_components = {k: 0.0 for k in loss_components}
+
+                              # Save checkpoint
+                              if global_step % config["save_steps"] == 0:
+                                  checkpoint_path = f"/fast/models/smollm3-stage1/checkpoint-{global_step}"
+                                  os.makedirs(checkpoint_path, exist_ok=True)
+
+                                  torch.save({
+                                      "model_state_dict": model.state_dict(),
+                                      "optimizer_state_dict": optimizer.state_dict(),
+                                      "scheduler_state_dict": scheduler.state_dict(),
+                                      "global_step": global_step,
+                                      "config": config
+                                  }, f"{checkpoint_path}/pytorch_model.bin")
+
+                                  # Save config
+                                  with open(f"{checkpoint_path}/config.json", "w") as f:
+                                      json.dump(config, f, indent=2)
+
+                                  logger.info(f"Saved checkpoint at step {global_step}")
+
+                                  # Log to MLflow
+                                  mlflow.log_artifact(f"{checkpoint_path}/pytorch_model.bin")
+                                  mlflow.log_artifact(f"{checkpoint_path}/config.json")
+
+                              global_step += 1
+
+                              # Check if we've reached max steps
+                              if global_step >= config["max_steps"]:
+                                  logger.info(f"Reached max steps ({config['max_steps']})")
+                                  break
+
+                      if global_step >= config["max_steps"]:
+                          break
+
+                  # Save final model
+                  final_path = "/fast/models/smollm3-stage1/final"
+                  os.makedirs(final_path, exist_ok=True)
+
+                  torch.save({
+                      "model_state_dict": model.state_dict(),
+                      "config": config,
+                      "global_step": global_step
+                  }, f"{final_path}/pytorch_model.bin")
+
+                  with open(f"{final_path}/config.json", "w") as f:
+                      json.dump(config, f, indent=2)
+
+                  mlflow.log_artifact(f"{final_path}/pytorch_model.bin")
+                  mlflow.log_artifact(f"{final_path}/config.json")
+
+                  # Log final metrics
+                  mlflow.log_metric("final_step", global_step)
+                  mlflow.log_metric("total_parameters", total_params)
+
+                  logger.info("Training complete!")
+                  logger.info(f"Final model saved to {final_path}")
+
+          if __name__ == "__main__":
+              main()
+
+        volumeMounts:
+        - name: fast-storage
+          mountPath: /fast
+        - name: code-volume
+          mountPath: /app
+
+        resources:
+          requests:
+            cpu: "2"
+            memory: "8Gi"
+          limits:
+            cpu: "4"
+            memory: "16Gi"
+
+        env:
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        - name: RAY_ADDRESS
+          value: "ray://sedd-ray-training-service:10001"
+        - name: MLFLOW_TRACKING_URI
+          value: "http://mlflow-server.mlflow.svc.cluster.local:5000"
+        - name: MLFLOW_S3_ENDPOINT_URL
+          value: "http://seaweedfs-s3-external.seaweedfs.svc.cluster.local:8333"
+        - name: AWS_ACCESS_KEY_ID
+          value: "mnemosyne"
+        - name: AWS_SECRET_ACCESS_KEY
+          value: "<S3_SECRET>"
+
+      volumes:
+      - name: fast-storage
+        hostPath:
+          path: /fast
+          type: Directory
+      - name: code-volume
+        hostPath:
+          path: /home/ndn/development/diffusion_model
+          type: Directory

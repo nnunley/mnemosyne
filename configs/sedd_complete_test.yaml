@@ -1,0 +1,93 @@
+# Complete SEDD Test Configuration
+# Matches TrainingConfigComplete structure
+
+experiment:
+  name: "sedd_test_run"
+  version: "1.0"
+  description: "Test configuration for SEDD training"
+  tags: ["sedd", "test", "small"]
+
+model:
+  type: "sedd_enhanced"
+  vocab_size: 50257
+  max_position_embeddings: 512
+  hidden_size: 768
+  num_layers: 6
+  num_heads: 12
+  intermediate_size: 3072
+  dropout: 0.1
+
+diffusion:
+  timesteps: 100
+  schedule_type: "cosine"
+  parameterization: "x0"
+
+sedd:
+  score_network:
+    time_embed_dim: 128
+    use_positional_encoding: true
+  enhanced_features:
+    use_log_space: true
+    temperature: 1.0
+    weight_scheme: "uniform"
+  sampling:
+    method: "tweedie"
+    tau_leaping: true
+    predictor_steps: 50
+    schedule: "adaptive"
+
+dataset:
+  name: "exercism"
+  type: "exercism"
+  programming_languages: ["python"]
+  natural_languages: ["en"]
+  max_length: 256
+  min_length: 10
+  tokenizer: "gpt2"
+  cache_dir: "/fast/dataset-cache/exercism"
+  num_workers: 4
+
+training:
+  batch_size: 8
+  learning_rate: 0.0001
+  max_steps: 100
+  warmup_steps: 10
+  gradient_accumulation_steps: 1
+  log_every: 10
+  save_every: 50
+  eval_every: 50
+  grad_clip: 1.0
+  schedule: "cosine"
+  lr_min: 0.00001
+  weight_decay: 0.01
+
+distributed:
+  enabled: false
+  num_workers: 1
+  use_gpu: true
+  force_cpu: false
+  resources_per_worker:
+    CPU: 2
+    GPU: 1  # Changed from 0.5 to 1
+
+ray:
+  address: "ray://sedd-ray-cluster-head-svc:10001"
+  dashboard_url: "http://<gpu-host>:31265"
+
+logging:
+  mlflow:
+    tracking_uri: "http://mlflow-server.mlflow.svc.cluster.local:5000"
+    experiment_name: "sedd_test"
+    run_name: null
+    tags: {}
+  wandb:
+    enabled: false
+    project: "sedd-training"
+    entity: null
+    tags: []
+  log_level: "INFO"
+
+checkpoint:
+  save_dir: "/tmp/sedd_test_checkpoints"
+  keep_last_n: 2
+  resume_from: null

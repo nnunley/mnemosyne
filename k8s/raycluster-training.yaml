@@ -1,0 +1,125 @@
+# Production Ray Cluster for SmolLM3 Stage 1 Training
+apiVersion: ray.io/v1
+kind: RayCluster
+metadata:
+  name: sedd-ray-training
+  namespace: ray-cluster
+spec:
+  rayVersion: '2.47.1'
+  enableInTreeAutoscaling: true
+  headGroupSpec:
+    rayStartParams:
+      dashboard-host: '0.0.0.0'
+      block: 'true'
+      num-cpus: '2'
+    template:
+      spec:
+        containers:
+        - name: ray-head
+          image: rayproject/ray:2.47.1-py311-gpu
+          resources:
+            limits:
+              cpu: "2"
+              memory: "8Gi"
+            requests:
+              cpu: "2"
+              memory: "8Gi"
+          ports:
+          - containerPort: 6379
+            name: gcs
+          - containerPort: 8265
+            name: dashboard
+          - containerPort: 10001
+            name: client
+          - containerPort: 8080
+            name: metrics
+          env:
+          - name: RAY_DISABLE_IMPORT_WARNING
+            value: "1"
+          - name: RAY_PROMETHEUS_METRICS_EXPORT_PORT
+            value: "8080"
+          volumeMounts:
+          - name: fast-storage
+            mountPath: /fast
+        nodeSelector:
+          kubernetes.io/hostname: as6604t-b9cb
+        volumes:
+        - name: fast-storage
+          hostPath:
+            path: /fast
+            type: Directory
+  workerGroupSpecs:
+  - groupName: gpu-workers
+    replicas: 1
+    minReplicas: 1
+    maxReplicas: 1
+    rayStartParams:
+      block: 'true'
+      num-cpus: '3'
+      num-gpus: '1'
+    template:
+      spec:
+        containers:
+        - name: ray-worker
+          image: rayproject/ray:2.47.1-py311-gpu
+          resources:
+            limits:
+              nvidia.com/gpu: 1
+              cpu: "3"
+              memory: "12Gi"
+            requests:
+              nvidia.com/gpu: 1
+              cpu: "3"
+              memory: "12Gi"
+          env:
+          - name: RAY_DISABLE_IMPORT_WARNING
+            value: "1"
+          - name: NVIDIA_VISIBLE_DEVICES
+            value: "all"
+          - name: NVIDIA_DRIVER_CAPABILITIES
+            value: "compute,utility"
+          - name: RAY_PROMETHEUS_METRICS_EXPORT_PORT
+            value: "8080"
+          volumeMounts:
+          - name: shared-mem
+            mountPath: /dev/shm
+          - name: fast-storage
+            mountPath: /fast
+        nodeSelector:
+          kubernetes.io/hostname: as6604t-b9cb
+        runtimeClassName: nvidia
+        volumes:
+        - name: shared-mem
+          emptyDir:
+            medium: Memory
+            sizeLimit: 8Gi
+        - name: fast-storage
+          hostPath:
+            path: /fast
+            type: Directory
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sedd-ray-training-service
+  namespace: ray-cluster
+spec:
+  selector:
+    ray.io/node-type: head
+    ray.io/cluster: sedd-ray-training
+  ports:
+  - name: client
+    port: 10001
+    targetPort: 10001
+    nodePort: 31001
+  - name: dashboard
+    port: 8265
+    targetPort: 8265
+    nodePort: 31265
+  - name: gcs
+    port: 6379
+    targetPort: 6379
+  - name: metrics
+    port: 8080
+    targetPort: 8080
+  type: NodePort

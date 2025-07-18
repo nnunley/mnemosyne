@@ -1,0 +1,194 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sedd-smollm-config
+  namespace: ray-cluster
+data:
+  sedd_smollm_stage1.yaml: |
+    # SEDD + SmolLM3 Stage 1 Training Configuration
+    model:
+      type: "sedd"
+      vocab_size: 50257
+      hidden_size: 768
+      num_layers: 12
+      num_heads: 12
+      num_kv_heads: 4
+      intermediate_size: 3072
+      max_position_embeddings: 512
+      rope_theta: 10000.0
+      use_gqa: true
+
+      # SEDD specific
+      time_embed_dim: 128
+      score_network: "transformer"
+      discrete_flow_type: "uniform"
+      noise_schedule: "cosine"
+
+    training:
+      stage: "foundation"
+      batch_size: 8      # Reduced for GPU memory
+      learning_rate: 6e-4
+      weight_decay: 0.1
+      warmup_steps: 10
+      max_steps: 100     # Quick test run
+      gradient_accumulation_steps: 2
+      mixed_precision: "fp16"
+
+      num_workers: 1
+      use_gpu: true
+
+      dataset: "dummy"   # Use dummy data for test
+      sequence_length: 256
+
+      checkpoint_every: 20
+      checkpoint_dir: "/tmp/checkpoints"
+
+      log_every: 5
+      eval_every: 25
+
+    mlflow:
+      tracking_uri: "http://mlflow-server.mlflow.svc.cluster.local:5000"
+      experiment_name: "sedd-smollm-stage1"
+
+    ray:
+      address: "ray://sedd-ray-cluster-optimized-head-svc:10001"
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: sedd-smollm-training
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: trainer
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: ["ray", "job", "submit"]
+        args:
+        - "--address"
+        - "http://sedd-ray-cluster-optimized-head-svc:8265"
+        - "--runtime-env-json"
+        - '{"pip": ["torch", "transformers", "mlflow", "einops", "pyyaml"]}'
+        - "--"
+        - "python"
+        - "-c"
+        - |
+          import os
+          import ray
+          import torch
+          import torch.nn as nn
+          import mlflow
+          import yaml
+          from datetime import datetime
+
+          print(f"🚀 SEDD + SmolLM Stage 1 Training - {datetime.now()}")
+
+          # Simple SEDD-like model for testing
+          class SimpleSEDD(nn.Module):
+              def __init__(self, vocab_size=50257, hidden_size=768):
+                  super().__init__()
+                  self.embed = nn.Embedding(vocab_size, hidden_size)
+                  self.transformer = nn.TransformerEncoder(
+                      nn.TransformerEncoderLayer(hidden_size, nhead=12, batch_first=True),
+                      num_layers=6  # Reduced for testing
+                  )
+                  self.output = nn.Linear(hidden_size, vocab_size)
+
+              def forward(self, x):
+                  x = self.embed(x)
+                  x = self.transformer(x)
+                  logits = self.output(x)
+                  # Simple loss calculation
+                  loss = logits.mean() + 0.1 * torch.randn(1).item()  # Dummy loss
+                  return loss
+
+          # Initialize MLflow
+          mlflow.set_tracking_uri("http://mlflow-server.mlflow.svc.cluster.local:5000")
+          mlflow.set_experiment("sedd-smollm-stage1")
+
+          # Check GPU
+          device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+          print(f"🔥 Device: {device}")
+          print(f"🔥 CUDA Available: {torch.cuda.is_available()}")
+          if torch.cuda.is_available():
+              print(f"🔥 GPU: {torch.cuda.get_device_name(0)}")
+
+          # Create model
+          model = SimpleSEDD().to(device)
+          total_params = sum(p.numel() for p in model.parameters())
+          print(f"📊 Model parameters: {total_params:,}")
+
+          # Training function
+          @ray.remote(num_gpus=0.5)  # Use partial GPU
+          def train_batch(step, model_state):
+              device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+              model = SimpleSEDD().to(device)
+              model.load_state_dict(model_state)
+
+              # Dummy batch
+              batch_size = 4
+              seq_len = 256
+              input_ids = torch.randint(0, 50257, (batch_size, seq_len)).to(device)
+
+              # Forward pass
+              loss = model(input_ids)
+
+              return {
+                  'step': step,
+                  'loss': loss.item(),
+                  'perplexity': torch.exp(loss).item(),
+                  'device': str(device)
+              }
+
+          # Run training
+          with mlflow.start_run() as run:
+              print(f"📊 MLflow Run ID: {run.info.run_id}")
+
+              # Log parameters
+              mlflow.log_params({
+                  'model': 'sedd-simple',
+                  'stage': 'foundation',
+                  'device': str(device),
+                  'total_params': total_params
+              })
+
+              # Training loop
+              model_state = model.state_dict()
+
+              for step in range(20):  # Quick test
+                  # Distributed training step
+                  result = ray.get(train_batch.remote(step, model_state))
+
+                  # Log metrics
+                  if step % 5 == 0:
+                      print(f"Step {step}: loss={result['loss']:.4f}, ppl={result['perplexity']:.2f}")
+                      mlflow.log_metrics({
+                          'loss': result['loss'],
+                          'perplexity': result['perplexity']
+                      }, step=step)
+
+              # Final metrics
+              mlflow.log_metric('training_completed', 1.0)
+              print("✅ SmolLM-inspired SEDD training completed!")
+              print(f"🔗 View results at: http://<gpu-host>:30500")
+        env:
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        - name: RAY_ADDRESS
+          value: "ray://sedd-ray-cluster-optimized-head-svc:10001"
+        resources:
+          requests:
+            cpu: "2"
+            memory: "4Gi"
+          limits:
+            cpu: "4"
+            memory: "8Gi"
+        volumeMounts:
+        - name: config
+          mountPath: /configs
+      volumes:
+      - name: config
+        configMap:
+          name: sedd-smollm-config

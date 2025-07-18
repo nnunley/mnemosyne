@@ -1,0 +1,62 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: sedd-smollm3-stage1-gpu-simple
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      runtimeClassName: nvidia
+      containers:
+      - name: trainer
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: ["ray", "job", "submit"]
+        args:
+        - "--address"
+        - "http://sedd-ray-gpu-minimal-service:8265"
+        - "--num-gpus"
+        - "1"
+        - "--runtime-env-json"
+        - |
+          {
+            "pip": [
+              "torch>=2.0.0",
+              "transformers>=4.40.0",
+              "datasets",
+              "mlflow",
+              "boto3",
+              "numpy",
+              "tqdm",
+              "matplotlib",
+              "seaborn",
+              "python-dotenv",
+              "einops",
+              "scipy",
+              "accelerate",
+              "bitsandbytes"
+            ],
+            "env_vars": {
+              "PYTHONUNBUFFERED": "1",
+              "SEAWEEDFS_S3_ENDPOINT": "http://seaweedfs-s3-external.seaweedfs.svc.cluster.local:8333",
+              "SEAWEEDFS_ACCESS_KEY": "mnemosyne",
+              "SEAWEEDFS_SECRET_KEY": "<S3_SECRET>",
+              "MLFLOW_TRACKING_URI": "http://mlflow-server.mlflow.svc.cluster.local:5000",
+              "TOKENIZERS_PARALLELISM": "false",
+              "HF_HOME": "/tmp/huggingface"
+            },
+            "working_dir": "https://github.com/yourusername/diffusion_model/archive/main.zip"
+          }
+        - "--"
+        - "python"
+        - "src/training/train_smollm3_stage1.py"
+        resources:
+          requests:
+            cpu: "1"
+            memory: "4Gi"
+          limits:
+            cpu: "2"
+            memory: "8Gi"
+        env:
+        - name: PYTHONUNBUFFERED
+          value: "1"
