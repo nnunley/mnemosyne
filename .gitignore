@@ -112,6 +112,10 @@ ENV/
 env.bak/
 venv.bak/
 
+# Generated Kubernetes configs
+k8s/generated/
+*.generated.yaml
+
 # SSH keys and certificates
 *.pem
 *.key
