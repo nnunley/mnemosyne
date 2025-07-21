@@ -360,7 +360,7 @@ class SEDDTrainer:
         self.eval_dataset = eval_dataset
         self.optimizer = optimizer
         self.lr_scheduler = lr_scheduler
-        self.device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self.device = device or DeviceManager.get_device()
 
         # Move model to device
         self.model.to(self.device)
@@ -460,6 +460,7 @@ def create_sedd_for_code_generation(
 # Example usage
 if __name__ == "__main__":
     import math
+from ..utils import DeviceManager
 
     # Create model for code generation
     model = create_sedd_for_code_generation(vocab_size=1000)

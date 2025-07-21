@@ -458,7 +458,7 @@ def train():
     print("=" * 70)
 
     # Device setup
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = DeviceManager.get_device()
     if torch.cuda.is_available():
         print(f"✅ GPU Available: {torch.cuda.get_device_name(0)}")
         print(f"   GPU Memory: {torch.cuda.get_device_properties(0).total_memory / 1024**3:.1f} GB")
@@ -709,5 +709,6 @@ if __name__ == "__main__":
     except Exception as e:
         print(f"\n❌ Training failed: {e}")
         import traceback
+from ..utils import DeviceManager
 
         traceback.print_exc()

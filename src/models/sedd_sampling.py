@@ -391,10 +391,11 @@ if __name__ == "__main__":
     from transformers import GPT2Config, GPT2Model
 
     from .discrete_diffusion import UniformTransitionMatrix
+from ..utils import DeviceManager
 
     # Setup
     vocab_size = 1000
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = DeviceManager.get_device()
 
     # Create components
     transition_matrix = UniformTransitionMatrix(vocab_size, device)

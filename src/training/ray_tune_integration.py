@@ -91,7 +91,7 @@ class RayTuneMnemosyneTrainer:
     def train_function(self, config: Dict[str, Any]):
         """Ray Tune training function."""
         # Set up device
-        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        device = DeviceManager.get_device()
 
         # Create model
         model, hyperparams_dict = self.create_model_from_tune_config(config)
@@ -466,6 +466,7 @@ def run_efficiency_optimization():
 # Example usage
 if __name__ == "__main__":
     import argparse
+from ..utils import DeviceManager
 
     parser = argparse.ArgumentParser(description="Mnemosyne Ray Tune Hyperparameter Optimization")
     parser.add_argument(
