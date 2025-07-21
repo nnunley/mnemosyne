@@ -245,19 +245,20 @@ class LocalStrategy(BaseStrategy):
         # Check if CPU is forced
         force_cpu = getattr(config.distributed, "force_cpu", False)
 
-        # Determine device
+        # Determine device using centralized utility
         if force_cpu:
             device = torch.device("cpu")
             logger.info("💻 Using CPU (forced)")
-        elif torch.cuda.is_available():
-            device = torch.device("cuda")
-            logger.info(f"🔥 Using GPU: {torch.cuda.get_device_name()}")
-        elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
-            device = torch.device("mps")
-            logger.info("🍎 Using Apple MPS")
         else:
-            device = torch.device("cpu")
-            logger.info("💻 Using CPU")
+            from ..utils import DeviceManager
+
+            device = DeviceManager.get_device()
+            if device.type == "cuda":
+                logger.info(f"🔥 Using GPU: {torch.cuda.get_device_name()}")
+            elif device.type == "mps":
+                logger.info("🍎 Using Apple MPS")
+            else:
+                logger.info("💻 Using CPU")
 
         return {
             "device": device,
@@ -389,7 +390,12 @@ class RayStrategy(BaseStrategy):
         local_rank = train.get_context().get_local_rank()
 
         # Setup device
-        device = torch.device(f"cuda:{local_rank}" if torch.cuda.is_available() else "cpu")
+        from ..utils import DeviceManager
+
+        if torch.cuda.is_available():
+            device = torch.device(f"cuda:{local_rank}")
+        else:
+            device = DeviceManager.get_device()
         logger.info(f"Worker {rank}/{world_size} using device: {device}")
 
         return {

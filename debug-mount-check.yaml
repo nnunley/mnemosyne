@@ -6,20 +6,20 @@ metadata:
 spec:
   clusterSelector:
     ray.io/cluster: sedd-ray-cluster
-  
+
   # Debug what's actually available in the job environment
   entrypoint: |
     echo "🔍 Mount and File System Debug:"
     echo "   Current directory: $(pwd)"
     echo "   User: $(whoami)"
     echo "   Home: $HOME"
-    
+
     echo -e "\n🔍 Available mounts:"
     df -h
-    
+
     echo -e "\n🔍 Root directory contents:"
     ls -la /
-    
+
     echo -e "\n🔍 Fast mount check:"
     if [ -d "/fast" ]; then
         echo "   ✅ /fast directory exists"
@@ -33,18 +33,18 @@ spec:
     else
         echo "   ❌ /fast directory not found"
     fi
-    
+
     echo -e "\n🔍 Alternative locations check:"
     find /home -name "*torch*" -type d 2>/dev/null | head -5
     find /opt -name "*torch*" -type d 2>/dev/null | head -5
     find /usr -name "*torch*" -type d 2>/dev/null | head -5
-    
+
     echo -e "\n🔍 Python site-packages in anaconda:"
     ls /home/ray/anaconda3/lib/python3.11/site-packages/ | grep torch || echo "No torch in anaconda"
-    
+
     echo -e "\n🔍 Environment variables:"
     env | grep -E "(PYTHON|PATH|RAY)" | sort
-  
+
   shutdownAfterJobFinishes: true
   ttlSecondsAfterFinished: 1800
   activeDeadlineSeconds: 300  # 5 minutes

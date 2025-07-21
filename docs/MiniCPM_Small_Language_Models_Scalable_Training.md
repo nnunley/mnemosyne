@@ -1,9 +1,9 @@
 # MiniCPM: Unveiling the Potential of Small Language Models with Scalable Training Strategies
 
-**Authors**: Shengding Hu and 24 others  
-**ArXiv**: 2404.06395  
-**Date**: April 2024  
-**URL**: https://arxiv.org/abs/2404.06395  
+**Authors**: Shengding Hu and 24 others
+**ArXiv**: 2404.06395
+**Date**: April 2024
+**URL**: https://arxiv.org/abs/2404.06395
 **Project Page**: https://shengdinghu.notion.site/MiniCPM-Unveiling-the-Potential-of-End-side-Large-Language-Models-d4d3a8c426424654a4e80e42a711cb20
 
 ## Abstract
@@ -33,7 +33,7 @@ Both models rank preeminently in their respective 2B and 1B scale categories.
 - Derives higher compute-optimal data-model ratios than Chinchilla
 
 ### 2. Architecture Optimizations
-- **Vocabulary Size**: 
+- **Vocabulary Size**:
   - 122,753 tokens for MiniCPM-2.4B
   - 73,440 tokens for MiniCPM-1.2B (favoring efficiency)
 - **Depth vs Width**: Deeper, thinner architecture (40 layers vs Phi-2's 32 layers)

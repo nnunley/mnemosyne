@@ -1,10 +1,10 @@
 # Seed-Thinking-v1.5: Advancing Superb Reasoning Models with Reinforcement Learning
 
-**Authors**: ByteDance Seed Team  
-**Organization**: ByteDance  
-**ArXiv**: 2504.13914  
-**Date**: 2025  
-**URL**: https://arxiv.org/abs/2504.13914  
+**Authors**: ByteDance Seed Team
+**Organization**: ByteDance
+**ArXiv**: 2504.13914
+**Date**: 2025
+**URL**: https://arxiv.org/abs/2504.13914
 **GitHub**: https://github.com/ByteDance-Seed/Seed-Thinking-v1.5
 
 ## Abstract

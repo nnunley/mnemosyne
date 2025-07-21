@@ -6,12 +6,12 @@ metadata:
 spec:
   clusterSelector:
     ray.io/cluster: sedd-ray-cluster
-  
+
   submissionMode: K8sJobMode
-  
+
   # Upload the entire working directory
   entrypoint: python train.py --mode=ray --config=configs/sedd_stage1_test.yaml
-  
+
   runtimeEnvYAML: |
     working_dir: "/home/ray/workspace"
     pip:
@@ -32,6 +32,6 @@ spec:
       AWS_ACCESS_KEY_ID: "any"
       AWS_SECRET_ACCESS_KEY: "any"
       RAY_ADDRESS: "ray://sedd-ray-cluster-head-svc:10001"
-  
+
   shutdownAfterJobFinishes: false
   ttlSecondsAfterFinished: 3600

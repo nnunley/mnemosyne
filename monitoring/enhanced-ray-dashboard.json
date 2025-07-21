@@ -25,7 +25,7 @@
           },
           {
             "expr": "sum(ray_cluster_active_nodes)",
-            "legendFormat": "Total Active Nodes", 
+            "legendFormat": "Total Active Nodes",
             "refId": "B"
           },
           {
@@ -236,7 +236,7 @@
       {
         "id": 8,
         "title": "Running Actors and Tasks",
-        "type": "timeseries", 
+        "type": "timeseries",
         "targets": [
           {
             "expr": "sum(ray_actors) by (ray_cluster)",

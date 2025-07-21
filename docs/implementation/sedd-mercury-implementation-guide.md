@@ -74,10 +74,10 @@ def score_entropy_loss(model_output, x_t, x_0, t):
     """
     # Model predicts log probability ratios
     log_ratio = model_output  # log p(y)/p(x)
-    
+
     # True posterior from Q matrix
     true_posterior = compute_posterior(x_t, x_0, t)
-    
+
     # KL divergence loss
     return F.kl_div(log_ratio, true_posterior, reduction='batchmean')
 ```
@@ -88,7 +88,7 @@ class MnemosyneMemory:
     def __init__(self, mem_size=10000, d_model=512):
         self.memory_bank = nn.Parameter(torch.randn(mem_size, d_model))
         self.surprise_threshold = 0.15
-        
+
     def should_store(self, hidden_state, attention_scores):
         # Surprise-based storage policy
         surprise = -torch.log(attention_scores.max(-1).values).mean()
@@ -105,13 +105,13 @@ model:
   n_layers: 6
   memory_layers: 3
   memory_size: 10000
-  
+
 training:
   batch_size: 64
   learning_rate: 5e-4
   warmup_steps: 1000
   max_steps: 100000
-  
+
 diffusion:
   noise_schedule: "log_linear"
   timesteps: 1000

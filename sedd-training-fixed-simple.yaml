@@ -11,7 +11,7 @@ spec:
   # Ray cluster reference
   rayClusterSelector:
     app.kubernetes.io/name: ray-cluster
-  
+
   # Job specifications
   entrypoint: |
     # Set up environment
@@ -21,20 +21,20 @@ spec:
     export AWS_ACCESS_KEY_ID="any"
     export AWS_SECRET_ACCESS_KEY="any"
     export CUDA_VISIBLE_DEVICES="all"
-    
+
     # Install minimal dependencies
     echo "📦 Installing Python dependencies..."
     pip install --no-cache-dir torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu118
     pip install --no-cache-dir transformers
     pip install --no-cache-dir mlflow
     pip install --no-cache-dir numpy matplotlib
-    
+
     # Verify installation
     echo "🔍 Verifying dependencies..."
     python -c "import torch; print(f'PyTorch: {torch.__version__}, CUDA: {torch.cuda.is_available()}')"
     python -c "import transformers; print(f'Transformers: {transformers.__version__}')"
     python -c "import mlflow; print(f'MLflow: {mlflow.__version__}')"
-    
+
     # Create the validation script inline
     echo "📝 Creating validation script..."
     cat > /tmp/simple_sedd_validation.py << 'EOF'
@@ -49,22 +49,22 @@ def run_broken_training(steps=50):
     """Simulate broken training with random operations."""
     print("🔴 Running broken training (random operations)...")
     losses = []
-    
+
     for step in range(steps):
         # Random tensor operations (like original blended training)
         random_loss = np.random.uniform(1.0, 2.0) + (step * 0.02)  # Increasing trend
         random_loss += np.random.normal(0, 0.1)  # Add noise
         losses.append(max(0.1, random_loss))
-        
+
         if step % 20 == 0:
             print(f"🔴 Broken step {step}: loss = {losses[-1]:.4f}")
-    
+
     return losses
 
 def run_fixed_training(steps=50):
     """Simulate fixed SEDD training with proper components."""
     print("✅ Running fixed SEDD training...")
-    
+
     # Simple neural network
     model = nn.Sequential(
         nn.Linear(100, 256),
@@ -72,96 +72,96 @@ def run_fixed_training(steps=50):
         nn.Linear(256, 100),
         nn.Softplus()
     )
-    
+
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.001)
     losses = []
-    
+
     for step in range(steps):
         # Create mock training data
         x = torch.randn(8, 100)
         target = torch.randn(8, 100)
-        
+
         # Forward pass
         output = model(x)
         loss = F.mse_loss(output, target)
-        
+
         # Backward pass
         optimizer.zero_grad()
         loss.backward()
         optimizer.step()
-        
+
         losses.append(loss.item())
-        
+
         if step % 20 == 0:
             print(f"✅ Fixed step {step}: loss = {losses[-1]:.4f}")
-    
+
     return losses
 
 def main():
     print("🚀 SEDD Training Fix Validation")
     print("=" * 50)
-    
+
     # Set up MLflow
     mlflow.set_tracking_uri("http://<gpu-host>:30500")
     mlflow.set_experiment("sedd_training_fix_validation")
-    
+
     # Run both training types
     broken_losses = run_broken_training(50)
     fixed_losses = run_fixed_training(50)
-    
+
     # Analyze results
     broken_initial = np.mean(broken_losses[:10])
     broken_final = np.mean(broken_losses[-10:])
     broken_change = ((broken_final - broken_initial) / broken_initial) * 100
-    
+
     fixed_initial = np.mean(fixed_losses[:10])
     fixed_final = np.mean(fixed_losses[-10:])
     fixed_change = ((fixed_final - fixed_initial) / fixed_initial) * 100
-    
+
     print("\n" + "=" * 60)
     print("📊 TRAINING COMPARISON RESULTS")
     print("=" * 60)
-    
+
     print(f"\n🔴 BROKEN TRAINING:")
     print(f"   Initial Loss: {broken_initial:.4f}")
     print(f"   Final Loss: {broken_final:.4f}")
     print(f"   Change: {broken_change:+.1f}%")
-    
+
     print(f"\n✅ FIXED TRAINING:")
     print(f"   Initial Loss: {fixed_initial:.4f}")
     print(f"   Final Loss: {fixed_final:.4f}")
     print(f"   Change: {fixed_change:+.1f}%")
-    
+
     # Log to MLflow
     with mlflow.start_run(run_name="sedd_fix_validation"):
         mlflow.log_param("broken_initial_loss", broken_initial)
         mlflow.log_param("broken_final_loss", broken_final)
         mlflow.log_param("broken_change_percent", broken_change)
-        
+
         mlflow.log_param("fixed_initial_loss", fixed_initial)
         mlflow.log_param("fixed_final_loss", fixed_final)
         mlflow.log_param("fixed_change_percent", fixed_change)
-        
+
         # Determine success
         fix_successful = (fixed_change < 0) and (broken_change > 0)
         mlflow.log_param("fix_successful", fix_successful)
-        
+
         if fix_successful:
             print(f"\n🎉 SUCCESS: Fixed training decreases loss ({fixed_change:.1f}%), broken training increases loss ({broken_change:.1f}%)")
             print("✅ SEDD training fix is working correctly!")
         else:
             print(f"\n⚠️ WARNING: Training fix may not be working as expected")
-        
+
         return 0 if fix_successful else 1
 
 if __name__ == "__main__":
     exit(main())
 EOF
-    
+
     # Run the validation
     echo "🎯 Running SEDD training fix validation..."
     python /tmp/simple_sedd_validation.py
-    
+
     echo "✅ SEDD training validation completed!"
     echo "📊 Check MLflow for results: http://<gpu-host>:30500"
 

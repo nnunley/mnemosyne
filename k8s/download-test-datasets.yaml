@@ -13,10 +13,10 @@ spec:
   entrypoint: |
     echo "🚀 Testing Dataset Download"
     echo "Target: /fast/datasets/smollm3"
-    
+
     export HF_TOKEN="<HF_TOKEN>"
     export PYTHONPATH=/home/ray:/home/ray/src:$PYTHONPATH
-    
+
     echo "📡 Testing HuggingFace access..."
     python -c "
 from huggingface_hub import login, HfApi
@@ -26,7 +26,7 @@ api = HfApi()
 user = api.whoami()
 print(f'✅ Logged in as: {user[\"name\"]}')
 "
-    
+
     echo "📊 Testing dataset streaming..."
     python -c "
 from datasets import load_dataset
@@ -37,10 +37,10 @@ sample = next(iter(dataset))
 print(f'✅ Dataset accessible! Keys: {list(sample.keys())}')
 print(f'Sample text preview: {sample[\"text\"][:100]}...')
 "
-    
+
     echo "💾 Creating test cache directory..."
     mkdir -p /fast/datasets/smollm3/test-download
-    
+
     echo "📥 Downloading small sample..."
     python -c "
 from datasets import load_dataset
@@ -49,7 +49,7 @@ import os
 
 print('Downloading 100 samples from fineweb-edu...')
 dataset = load_dataset(
-    'HuggingFaceFW/fineweb-edu', 
+    'HuggingFaceFW/fineweb-edu',
     'sample-10BT',
     split='train[:100]',
     token=os.environ['HF_TOKEN']
@@ -59,11 +59,11 @@ save_path = Path('/fast/datasets/smollm3/test-download')
 dataset.save_to_disk(str(save_path))
 print(f'✅ Saved {len(dataset)} samples to {save_path}')
 "
-    
+
     echo "📁 Checking results:"
     ls -la /fast/datasets/smollm3/
     ls -la /fast/datasets/smollm3/test-download/ || true
-    
+
     echo "✅ Test download complete!"
   runtimeEnvYAML: |
     env_vars:

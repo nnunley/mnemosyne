@@ -83,18 +83,18 @@ kubectl exec "$RAY_HEAD_POD" -n "$CLUSTER_NAMESPACE" -- bash -c "
     echo '   Cleaning previous deployment...'
     rm -rf $REMOTE_PROJECT_DIR
     mkdir -p $REMOTE_PROJECT_DIR
-    
+
     echo '   Extracting package...'
     cd /home/ray
     tar -xzf /tmp/diffusion_model.tar.gz
-    
+
     echo '   Setting permissions...'
     chmod -R 755 $REMOTE_PROJECT_DIR
-    
+
     echo '   Installing dependencies...'
     cd $REMOTE_PROJECT_DIR
     pip install -r requirements.txt --quiet
-    
+
     echo '✅ Environment prepared'
 "
 
@@ -121,12 +121,12 @@ def check_environment():
     print(f'Ray: {ray.__version__}')
     print(f'CUDA available: {torch.cuda.is_available()}')
     print(f'GPU count: {torch.cuda.device_count()}')
-    
+
     if torch.cuda.is_available():
         for i in range(torch.cuda.device_count()):
             props = torch.cuda.get_device_properties(i)
             print(f'GPU {i}: {props.name} ({props.total_memory / 1e9:.2f} GB)')
-    
+
     print(f'Working directory: {os.getcwd()}')
     print(f'Ray address: {os.environ.get(\"RAY_ADDRESS\", \"not set\")}')
     print('=' * 60)
@@ -135,10 +135,10 @@ def main():
     '''Main training launcher'''
     print('🚀 Stage 1 SEDD Foundation Training')
     print(f'📅 Started: {datetime.now()}')
-    
+
     # Check environment
     check_environment()
-    
+
     # Set environment variables
     os.environ['MLFLOW_TRACKING_URI'] = 'http://<gpu-host>:30500'
     os.environ['MLFLOW_S3_ENDPOINT_URL'] = 'http://<gpu-host>:30333'
@@ -146,10 +146,10 @@ def main():
     os.environ['AWS_SECRET_ACCESS_KEY'] = 'any'
     os.environ['CUDA_VISIBLE_DEVICES'] = 'all'
     os.environ['TOKENIZERS_PARALLELISM'] = 'false'
-    
+
     # Change to project directory
     os.chdir('/home/ray/diffusion_model')
-    
+
     # Run training
     print('\\n🎯 Launching training with Ray distributed mode...')
     cmd = [
@@ -159,10 +159,10 @@ def main():
         '--steps', '50000',  # Full 50K steps
         '--ray-address', 'auto'
     ]
-    
+
     print(f'Command: {\" \".join(cmd)}')
     result = subprocess.run(cmd)
-    
+
     if result.returncode == 0:
         print('\\n✅ Training completed successfully!')
     else:
@@ -191,7 +191,7 @@ metadata:
 spec:
   clusterSelector:
     ray.io/cluster: sedd-ray-cluster
-  
+
   # Runtime environment
   runtimeEnvYAML: |
     env_vars:
@@ -203,14 +203,14 @@ spec:
       PYTHONPATH: "/home/ray/diffusion_model"
       RAY_ADDRESS: "auto"
       TOKENIZERS_PARALLELISM: "false"
-  
+
   # The actual training command
   entrypoint: "cd /home/ray/diffusion_model && python launch_training.py"
-  
+
   # Job configuration
   shutdownAfterJobFinishes: true
   ttlSecondsAfterFinished: 3600  # Keep logs for 1 hour
-  
+
   # Resources for job submission pod
   submitterPodTemplate:
     spec:

@@ -13,6 +13,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from ..utils import DeviceManager
 from .discrete_diffusion_base import DiffusionConfig, DiscreteDiffusionBase
 from .efficiency_optimizations import (
     EfficientMnemosyneBlock,
@@ -751,7 +752,7 @@ if __name__ == "__main__":
     # Test forward pass
     batch_size = 2
     seq_len = 128
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = DeviceManager.get_device()
 
     model = model.to(device)
     input_ids = torch.randint(0, config.vocab_size, (batch_size, seq_len), device=device)

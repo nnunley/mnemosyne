@@ -13,18 +13,18 @@ spec:
     - |
       # Install dependencies
       pip install torch>=2.0.0 transformers>=4.30.0 datasets>=2.14.0 mlflow>=2.9.0 einops scipy omegaconf pydantic
-      
+
       # Clone the repo
       git clone https://github.com/yourusername/diffusion_model.git /workspace || echo "Using existing workspace"
       cd /workspace
-      
+
       # Set environment variables
       export MLFLOW_TRACKING_URI="http://mlflow-server.mlflow.svc.cluster.local:5000"
       export MLFLOW_S3_ENDPOINT_URL="http://seaweedfs-s3.seaweedfs.svc.cluster.local:8333"
       export AWS_ACCESS_KEY_ID="any"
       export AWS_SECRET_ACCESS_KEY="any"
       export RAY_ADDRESS="ray://sedd-ray-cluster-head-svc:10001"
-      
+
       # Run training
       python train.py --mode=ray --config=configs/sedd_stage1_test.yaml
     resources:

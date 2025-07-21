@@ -2,12 +2,14 @@
 """Simple dataset download script with HF authentication."""
 
 import os
-os.environ['HF_TOKEN'] = '<HF_TOKEN>'
-os.environ['HF_HOME'] = '/fast/huggingface'
-os.environ['HF_DATASETS_CACHE'] = '/fast/hf_cache'
+
+os.environ["HF_TOKEN"] = "<HF_TOKEN>"
+os.environ["HF_HOME"] = "/fast/huggingface"
+os.environ["HF_DATASETS_CACHE"] = "/fast/hf_cache"
+
+from pathlib import Path
 
 from datasets import load_dataset
-from pathlib import Path
 
 print("🚀 SmolLM3 Dataset Download")
 print("=" * 40)
@@ -30,45 +32,43 @@ test_datasets = [
         "name": "fineweb-edu-sample",
         "path": "HuggingFaceFW/fineweb-edu-sample",  # Try sample version
         "config": None,
-        "samples": 100
+        "samples": 100,
     },
     {
         "name": "the-stack-smol",
         "path": "bigcode/the-stack-smol",  # Smaller version
         "config": None,
-        "samples": 100
-    }
+        "samples": 100,
+    },
 ]
 
-token = os.environ.get('HF_TOKEN')
+token = os.environ.get("HF_TOKEN")
 print(f"🔑 Using token: {token[:10]}...")
 
 for dataset_info in test_datasets:
     print(f"\n📥 Downloading {dataset_info['name']}...")
     try:
         # Load dataset
-        if dataset_info['config']:
+        if dataset_info["config"]:
             dataset = load_dataset(
-                dataset_info['path'],
-                dataset_info['config'],
+                dataset_info["path"],
+                dataset_info["config"],
                 split=f"train[:{dataset_info['samples']}]",
-                token=token
+                token=token,
             )
         else:
             dataset = load_dataset(
-                dataset_info['path'],
-                split=f"train[:{dataset_info['samples']}]",
-                token=token
+                dataset_info["path"], split=f"train[:{dataset_info['samples']}]", token=token
             )
-        
+
         # Save
-        save_dir = base_dir / dataset_info['name']
+        save_dir = base_dir / dataset_info["name"]
         save_dir.mkdir(parents=True, exist_ok=True)
         dataset.save_to_disk(str(save_dir / "data"))
-        
+
         print(f"✅ Saved {len(dataset)} samples")
         print(f"   Keys: {list(dataset[0].keys())}")
-        
+
     except Exception as e:
         print(f"❌ Failed: {e}")
 

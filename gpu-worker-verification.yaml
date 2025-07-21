@@ -6,70 +6,70 @@ metadata:
 spec:
   clusterSelector:
     ray.io/cluster: sedd-ray-cluster
-  
+
   # Simple test to force GPU worker creation and verify real computation
   entrypoint: |
     export PYTHONUSERBASE=/fast/ray-pip-cache
     export PIP_CACHE_DIR=/fast/ray-pip-cache/pip
     export PATH=/fast/ray-pip-cache/bin:$PATH
-    
+
     python -c "
     import ray
     import time
     from datetime import datetime
-    
+
     print('🧪 GPU Worker Verification Test')
     print(f'📅 Started: {datetime.now()}')
-    
+
     # Connect to Ray cluster
     ray.init()
-    
+
     print('📊 Initial cluster resources:')
     initial_resources = ray.cluster_resources()
     print(f'   {initial_resources}')
-    
+
     @ray.remote(num_gpus=1)
     class GPUWorkerTest:
         def __init__(self):
             import sys
             sys.path.insert(0, '/fast/ray-pip-cache/lib/python3.11/site-packages')
             import torch
-            
+
             self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
             print(f'🖥️ GPU Worker initialized on device: {self.device}')
-            
+
             if torch.cuda.is_available():
                 print(f'   GPU: {torch.cuda.get_device_name(0)}')
                 print(f'   Memory: {torch.cuda.get_device_properties(0).total_memory / 1024**3:.1f}GB')
-            
+
         def heavy_gpu_computation(self, size: int = 4096):
             '''Force heavy GPU computation to prove worker is working'''
             import torch
             import time
-            
+
             start_time = time.time()
             print(f'🔥 Starting heavy computation on {self.device}...')
-            
+
             # Create large tensors for heavy computation
             a = torch.randn(size, size, device=self.device, requires_grad=True)
             b = torch.randn(size, size, device=self.device, requires_grad=True)
-            
+
             computation_results = []
-            
+
             for i in range(10):  # 10 iterations of heavy work
                 # Matrix multiplication (heavy GPU operation)
                 c = torch.matmul(a, b)
-                
+
                 # Add non-linearity
                 c = torch.relu(c)
-                
+
                 # More operations
                 d = torch.matmul(c, a.transpose(0, 1))
-                
+
                 # Compute loss and gradients (actual ML operations)
                 loss = torch.sum(d ** 2)
                 loss.backward()
-                
+
                 # Record results
                 computation_results.append({
                     'iteration': i,
@@ -79,16 +79,16 @@ spec:
                     'tensor_size': f'{size}x{size}',
                     'device': str(self.device)
                 })
-                
+
                 # Clear gradients for next iteration
                 a.grad.zero_()
                 b.grad.zero_()
-                
+
                 print(f'   Iteration {i+1}/10: Loss={loss.item():.2f}, Device={self.device}')
-            
+
             elapsed = time.time() - start_time
             print(f'✅ Heavy computation completed in {elapsed:.2f} seconds')
-            
+
             return {
                 'computation_time': elapsed,
                 'iterations': len(computation_results),
@@ -97,37 +97,37 @@ spec:
                 'tensor_size': f'{size}x{size}',
                 'results': computation_results
             }
-    
+
     print('\\n🚀 Creating GPU actor (should trigger worker creation)...')
     gpu_actor = GPUWorkerTest.remote()
-    
+
     print('⏳ Waiting for GPU worker to be created...')
     time.sleep(10)  # Give autoscaler time to create worker
-    
+
     print('📊 Cluster resources after actor creation:')
     post_actor_resources = ray.cluster_resources()
     print(f'   {post_actor_resources}')
-    
+
     # Check if GPU resources appeared
     if 'GPU' in post_actor_resources:
         print(f'✅ GPU resources detected: {post_actor_resources[\"GPU\"]} GPUs available')
     else:
         print('❌ No GPU resources detected - autoscaling may not be working')
-    
+
     print('\\n🔥 Starting heavy GPU computation...')
     result = ray.get(gpu_actor.heavy_gpu_computation.remote(2048))  # 2048x2048 matrices
-    
+
     print('\\n📊 Final Results:')
     print(f'   Computation time: {result[\"computation_time\"]:.2f} seconds')
     print(f'   Device used: {result[\"device_used\"]}')
     print(f'   Tensor size: {result[\"tensor_size\"]}')
     print(f'   Final loss: {result[\"final_loss\"]:.6f}')
     print(f'   Iterations: {result[\"iterations\"]}')
-    
+
     print('\\n📊 Final cluster resources:')
     final_resources = ray.cluster_resources()
     print(f'   {final_resources}')
-    
+
     # Validate GPU usage
     if 'cuda' in result['device_used']:
         print('✅ CONFIRMED: GPU computation executed successfully')
@@ -137,16 +137,16 @@ spec:
             print('⚠️ WARNING: Computation was faster than expected')
     else:
         print('❌ ERROR: Computation ran on CPU instead of GPU')
-    
+
     ray.shutdown()
-    
+
     print(f'\\n🎉 GPU Worker Verification completed: {datetime.now()}')
     print('\\nResults Summary:')
     print(f'   GPU Workers Created: {\"Yes\" if \"GPU\" in post_actor_resources else \"No\"}')
     print(f'   CUDA Computation: {\"Yes\" if \"cuda\" in result[\"device_used\"] else \"No\"}')
     print(f'   Real Work Done: {\"Yes\" if result[\"computation_time\"] > 5.0 else \"Questionable\"}')
     "
-  
+
   shutdownAfterJobFinishes: true
   ttlSecondsAfterFinished: 1800
   activeDeadlineSeconds: 3600

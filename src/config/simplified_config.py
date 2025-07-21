@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, Literal, Optional, Union
 
 import yaml
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, Field
 
 
 class ModelConfig(BaseModel):
@@ -31,6 +31,11 @@ class ModelConfig(BaseModel):
     dropout: float = 0.1
 
     def __init__(self, **data):
+        """Initialize model configuration with size-based presets.
+
+        Args:
+            **data: Configuration data. If size is not 'custom', applies preset values.
+        """
         # Set parameters based on size preset
         if data.get("size") != "custom":
             size = data.get("size", "medium")
@@ -66,6 +71,11 @@ class TrainingConfig(BaseModel):
     num_workers: int = 4
 
     def __init__(self, **data):
+        """Initialize training configuration with profile-based presets.
+
+        Args:
+            **data: Configuration data. If profile is not 'custom', applies preset values.
+        """
         # Set parameters based on profile preset
         if data.get("profile") != "custom":
             profile = data.get("profile", "balanced")
@@ -160,8 +170,9 @@ class SimplifiedConfig(BaseModel):
     @classmethod
     def from_yaml(cls, path: Union[str, Path]) -> "SimplifiedConfig":
         """Load configuration from YAML file."""
-        with open(path, "r") as f:
-            data = yaml.safe_load(f)
+        from ..utils import ConfigLoader
+
+        data = ConfigLoader.load_config(path)
         return cls(**data)
 
     def to_yaml(self, path: Union[str, Path]):
@@ -178,7 +189,11 @@ class SimplifiedConfig(BaseModel):
             yaml.dump(data, f, default_flow_style=False)
 
     def to_flat_dict(self) -> Dict[str, Any]:
-        """Convert to flat dictionary for compatibility with existing code."""
+        """Convert to flat dictionary for compatibility with existing code.
+
+        Returns:
+            Dictionary with flattened keys like 'model.vocab_size', 'training.batch_size'.
+        """
         flat = {}
         for section_name, section in self.dict().items():
             for key, value in section.items():
@@ -186,7 +201,16 @@ class SimplifiedConfig(BaseModel):
         return flat
 
     def validate_compatibility(self):
-        """Validate that configuration is internally consistent."""
+        """Validate that configuration is internally consistent.
+
+        Performs cross-validation checks and automatically fixes common issues:
+        - Sets Ray address to 'auto' if not specified
+        - Falls back to CPU if CUDA is requested but not available
+        - Enables Aim for Kubernetes deployments
+
+        Returns:
+            Self for method chaining.
+        """
         # Check Ray settings
         if self.runtime.mode == "ray" and not self.runtime.ray_address:
             self.runtime.ray_address = "auto"
@@ -298,7 +322,13 @@ runtime:
 
 
 def create_preset_files(output_dir: Path = Path("configs/presets")):
-    """Create preset configuration files."""
+    """Create preset configuration files from templates.
+
+    Args:
+        output_dir: Directory to create preset files in. Defaults to 'configs/presets'.
+
+    Creates YAML files for each preset template (debug, research, production, custom_example).
+    """
     output_dir.mkdir(parents=True, exist_ok=True)
 
     for name, content in PRESET_TEMPLATES.items():

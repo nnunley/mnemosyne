@@ -55,7 +55,7 @@ for ds_dir in base_dir.iterdir():
             dataset = Dataset.load_from_disk(str(ds_dir))
             size = len(dataset)
             features = list(dataset.features.keys())
-            
+
             index['datasets'].append({
                 'name': ds_dir.name,
                 'path': str(ds_dir),

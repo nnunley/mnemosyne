@@ -53,7 +53,7 @@ fi
 log_info "Step 2: Restarting Prometheus deployment"
 if kubectl rollout restart deployment/prometheus -n monitoring; then
     log_success "Prometheus deployment restarted"
-    
+
     # Wait for rollout to complete
     log_info "Waiting for Prometheus rollout to complete..."
     kubectl rollout status deployment/prometheus -n monitoring --timeout=300s
@@ -66,7 +66,7 @@ fi
 log_info "Step 3: Updating Ray cluster with Prometheus annotations"
 if kubectl apply -k k8s/kustomize/base/raycluster; then
     log_success "Ray cluster configuration updated"
-    
+
     # Wait for Ray cluster to be ready
     log_info "Waiting for Ray cluster to be ready..."
     kubectl wait --for=condition=Ready pod -l ray.io/cluster=sedd-ray-cluster -n ray-cluster --timeout=300s
@@ -113,7 +113,7 @@ log_success "Dashboard ConfigMaps created"
 log_info "Step 5: Updating Grafana deployment"
 if kubectl get deployment grafana -n monitoring &> /dev/null; then
     log_info "Grafana deployment found - updating with dashboard mounts"
-    
+
     # Patch Grafana deployment to mount dashboard ConfigMaps
     kubectl patch deployment grafana -n monitoring --patch='
 spec:
@@ -144,7 +144,7 @@ spec:
         configMap:
           name: grafana-dashboard-provisioning
 '
-    
+
     # Restart Grafana to pick up new dashboards
     kubectl rollout restart deployment/grafana -n monitoring
     log_success "Grafana deployment updated and restarted"
@@ -160,14 +160,14 @@ sleep 30  # Wait for Prometheus to reload configuration
 PROMETHEUS_URL="http://<gpu-host>:30090"
 if curl -s "$PROMETHEUS_URL/api/v1/query?query=up" &> /dev/null; then
     log_success "Prometheus is accessible at $PROMETHEUS_URL"
-    
+
     # Check if Ray metrics are being scraped
     if curl -s "$PROMETHEUS_URL/api/v1/query?query=up{job=\"ray-head\"}" | grep -q "\"result\""; then
         log_success "Ray head metrics are being scraped"
     else
         log_warning "Ray head metrics not found - check Prometheus targets"
     fi
-    
+
     if curl -s "$PROMETHEUS_URL/api/v1/query?query=up{job=\"ray-workers\"}" | grep -q "\"result\""; then
         log_success "Ray worker metrics are being scraped"
     else
@@ -228,7 +228,7 @@ log_success "Monitoring deployment completed!"
 echo ""
 log_info "Next Steps:"
 echo "1. Verify dashboards are loaded in Grafana"
-echo "2. Check Prometheus targets are green" 
+echo "2. Check Prometheus targets are green"
 echo "3. Start training with metrics instrumentation"
 echo "4. Monitor training progress in real-time"
 echo ""

@@ -43,21 +43,21 @@ class SmolLM3Dataset(IterableDataset):
     def __init__(self, tokenizer, max_length=256):
         self.tokenizer = tokenizer
         self.max_length = max_length
-        
+
         # Load cached datasets
         logger.info("Loading cached datasets...")
         self.fineweb = load_from_disk('/fast/datasets/smollm3/fineweb-edu')
         self.cosmopedia = load_from_disk('/fast/datasets/smollm3/cosmopedia-v2')
-        
+
         logger.info(f"Loaded: fineweb-edu ({len(self.fineweb)} samples)")
         logger.info(f"Loaded: cosmopedia-v2 ({len(self.cosmopedia)} samples)")
-        
+
         # Dataset weights (85% web, 15% code+math - we only have web for now)
         self.datasets = [
             (self.fineweb, 0.5),
             (self.cosmopedia, 0.5)
         ]
-        
+
     def __iter__(self):
         while True:
             # Weighted random selection
@@ -68,11 +68,11 @@ class SmolLM3Dataset(IterableDataset):
             else:
                 dataset = self.cosmopedia
                 idx = random.randint(0, len(dataset) - 1)
-            
+
             # Get text
             example = dataset[idx]
             text = example.get('text', example.get('content', str(example)))
-            
+
             # Tokenize
             tokens = self.tokenizer(
                 text,
@@ -81,7 +81,7 @@ class SmolLM3Dataset(IterableDataset):
                 padding='max_length',
                 return_tensors='pt'
             )
-            
+
             yield {
                 'input_ids': tokens['input_ids'].squeeze(),
                 'attention_mask': tokens['attention_mask'].squeeze(),
@@ -90,22 +90,22 @@ class SmolLM3Dataset(IterableDataset):
 
 def main():
     logger.info("🚀 Starting SEDD-SmolLM3 Training")
-    
+
     # Initialize tokenizer
     tokenizer = AutoTokenizer.from_pretrained('gpt2')
     tokenizer.pad_token = tokenizer.eos_token
-    
+
     # Initialize model (small for testing)
     logger.info("Initializing model...")
     model = AutoModelForCausalLM.from_pretrained(
         'gpt2',
         torch_dtype=torch.float16
     )
-    
+
     # Create dataset
     logger.info("Creating dataset...")
     train_dataset = SmolLM3Dataset(tokenizer)
-    
+
     # Training arguments
     training_args = TrainingArguments(
         output_dir='/fast/checkpoints/sedd-smollm3',
@@ -125,7 +125,7 @@ def main():
         metric_for_best_model='loss',
         greater_is_better=False,
     )
-    
+
     # Create trainer
     trainer = Trainer(
         model=model,
@@ -133,15 +133,15 @@ def main():
         train_dataset=train_dataset,
         tokenizer=tokenizer,
     )
-    
+
     # Start training
     logger.info("🎯 Starting training...")
     trainer.train()
-    
+
     # Save final model
     logger.info("💾 Saving model...")
     trainer.save_model('/fast/checkpoints/sedd-smollm3/final')
-    
+
     logger.info("✅ Training complete!")
 
 if __name__ == '__main__':

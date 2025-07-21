@@ -19,23 +19,23 @@ fi
 # Function to update workstation DNS
 configure_workstation_dns() {
     echo "🖥️ Configuring workstation DNS to use NAS CoreDNS..."
-    
+
     # Check current DNS configuration
     echo "📋 Current DNS configuration:"
     scutil --dns | grep "nameserver\[0\]" | head -5
-    
+
     # Create network service configuration for DNS
     echo "🔧 Updating DNS settings..."
-    
+
     # Get the current active network service
     ACTIVE_SERVICE=$(networksetup -listnetworkserviceorder | grep -E "^\([0-9]+\)" | grep -v "Bluetooth" | head -1 | sed 's/^([0-9]*) //')
-    
+
     if [ -n "$ACTIVE_SERVICE" ]; then
         echo "📡 Configuring DNS for network service: $ACTIVE_SERVICE"
-        
+
         # Set DNS servers: NAS CoreDNS first, then fallbacks
         sudo networksetup -setdnsservers "$ACTIVE_SERVICE" <nas-host> 8.8.8.8 1.1.1.1
-        
+
         echo "✅ DNS servers updated for $ACTIVE_SERVICE"
         echo "   Primary: <nas-host> (NAS CoreDNS)"
         echo "   Fallback: 8.8.8.8, 1.1.1.1"
@@ -48,7 +48,7 @@ configure_workstation_dns() {
 # Function to configure K3s CoreDNS
 configure_k3s_coredns() {
     echo "☸️ Configuring K3s CoreDNS to use NAS DNS..."
-    
+
     # Create CoreDNS configmap for K3s cluster
     cat > /tmp/coredns-nas-config.yaml << 'EOF'
 apiVersion: v1
@@ -64,44 +64,44 @@ data:
            lameduck 5s
         }
         ready
-        
+
         # Forward .local and internal domains to NAS CoreDNS
         forward . <nas-host>:53 8.8.8.8 1.1.1.1 {
            max_concurrent 1000
         }
-        
+
         # Special handling for .local domains
         forward local <nas-host>:53
-        
+
         # Cache DNS responses
         cache 30
-        
+
         # Enable loop detection
         loop
-        
+
         # Reload configuration
         reload
-        
+
         # Enable load balancing
         loadbalance
     }
 EOF
-    
+
     echo "📝 Created K3s CoreDNS configuration"
-    
+
     # Apply the configuration to K3s
     if command -v kubectl > /dev/null 2>&1; then
         export KUBECONFIG=~/.kube/k3s-workstation-config
-        
+
         echo "🔧 Applying CoreDNS configuration to K3s..."
         kubectl apply -f /tmp/coredns-nas-config.yaml
-        
+
         echo "🔄 Restarting CoreDNS pods..."
         kubectl delete pods -n kube-system -l k8s-app=kube-dns
-        
+
         echo "⏳ Waiting for CoreDNS to restart..."
         kubectl wait --for=condition=ready pod -l k8s-app=kube-dns -n kube-system --timeout=60s
-        
+
         echo "✅ K3s CoreDNS configured to use NAS"
     else
         echo "⚠️ kubectl not found - please apply /tmp/coredns-nas-config.yaml manually"
@@ -111,7 +111,7 @@ EOF
 # Function to test DNS resolution
 test_dns_resolution() {
     echo "🧪 Testing DNS resolution..."
-    
+
     # Test from workstation
     echo "📱 Testing from workstation:"
     if nslookup as6604t-b9cb.local > /dev/null 2>&1; then
@@ -119,11 +119,11 @@ test_dns_resolution() {
     else
         echo "   ❌ as6604t-b9cb.local does not resolve from workstation"
     fi
-    
+
     # Test from K3s cluster
     if command -v kubectl > /dev/null 2>&1; then
         export KUBECONFIG=~/.kube/k3s-workstation-config
-        
+
         echo "☸️ Testing from K3s cluster:"
         kubectl run dns-test --image=busybox --rm -it --restart=Never -- nslookup as6604t-b9cb.local && echo "   ✅ as6604t-b9cb.local resolves from cluster" || echo "   ❌ as6604t-b9cb.local does not resolve from cluster"
     fi
@@ -132,7 +132,7 @@ test_dns_resolution() {
 # Function to create /etc/hosts fallback
 create_hosts_fallback() {
     echo "📝 Creating /etc/hosts fallback for NAS hostname..."
-    
+
     # Check if entry already exists
     if ! grep -q "as6604t-b9cb.local" /etc/hosts 2>/dev/null; then
         echo "<nas-host> as6604t-b9cb.local" | sudo tee -a /etc/hosts > /dev/null
@@ -148,7 +148,7 @@ echo "🚀 Starting CoreDNS integration setup..."
 # Step 1: Configure workstation DNS
 configure_workstation_dns
 
-# Step 2: Configure K3s CoreDNS  
+# Step 2: Configure K3s CoreDNS
 configure_k3s_coredns
 
 # Step 3: Create hosts file fallback

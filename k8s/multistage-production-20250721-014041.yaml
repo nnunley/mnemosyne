@@ -20,7 +20,7 @@ spec:
     echo ""
     echo "📊 Training Schedule:"
     echo "  Stage 1: Foundation - Basic pretraining (10K steps)"
-    echo "  Stage 2: Refinement - Higher quality data (5K steps)" 
+    echo "  Stage 2: Refinement - Higher quality data (5K steps)"
     echo "  Stage 3: Specialization - Synthetic + reasoning (2K steps)"
     echo ""
     echo "🔄 ByteDance Merging:"

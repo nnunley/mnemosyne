@@ -75,7 +75,7 @@ kubectl logs -n ray-cluster -f $(kubectl get pods -n ray-cluster -l job-name=smo
 # GPU usage on worker 1
 kubectl exec -n ray-cluster $(kubectl get pods -n ray-cluster -l ray.io/node-type=worker -o jsonpath='{.items[0].metadata.name}') -- nvidia-smi
 
-# GPU usage on worker 2  
+# GPU usage on worker 2
 kubectl exec -n ray-cluster $(kubectl get pods -n ray-cluster -l ray.io/node-type=worker -o jsonpath='{.items[1].metadata.name}') -- nvidia-smi
 
 # Continuous monitoring (watch mode)

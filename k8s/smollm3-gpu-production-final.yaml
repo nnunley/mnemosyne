@@ -38,51 +38,51 @@ def train_smollm3():
     if torch.cuda.is_available():
         logger.info(f"GPU: {torch.cuda.get_device_name(0)}")
         logger.info(f"Memory: {torch.cuda.get_device_properties(0).total_memory / 1e9:.1f} GB")
-    
+
     # Load datasets
     dataset_dir = Path('/fast/datasets/smollm3')
     fineweb = load_from_disk(str(dataset_dir / 'fineweb-edu'))
     cosmopedia = load_from_disk(str(dataset_dir / 'cosmopedia-v2'))
     logger.info(f"Loaded {len(fineweb)} + {len(cosmopedia)} samples")
-    
+
     # Initialize model
     model_name = "HuggingFaceTB/SmolLM2-135M"
     tokenizer = AutoTokenizer.from_pretrained(model_name)
     tokenizer.pad_token = tokenizer.eos_token
-    
+
     model = AutoModelForCausalLM.from_pretrained(
         model_name,
         torch_dtype=torch.float16 if device == 'cuda' else torch.float32
     ).to(device)
-    
+
     logger.info(f"Model: {sum(p.numel() for p in model.parameters())/1e6:.1f}M params")
-    
+
     # Training config
     batch_size = 8
     learning_rate = 1e-4
     num_steps = 100
     gradient_accumulation_steps = 4
-    
+
     # Optimizer
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
     model.train()
-    
+
     total_loss = 0.0
-    
+
     # Training loop
     logger.info("Starting training...")
     for step in range(num_steps):
         # Alternate between datasets
         dataset = fineweb if step % 2 == 0 else cosmopedia
         batch_idx = (step * batch_size) % len(dataset)
-        
+
         # Prepare batch
         texts = []
         for i in range(batch_size):
             idx = (batch_idx + i) % len(dataset)
             text = dataset[idx]['text'][:512]
             texts.append(text)
-        
+
         # Tokenize
         inputs = tokenizer(
             texts,
@@ -92,29 +92,29 @@ def train_smollm3():
             max_length=256
         )
         inputs = {k: v.to(device) for k, v in inputs.items()}
-        
+
         # Forward pass
         outputs = model(**inputs, labels=inputs['input_ids'])
         loss = outputs.loss / gradient_accumulation_steps
-        
+
         # Backward pass
         loss.backward()
-        
+
         # Optimizer step
         if (step + 1) % gradient_accumulation_steps == 0:
             optimizer.step()
             optimizer.zero_grad()
-        
+
         total_loss += loss.item() * gradient_accumulation_steps
-        
+
         # Logging
         if step % 10 == 0:
             avg_loss = total_loss / (step + 1)
             logger.info(f"Step {step}: Loss = {loss.item()*gradient_accumulation_steps:.4f}, Avg = {avg_loss:.4f}")
-    
+
     final_loss = total_loss / num_steps
     logger.info(f"Training completed! Final loss: {final_loss:.4f}")
-    
+
     return {
         'status': 'success',
         'device': device,

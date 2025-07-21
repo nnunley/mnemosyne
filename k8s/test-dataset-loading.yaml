@@ -10,21 +10,21 @@ spec:
   # Use the existing Ray cluster
   clusterSelector:
     ray.io/cluster: sedd-ray-cluster-deps
-    
+
   # Submission mode
   submissionMode: K8sJobMode
-        
+
   # Test dataset loading
   entrypoint: |
     cd /home/ray
-    
+
     echo "======================================"
     echo "🔍 Testing Dataset Loading in Ray"
     echo "======================================"
     echo "📅 Timestamp: $(date)"
     echo "🏃 Running as: $(whoami) (UID: $(id -u))"
     echo "======================================"
-    
+
     # Copy test script
     cat > test_dataset_loading.py << 'EOF'
 #!/usr/bin/env python3
@@ -77,7 +77,7 @@ except Exception as e:
 print("\n📊 Testing dataset loading...")
 try:
     from datasets import load_dataset, DownloadConfig
-    
+
     # Create download config with auth
     download_config = DownloadConfig(
         cache_dir="/fast/hf_cache",
@@ -85,15 +85,15 @@ try:
         resume_download=True,
         use_auth_token=os.environ['HF_TOKEN']
     )
-    
+
     # Test with a small public dataset first
     print("\n1️⃣ Testing public dataset (imdb)...")
     dataset = load_dataset("imdb", split="train[:10]", download_config=download_config)
     print(f"✅ IMDB loaded: {len(dataset)} samples")
-    
+
     # Test SmolLM3 datasets with streaming
     print("\n2️⃣ Testing SmolLM3 datasets (streaming)...")
-    
+
     # Test datasets configuration
     test_configs = [
         {
@@ -115,7 +115,7 @@ try:
             "streaming": True
         }
     ]
-    
+
     for config in test_configs:
         try:
             print(f"\n   Testing {config['name']}...")
@@ -134,7 +134,7 @@ try:
                     streaming=config['streaming'],
                     token=os.environ['HF_TOKEN']
                 )
-            
+
             # For streaming datasets, take a few samples
             if config['streaming']:
                 samples = list(dataset.take(3))
@@ -145,7 +145,7 @@ try:
                 print(f"      Sample text: {str(samples[0][text_key])[:100]}...")
             else:
                 print(f"   ✅ {config['name']} loaded: {len(dataset)} samples")
-                
+
         except Exception as e:
             print(f"   ❌ {config['name']} failed: {str(e)[:200]}")
 
@@ -157,9 +157,9 @@ print("\n3️⃣ Testing SmolLM3DatasetMixer...")
 try:
     sys.path.insert(0, '/home/ray')
     from src.data.smollm3_dataloader import SmolLM3DatasetMixer, DatasetConfig
-    
+
     mixer = SmolLM3DatasetMixer()
-    
+
     # Test with a simple configuration
     test_config = DatasetConfig(
         name="fineweb_edu_test",
@@ -168,15 +168,15 @@ try:
         type="web",
         subset="sample-10BT"
     )
-    
+
     dataset = mixer.load_dataset_source(test_config)
     print("✅ SmolLM3DatasetMixer works!")
-    
+
     # Test tokenization
     samples = list(dataset.take(2))
     tokenized = mixer.tokenize_function({"text": [s['text'] for s in samples]})
     print(f"   Tokenized shape: {tokenized['input_ids'].shape}")
-    
+
 except Exception as e:
     print(f"❌ SmolLM3DatasetMixer failed: {e}")
 
@@ -187,15 +187,15 @@ print("- HuggingFace authentication works")
 print("- Streaming datasets can be accessed")
 print("- Ready for production training!")
 EOF
-    
+
     # Run the test
     python test_dataset_loading.py
-    
+
     echo ""
     echo "======================================"
     echo "✅ Test completed!"
     echo "======================================"
-      
+
   # Runtime environment with HF token
   runtimeEnvYAML: |
     env_vars:
@@ -204,7 +204,7 @@ EOF
       HF_HOME: "/fast/huggingface"
       HF_DATASETS_CACHE: "/fast/hf_cache"
       TRANSFORMERS_CACHE: "/fast/transformers_cache"
-      
+
   # Job configuration
   ttlSecondsAfterFinished: 3600  # Keep logs for 1 hour
   shutdownAfterJobFinishes: false  # Keep cluster running

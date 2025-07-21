@@ -23,12 +23,12 @@ mirrors:
   "as6604t-b9cb.local:5100":
     endpoint:
       - "http://as6604t-b9cb.local:5100"
-  
-  # IP-based access as fallback  
+
+  # IP-based access as fallback
   "<lan-host>:5100":
     endpoint:
       - "http://<lan-host>:5100"
-  
+
   # Docker Hub pull-through cache via NAS
   "docker.io":
     endpoint:
@@ -40,7 +40,7 @@ configs:
   "as6604t-b9cb.local:5100":
     tls:
       insecure_skip_verify: true
-  
+
   # NAS registry configuration (IP address)
   "<lan-host>:5100":
     tls:
@@ -83,7 +83,7 @@ echo "✅ K3s registry configuration complete!"
 echo ""
 echo "📋 Summary:"
 echo "   - NAS registry: http://as6604t-b9cb.local:5100"
-echo "   - IP fallback: http://<lan-host>:5100" 
+echo "   - IP fallback: http://<lan-host>:5100"
 echo "   - Docker Hub via NAS pull-through cache enabled"
 echo "   - Insecure (HTTP) access configured"
 echo ""

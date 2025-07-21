@@ -27,7 +27,7 @@ mirrors:
   docker.io:
     endpoint:
       - "http://as6604t-b9cb.local:5100"
-  
+
   # Registry for locally built images
   "as6604t-b9cb.local:5100":
     endpoint:

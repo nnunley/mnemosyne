@@ -6,9 +6,9 @@ metadata:
 spec:
   clusterSelector:
     ray.io/cluster: sedd-ray-gpu
-  
+
   entrypoint: python /home/ray/workspace/scripts/sedd_training.py
-  
+
   runtimeEnvYAML: |
     pip:
       - torch==2.1.0
@@ -16,6 +16,6 @@ spec:
     env_vars:
       CUDA_VISIBLE_DEVICES: "0"
       PYTHONUNBUFFERED: "1"
-  
+
   shutdownAfterJobFinishes: true
   ttlSecondsAfterFinished: 600

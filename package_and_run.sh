@@ -69,7 +69,7 @@ kubectl exec sedd-ray-cluster-head -n ray-cluster -- ray job submit \
     --runtime-env-json '{
         "pip": [
             "torch>=2.0.0",
-            "transformers>=4.30.0", 
+            "transformers>=4.30.0",
             "datasets>=2.14.0",
             "mlflow",
             "einops",

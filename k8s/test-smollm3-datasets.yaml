@@ -29,7 +29,7 @@ try:
     cosmopedia = load_from_disk('/fast/datasets/smollm3/cosmopedia-v2')
     print(f'   ✅ fineweb-edu: {len(fineweb)} samples')
     print(f'   ✅ cosmopedia-v2: {len(cosmopedia)} samples')
-    
+
     # Show sample
     print(f'\\n   Sample from fineweb:')
     print(f'   {fineweb[0][\"text\"][:200]}...')
@@ -39,7 +39,7 @@ except Exception as e:
 print('\\n2. Testing streaming datasets:')
 try:
     # Test streaming a small amount
-    stack = load_dataset('bigcode/the-stack-dedup', data_dir='data/python', 
+    stack = load_dataset('bigcode/the-stack-dedup', data_dir='data/python',
                         split='train', streaming=True, token=os.environ['HF_TOKEN'])
     sample = next(iter(stack))
     print(f'   ✅ the-stack streaming works!')
@@ -64,7 +64,7 @@ for i in range(5):
     else:
         name, ds, _ = datasets[1]
         idx = random.randint(0, len(ds)-1)
-    
+
     text_field = 'text' if 'text' in ds[idx] else list(ds[idx].keys())[0]
     print(f'   Batch {i}: {name} - {ds[idx][text_field][:50]}...')
 

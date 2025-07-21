@@ -442,7 +442,9 @@ def create_continuous_diffusion(graph: Graph, **config) -> ContinuousTimeDiscret
 if __name__ == "__main__":
     # Test graph implementations
     vocab_size = 100
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    from ..utils import DeviceManager
+
+    device = DeviceManager.get_device()
 
     print("Testing Uniform graph...")
     uniform_graph = Uniform(vocab_size)

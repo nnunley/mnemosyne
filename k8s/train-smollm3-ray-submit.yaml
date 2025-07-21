@@ -40,43 +40,43 @@ try:
     import torch
     from datasets import load_from_disk
     from transformers import AutoTokenizer, AutoModelForCausalLM
-    
+
     logger.info('✅ Imports successful')
     logger.info(f'PyTorch: {torch.__version__}')
     logger.info(f'CUDA available: {torch.cuda.is_available()}')
-    
+
     if torch.cuda.is_available():
         logger.info(f'GPU: {torch.cuda.get_device_name(0)}')
         logger.info(f'Memory: {torch.cuda.get_device_properties(0).total_memory / 1e9:.1f} GB')
-    
+
     # Load datasets
     logger.info('Loading datasets...')
     fineweb = load_from_disk(str(dataset_dir / 'fineweb-edu'))
     cosmopedia = load_from_disk(str(dataset_dir / 'cosmopedia-v2'))
     logger.info(f'✅ Loaded {len(fineweb)} + {len(cosmopedia)} samples')
-    
+
     # Quick model test
     logger.info('Testing model...')
     tokenizer = AutoTokenizer.from_pretrained('gpt2')
     tokenizer.pad_token = tokenizer.eos_token
-    
+
     device = 'cuda' if torch.cuda.is_available() else 'cpu'
     model = AutoModelForCausalLM.from_pretrained('gpt2').to(device)
     logger.info(f'✅ Model on {device}')
-    
+
     # Test forward/backward
     text = fineweb[0]['text'][:256]
     inputs = tokenizer(text, return_tensors='pt', truncation=True, max_length=128)
     inputs = {k: v.to(device) for k, v in inputs.items()}
-    
+
     outputs = model(**inputs, labels=inputs['input_ids'])
     loss = outputs.loss
     logger.info(f'✅ Loss: {loss.item():.4f}')
-    
+
     loss.backward()
     logger.info('✅ Backward pass successful!')
     logger.info('✨ All tests passed! Ready for training.')
-    
+
 except Exception as e:
     logger.error(f'❌ Error: {e}')
     traceback.print_exc()

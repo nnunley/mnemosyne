@@ -19,12 +19,12 @@ spec:
     echo ""
     echo "📚 Training Stages:"
     echo "  Stage 1: Foundation - Basic pretraining"
-    echo "  Stage 2: Refinement - Higher quality data"  
+    echo "  Stage 2: Refinement - Higher quality data"
     echo "  Stage 3: Specialization - Synthetic + reasoning data"
     echo ""
     echo "🎯 Starting multi-stage training..."
     echo ""
-    
+
     cd /home/ray
     export PYTHONPATH=/home/ray:$PYTHONPATH
     python train.py --mode=ray --config=configs/stage1_smollm_schedule.yaml.j2 --environment=cluster --steps=1000

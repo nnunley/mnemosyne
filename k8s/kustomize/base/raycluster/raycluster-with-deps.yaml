@@ -147,20 +147,20 @@ spec:
             export PYTHONUSERBASE="/fast/ray-pip-cache"
             export PIP_CACHE_DIR="/fast/ray-pip-cache/pip"
             export PATH="/fast/ray-pip-cache/bin:$PATH"
-            
+
             # Wait for head node to install dependencies first
             echo "⏳ Waiting for head node dependencies..."
             while [ ! -f /fast/ray-pip-cache/lib/python3.11/site-packages/torch/__init__.py ]; do
               echo "Waiting for torch installation..."
               sleep 10
             done
-            
+
             # Verify dependencies are accessible
             python -c "import torch; print(f'✅ PyTorch {torch.__version__} available')" || {
               echo "❌ PyTorch not accessible, installing locally..."
               pip install --user 'torch>=2.0.0' 'transformers>=4.30.0' 'datasets>=2.14.0' 'mlflow>=2.9.0' 'einops' 'jinja2'
             }
-            
+
             echo "✅ Dependencies verified on GPU worker"
             python -c "import torch; print(f'CUDA available: {torch.cuda.is_available()}')"
           env:

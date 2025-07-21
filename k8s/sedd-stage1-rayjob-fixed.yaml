@@ -7,7 +7,7 @@ spec:
   # Use GPU-enabled Ray cluster
   clusterSelector:
     ray.io/cluster: sedd-ray-gpu
-  
+
   # Python script entrypoint
   entrypoint: python -c "
 import os
@@ -24,7 +24,7 @@ print('📅 Date:', datetime.now())
 # Check Ray cluster connection
 print('🔍 Ray Cluster Resources:', ray.cluster_resources())
 
-# Check GPU availability  
+# Check GPU availability
 print('🖥️  CUDA Available:', torch.cuda.is_available())
 if torch.cuda.is_available():
     print('🔢 GPU Count:', torch.cuda.device_count())
@@ -41,22 +41,22 @@ class SEDDTrainer:
     def __init__(self):
         self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
         print(f'🤖 Trainer initialized on device: {self.device}')
-        
+
     def train_step(self, step):
         # Simulate training step
         batch_size = 8
         seq_len = 256
         vocab_size = 50257
-        
+
         # Create dummy tensors
         input_ids = torch.randint(0, vocab_size, (batch_size, seq_len)).to(self.device)
         targets = input_ids[:, 1:].contiguous()
-        
+
         # Simulate forward pass
         with torch.no_grad():
             loss = torch.rand(1).item() * 10.0  # Random loss between 0-10
             perplexity = torch.exp(torch.tensor(loss)).item()
-        
+
         return {
             'step': step,
             'loss': loss,
@@ -77,13 +77,13 @@ with mlflow.start_run():
         'batch_size': 8,
         'seq_len': 256
     })
-    
+
     for step in range(max_steps):
         metrics = ray.get(trainer.train_step.remote(step))
-        
+
         if step % 10 == 0:
             print(f'   Step {step}: loss={metrics[\"loss\"]:.4f}, perplexity={metrics[\"perplexity\"]:.2f}')
-            
+
         mlflow.log_metrics({
             'loss': metrics['loss'],
             'perplexity': metrics['perplexity']
@@ -92,7 +92,7 @@ with mlflow.start_run():
 print('✅ SEDD training simulation completed successfully!')
 print('🔗 View results at: http://<gpu-host>:30500')
 "
-  
+
   # Runtime environment with ML dependencies
   runtimeEnvYAML: |
     pip:
@@ -101,9 +101,9 @@ print('🔗 View results at: http://<gpu-host>:30500')
     env_vars:
       CUDA_VISIBLE_DEVICES: "0"
       PYTHONUNBUFFERED: "1"
-  
+
   # Shutdown behavior
   shutdownAfterJobFinishes: true
-  
+
   # TTL for cleanup
   ttlSecondsAfterFinished: 600

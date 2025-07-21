@@ -26,12 +26,12 @@ mirrors:
   "docker.io":
     endpoint:
       - "http://127.0.0.1:5000"
-  
+
   # Local registry access from within cluster
   "k3s-registry.local:5000":
     endpoint:
       - "http://127.0.0.1:5000"
-  
+
   # External access to registry (from outside cluster)
   "<gpu-host>:5000":
     endpoint:
@@ -42,11 +42,11 @@ configs:
   "127.0.0.1:5000":
     tls:
       insecure_skip_verify: true
-  
+
   "k3s-registry.local:5000":
     tls:
       insecure_skip_verify: true
-  
+
   "<gpu-host>:5000":
     tls:
       insecure_skip_verify: true

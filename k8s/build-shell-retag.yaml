@@ -11,14 +11,14 @@ spec:
     args:
     - |
       apk add --no-cache docker
-      
+
       # Tag for K3s registry
       docker tag as6604t-b9cb.local:5100/mercury-diffusion/ray-sedd:stage1-v3 \
                  <gpu-host>:30000/mercury-diffusion/ray-sedd:stage1-v3
-      
+
       # Push to K3s registry
       docker push <gpu-host>:30000/mercury-diffusion/ray-sedd:stage1-v3
-      
+
       echo "✅ Image pushed to K3s registry"
     volumeMounts:
     - name: docker-sock

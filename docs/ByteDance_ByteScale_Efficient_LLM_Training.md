@@ -1,9 +1,9 @@
 # ByteScale: Efficient Scaling of LLM Training with a 2048K Context Length on More Than 12,000 GPUs
 
-**Authors**: Hao Ge and 8 others from ByteDance  
-**ArXiv**: 2502.21231  
-**Date**: 2025  
-**Organization**: ByteDance  
+**Authors**: Hao Ge and 8 others from ByteDance
+**ArXiv**: 2502.21231
+**Date**: 2025
+**Organization**: ByteDance
 **URL**: https://arxiv.org/abs/2502.21231
 
 ## Abstract

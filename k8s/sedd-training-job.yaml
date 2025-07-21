@@ -32,11 +32,11 @@ spec:
 
           print("🚀 Starting SEDD Stage 1 Training with Ray")
           print("📅 Date:", datetime.now())
-          
+
           # Initialize Ray if not already connected
           if not ray.is_initialized():
               ray.init()
-          
+
           print("🔍 Ray Cluster Resources:", ray.cluster_resources())
           print("🖥️  CUDA Available:", torch.cuda.is_available())
 
@@ -54,20 +54,20 @@ spec:
               def __init__(self):
                   self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
                   print(f"🤖 Trainer initialized on device: {self.device}")
-                  
+
               def train_step(self, step):
                   # Simulate SEDD training step
                   batch_size = 8
                   seq_len = 256
-                  
+
                   # Create dummy tensors on GPU
                   input_ids = torch.randint(0, 50257, (batch_size, seq_len)).to(self.device)
-                  
+
                   # Simulate score entropy loss computation
                   with torch.no_grad():
                       loss = torch.rand(1, device=self.device).item() * 5.0
                       perplexity = torch.exp(torch.tensor(loss)).item()
-                  
+
                   return {
                       "step": step,
                       "loss": loss,
@@ -91,20 +91,20 @@ spec:
                   "seq_len": 256,
                   "execution": "ray_distributed"
               })
-              
+
               # Training loop
               for step in range(max_steps):
                   metrics = ray.get(trainer.train_step.remote(step))
-                  
+
                   if step % log_every == 0:
                       print(f"   Step {step}: loss={metrics['loss']:.4f}, perplexity={metrics['perplexity']:.2f}, device={metrics['device']}")
-                  
+
                   # Log to MLflow
                   mlflow.log_metrics({
                       "loss": metrics["loss"],
                       "perplexity": metrics["perplexity"]
                   }, step=step)
-              
+
               # Final metrics
               final_metrics = ray.get(trainer.train_step.remote(max_steps))
               mlflow.log_metrics({

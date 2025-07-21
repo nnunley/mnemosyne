@@ -4,7 +4,7 @@
 
 **Organization**: PRIME-RL
 
-**Paper**: https://arxiv.org/abs/2504.16084  
+**Paper**: https://arxiv.org/abs/2504.16084
 **Code**: https://github.com/PRIME-RL/TTRL
 
 ## Abstract

@@ -41,7 +41,7 @@ spec:
       HF_TOKEN: "<HF_TOKEN>"
       PYTHONPATH: "/home/ray:/home/ray/src"
       HF_HOME: "/fast/huggingface"
-      HF_DATASETS_CACHE: "/fast/hf_cache" 
+      HF_DATASETS_CACHE: "/fast/hf_cache"
       TRANSFORMERS_CACHE: "/fast/transformers_cache"
       CUDA_VISIBLE_DEVICES: "0"
   ttlSecondsAfterFinished: 7200

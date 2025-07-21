@@ -20,7 +20,7 @@ spec:
     echo ""
     echo "📊 Training Schedule:"
     echo "  Stage 1: Foundation - Basic pretraining (17K steps)"
-    echo "  Stage 2: Refinement - Higher quality data (17K steps)" 
+    echo "  Stage 2: Refinement - Higher quality data (17K steps)"
     echo "  Stage 3: Specialization - Synthetic + reasoning (16K steps)"
     echo ""
     echo "🔄 ByteDance Merging:"
@@ -29,7 +29,7 @@ spec:
     echo "  EMA decay: 0.9999 with recovery mechanism"
     echo ""
     echo "🎯 Starting PRODUCTION multi-stage training..."
-    
+
     cd /home/ray
     export PYTHONPATH=/home/ray:$PYTHONPATH
     python train.py --mode=ray --config=configs/stage1_smollm_schedule.yaml.j2 --environment=cluster --steps=50000

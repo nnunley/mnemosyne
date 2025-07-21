@@ -50,7 +50,7 @@ data:
     global:
       scrape_interval: 15s
       evaluation_interval: 15s
-    
+
     scrape_configs:
     # Kubernetes nodes
     - job_name: 'kubernetes-nodes'
@@ -61,7 +61,7 @@ data:
         regex: '(.*):10250'
         replacement: '${1}:9100'
         target_label: __address__
-    
+
     # Ray cluster metrics
     - job_name: 'ray-cluster'
       kubernetes_sd_configs:
@@ -86,7 +86,7 @@ data:
       - source_labels: [__name__]
         regex: 'ray_.*'
         action: keep
-    
+
     # Ray worker metrics
     - job_name: 'ray-workers'
       kubernetes_sd_configs:

@@ -1,0 +1,373 @@
+# Stage 1 Configuration with SmolLM3 Training Schedule
+# Implements SmolLM3's 3-stage approach with ByteDance model merging
+
+experiment:
+  name: "staged_training_production"
+  description: "Stage 1 training following SmolLM3 multi-stage schedule with ByteDance merging"
+  tags:
+    - "sedd"
+    - "stage1"
+    - "smollm3-schedule"
+    - "bytedance-merging"
+    - "production"
+
+# SmolLM3-style Multi-Stage Training Configuration
+training_stages:
+  # Stage 1: Foundation (85% Web, 12% Code, 3% Math)
+  stage1_foundation:
+    name: "foundation"
+    description: "Basic pretraining on diverse data"
+    duration_tokens: 10000000  # 100B tokens
+    data_sources:
+      # Web content (85%)
+      - name: "HuggingFaceFW/fineweb-edu"
+        weight: 0.40
+        type: "web"
+      - name: "HuggingFaceFW/fineweb2"
+        weight: 0.20
+        type: "web"
+      - name: "mlfoundations/dclm-baseline-1.0"
+        weight: 0.15
+        type: "web"
+      - name: "uonlp/CulturaX"
+        weight: 0.10
+        type: "multilingual"
+      # Code (12%)
+      - name: "bigcode/the-stack-v2"
+        weight: 0.08
+        type: "code"
+      - name: "bigcode/starcoderdata"
+        weight: 0.04
+        type: "code"
+      # Math (3%)
+      - name: "HuggingFaceTB/finemath"
+        weight: 0.02
+        type: "math"
+      - name: "HuggingFaceTB/finewebmath"
+        weight: 0.01
+        type: "math"
+
+    # Stage 1 specific settings
+    context_length: 2048
+    batch_size: 8
+    learning_rate: 0.0003
+    warmup_steps: 500
+
+  # Stage 2: Refinement (75% Web, 15% Code, 10% Math)
+  stage2_refinement:
+    name: "refinement"
+    description: "Introduce higher quality data"
+    duration_tokens: 5000000  # 50B tokens
+    data_sources:
+      # Web content (75%)
+      - name: "HuggingFaceFW/fineweb-edu"
+        weight: 0.30
+        type: "web"
+      - name: "HuggingFaceFW/fineweb2"
+        weight: 0.25
+        type: "web"
+      - name: "mlfoundations/dclm-baseline-1.0"
+        weight: 0.10
+        type: "web"
+      - name: "uonlp/CulturaX"
+        weight: 0.09
+        type: "multilingual"
+      # Code (15%)
+      - name: "bigcode/the-stack-v2"
+        weight: 0.08
+        type: "code"
+      - name: "bigcode/stack-edu"
+        weight: 0.05
+        type: "code"
+      - name: "github/issues"
+        weight: 0.02
+        type: "code"
+      # Math (10%)
+      - name: "HuggingFaceTB/finemath"
+        weight: 0.04
+        type: "math"
+      - name: "HuggingFaceTB/finewebmath"
+        weight: 0.03
+        type: "math"
+      - name: "deepmind/mathematics_dataset"
+        weight: 0.03
+        type: "math"
+      # Custom dataset
+      - name: "exercism"
+        weight: 0.01
+        type: "code"
+
+    # Stage 2: Extend context length
+    context_length: 4096
+    batch_size: 4
+    learning_rate: 0.0002
+
+  # Stage 3: Specialization (63% Web, 24% Code, 13% Math/Reasoning)
+  stage3_specialization:
+    name: "specialization"
+    description: "High-quality synthetic data and task-specific fine-tuning"
+    duration_tokens: 2000000  # 20B tokens
+    data_sources:
+      # Web content (63%)
+      - name: "HuggingFaceFW/fineweb-edu"
+        weight: 0.25
+        type: "web"
+      - name: "HuggingFaceFW/fineweb2"
+        weight: 0.20
+        type: "web"
+      - name: "uonlp/CulturaX"
+        weight: 0.08
+        type: "multilingual"
+      # Code (24%)
+      - name: "bigcode/the-stack-v2"
+        weight: 0.12
+        type: "code"
+      - name: "bigcode/stack-edu"
+        weight: 0.08
+        type: "code"
+      - name: "codeparrot/github-code"
+        weight: 0.04
+        type: "code"
+      # Reasoning & Math (13%)
+      - name: "nvidia/OpenMathInstruct-2"
+        weight: 0.05
+        type: "reasoning"
+      - name: "openthoughts/v1"
+        weight: 0.04
+        type: "reasoning"
+      - name: "nvidia/llama-nemotron"
+        weight: 0.04
+        type: "reasoning"
+      # Diffusion-specific synthetic data
+      - name: "synthetic_diffusion"
+        weight: 0.06
+        type: "synthetic"
+      - name: "curated_examples"
+        weight: 0.03
+        type: "curated"
+      - name: "exercism"
+        weight: 0.01
+        type: "code"
+
+    # Stage 3: Final context extension
+    context_length: 8192
+    batch_size: 2
+    learning_rate: 0.0001
+
+# ByteDance Model Merging Configuration
+model_merging:
+  enabled: True
+  strategy: "bytedance_pma"  # Pre-trained Model Averaging
+
+  # Constant learning rate periods for merging
+  constant_lr_periods:
+    - start_step: 10000
+      end_step: 20000
+      lr: 0.0005
+    - start_step: 30000
+      end_step: 40000
+      lr: 0.0004
+    - start_step: 50000
+      end_step: 60000
+      lr: 0.0003
+
+  # Merging schedule
+  merge_schedule:
+    - merge_at_step: 20000
+      merge_weights: [0.5, 0.5]  # Equal weight
+    - merge_at_step: 40000
+      merge_weights: [0.6, 0.4]  # Favor recent
+    - merge_at_step: 60000
+      merge_weights: [0.7, 0.3]  # Strong favor recent
+
+  # EMA (Exponential Moving Average) for stability
+  ema_decay: 0.9999
+
+  # Recovery mechanism
+  recovery:
+    enabled: true
+    loss_spike_threshold: 2.0  # 2x normal loss
+    recovery_method: "merge_with_best"
+
+# Learning Rate Schedule (SmolLM3-inspired)
+learning_rate_schedule:
+  type: "smollm3_wsd"  # Warmup-Stable-Decay
+  base_lr: 0.0003
+  min_lr: 1e-06
+  warmup_steps: 500
+  stable_ratio: 0.5  # 50% of training at stable LR
+  decay_ratio: 0.3   # 30% for decay
+  final_ratio: 0.2   # 20% at min LR
+
+# Model Configuration
+model:
+  type: "sedd"
+  vocab_size: 50257
+  hidden_size: 768
+  num_layers: 12
+  num_heads: 12
+  intermediate_size: 3072
+  dropout: 0.1
+
+  # SmolLM3 architectural features
+  use_grouped_query_attention: True
+  num_kv_heads: 4  # GQA for memory efficiency
+  intra_document_masking: True
+
+  # SEDD-specific
+  graph_type: "uniform"
+  schedule_type: "cosine"
+  num_timesteps: 1000
+
+  # Memory features (Titans-inspired)
+  max_seq_len: 8192
+  use_memory_preconditioning: False
+
+  # Stage 3: Enable Mercury parallel generation
+  use_parallel_generation: False
+  mercury_config:
+    parallel_decode_steps: 8
+    coarse_to_fine_levels: 3
+    use_kv_cache: True
+    cache_compression_ratio: 0.5
+    batch_parallel: True
+    speculative_tokens: 4
+
+# Diffusion configuration (required by training_config.py)
+diffusion:
+  timesteps: 1000
+  schedule_type: "cosine"
+  parameterization: "x0"
+
+# SEDD configuration (required by training_config.py)
+sedd:
+  loss_type: "score_entropy"
+  parameterization: "ratio"
+  score_network:
+    time_embed_dim: 128
+    use_positional_encoding: true
+  enhanced_features:
+    use_log_space: true
+    temperature: 1.0
+    weight_scheme: "adaptive"
+  sampling:
+    method: "tweedie"
+    tau_leaping: true
+    predictor_steps: 10
+    schedule: "cosine"
+
+# Dataset Configuration
+dataset:
+  type: "smollm3_mixer"  # Custom mixer for SmolLM3 datasets
+  tokenizer: "gpt2"
+  vocab_size: 50257
+  cache_dir: "/tmp/smollm3_cache"
+  num_workers: 4
+  streaming: true  # Stream large datasets
+
+  # Dynamic batching for variable sequence lengths
+  dynamic_batching:
+    enabled: true
+    min_length: 128
+    max_length: 8192
+    length_bucket_step: 128
+
+# Training Configuration
+training:
+  # Total training tokens across all stages
+  total_tokens: 17000000  # 170B total
+
+  # Gradient accumulation for effective batch size
+  gradient_accumulation_steps: 4
+  gradient_clip: 1.0
+  weight_decay: 0.1
+
+  # Optimizer (following SmolLM3)
+  optimizer: "adamw"
+  adam_beta1: 0.9
+  adam_beta2: 0.95
+  adam_epsilon: 1e-08
+
+  # Mixed precision
+  fp16: True
+  gradient_checkpointing: True
+
+  # Logging
+  log_every: 50
+  eval_every: 500
+  save_every: 2000
+
+# Distributed Training
+distributed:
+  strategy: "ray"
+  num_workers: 2
+  use_gpu: True
+  resources_per_worker:
+    CPU: 6
+    GPU: 1
+
+# Ray Configuration
+ray:
+  address: "ray://ray-head-service.ray-cluster.svc.cluster.local:10001"
+  runtime_env:
+    working_dir: "/tmp/diffusion_model"
+    pip:
+      - torch>=2.0.0
+      - transformers>=4.30.0
+      - datasets>=2.14.0
+      - numpy
+      - tqdm
+      - mlflow
+      - einops
+      - jinja2
+
+# Logging & Monitoring
+logging:
+  mlflow:
+    tracking_uri: "http://mlflow-server.mlflow.svc.cluster.local:5000"
+    experiment_name: "staged_training_production"
+  aim:
+    repo: "aim://<gpu-host>:30480"
+    experiment: "stage1_smollm_schedule"
+  wandb:
+    project: "stage1-smollm"
+    entity: null
+
+# Checkpointing
+checkpoint:
+  save_dir: "/tmp/checkpoints/staged_training"
+  s3_bucket: "sedd-checkpoints"
+  s3_endpoint: "http://<gpu-host>:30833"
+  keep_last_n: 5
+
+  # Stage-specific checkpoints
+  save_stage_checkpoints: true
+  merge_checkpoints: true  # For ByteDance merging
+
+  # Resume training
+  resume_from: null
+
+# Evaluation
+evaluation:
+  compute_perplexity: true
+  compute_bleu: false
+  compute_mauve: true
+  infilling_test: true
+  generation_samples: 5
+  temperature: 0.8
+  top_p: 0.95
+
+  # Stage-specific metrics
+  track_stage_metrics: true
+  compare_stages: true
+
+# Notes
+notes:
+  - "Implements SmolLM3's proven 3-stage training schedule"
+  - "Uses ByteDance constant learning rate periods for model merging"
+  - "Includes Grouped Query Attention (GQA) for memory efficiency"
+  - "Progressive context length extension: 2K → 4K → 8K"
+  - "Data mixture follows SmolLM3 proportions exactly"
+  - "EMA-based recovery mechanism for training stability"
+  - "Environment: production"
+  - "Deployed at: 2025-07-21 14:33:53"

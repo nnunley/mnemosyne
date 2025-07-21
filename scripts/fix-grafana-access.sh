@@ -77,7 +77,7 @@ if [ ! -z "$PROM_SVC" ]; then
     echo "✅ Found Prometheus service: $PROM_SVC"
     PROM_URL="http://$PROM_SVC.monitoring.svc.cluster.local"
     echo "   Internal URL: $PROM_URL"
-    
+
     # Create/Update Prometheus datasource
     echo ""
     echo "🔄 Configuring Prometheus datasource..."
@@ -100,7 +100,7 @@ EOF
         $GRAFANA_URL/api/datasources \
         -H "Content-Type: application/json" \
         -d @/tmp/prometheus-datasource.json 2>/dev/null | jq '.' || echo "Datasource configuration pending..."
-    
+
     rm -f /tmp/prometheus-datasource.json
 else
     echo "⚠️  Prometheus server not found in monitoring namespace"

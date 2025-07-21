@@ -10,16 +10,16 @@ spec:
   # Use the existing Ray cluster with dependencies
   clusterSelector:
     ray.io/cluster: sedd-ray-cluster-deps
-    
+
   # Submission mode
   submissionMode: K8sJobMode
-        
+
   # Simple test to verify training runs
   entrypoint: |
     cd /home/ray
     export PYTHONPATH=/home/ray:$PYTHONPATH
     export MLFLOW_TRACKING_URI=http://<gpu-host>:30500
-    
+
     echo "🎯 Starting simple training test..."
     echo "📁 Current directory: $(pwd)"
     echo "📂 Files in directory:"
@@ -34,13 +34,13 @@ spec:
     python train.py --mode=local --config=configs/smoke_test_config.yaml --steps=10
     echo ""
     echo "✅ Test completed!"
-      
+
   # Runtime environment
   runtimeEnvYAML: |
     env_vars:
       PYTHONPATH: "/home/ray:$PYTHONPATH"
       MLFLOW_TRACKING_URI: "http://<gpu-host>:30500"
-      
+
   # Job configuration
   ttlSecondsAfterFinished: 3600  # Keep logs for 1 hour
   shutdownAfterJobFinishes: false  # Keep cluster running

@@ -1,25 +1,24 @@
-import ray
-import torch
+import logging
 import os
 import tempfile
-import logging
-import boto3
 from datetime import datetime
+
+import boto3
+import ray
+import torch
 
 # Configure logging to both console and file
 log_file_path = "sanity_test_gpu_mount_fast.log"
 logging.basicConfig(
     level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s',
-    handlers=[
-        logging.FileHandler(log_file_path),
-        logging.StreamHandler()
-    ]
+    format="%(asctime)s - %(levelname)s - %(message)s",
+    handlers=[logging.FileHandler(log_file_path), logging.StreamHandler()],
 )
+
 
 def upload_log_to_s3(log_file_path, bucket_name, object_name):
     """Uploads a file to an S3 bucket."""
-    s3_client = boto3.client('s3')
+    s3_client = boto3.client("s3")
     try:
         logging.info(f"Attempting to upload {log_file_path} to s3://{bucket_name}/{object_name}")
         s3_client.upload_file(log_file_path, bucket_name, object_name)
@@ -27,49 +26,53 @@ def upload_log_to_s3(log_file_path, bucket_name, object_name):
     except Exception as e:
         logging.error(f"Failed to upload log file to S3: {e}")
 
+
 @ray.remote(num_gpus=1)
 def run_gpu_and_mount_test():
     results = {}
 
     logging.info("Starting GPU availability test...")
     # 1. GPU availability test
-    results['gpu_available'] = torch.cuda.is_available()
-    if results['gpu_available']:
-        results['gpu_name'] = torch.cuda.get_device_name(0)
-        results['gpu_count'] = torch.cuda.device_count()
+    results["gpu_available"] = torch.cuda.is_available()
+    if results["gpu_available"]:
+        results["gpu_name"] = torch.cuda.get_device_name(0)
+        results["gpu_count"] = torch.cuda.device_count()
         logging.info(f"GPU test complete. Found {results['gpu_count']} GPUs: {results['gpu_name']}")
     else:
-        results['gpu_name'] = "N/A"
-        results['gpu_count'] = 0
+        results["gpu_name"] = "N/A"
+        results["gpu_count"] = 0
         logging.warning("GPU test complete. No GPUs found.")
 
     logging.info("Starting /fast directory access test...")
     # 2. /fast directory access test
     fast_path = "/fast"
-    results['fast_path_exists'] = os.path.exists(fast_path)
-    results['fast_path_writable'] = False
-    if results['fast_path_exists']:
+    results["fast_path_exists"] = os.path.exists(fast_path)
+    results["fast_path_writable"] = False
+    if results["fast_path_exists"]:
         try:
             # Create a temporary file in /fast to test writeability
             with tempfile.NamedTemporaryFile(dir=fast_path, delete=True) as tmpfile:
                 tmpfile.write(b"test_data")
                 tmpfile.flush()
-            results['fast_path_writable'] = True
+            results["fast_path_writable"] = True
             logging.info(f"/fast directory test complete. /fast exists and is writable.")
         except Exception as e:
-            results['fast_path_writable'] = False
-            results['fast_path_write_error'] = str(e)
+            results["fast_path_writable"] = False
+            results["fast_path_write_error"] = str(e)
             logging.error(f"/fast directory test complete. /fast exists but is not writable: {e}")
     else:
         logging.warning("/fast directory test complete. /fast does not exist.")
 
     logging.info("Starting code mounting check (current working directory)...")
     # 3. Code mounting check (current working directory)
-    results['current_working_directory'] = os.getcwd()
-    results['script_path'] = os.path.abspath(__file__)
-    logging.info(f"Code mounting check complete. Current working directory: {results['current_working_directory']}")
+    results["current_working_directory"] = os.getcwd()
+    results["script_path"] = os.path.abspath(__file__)
+    logging.info(
+        f"Code mounting check complete. Current working directory: {results['current_working_directory']}"
+    )
 
     return results
+
 
 if __name__ == "__main__":
     s3_bucket_name = os.environ.get("S3_BUCKET_NAME")
@@ -94,8 +97,14 @@ if __name__ == "__main__":
 
     # Summarize
     logging.info("\n--- Summary ---")
-    if test_results['gpu_available'] and test_results['fast_path_writable'] and "/diffusion_model" in test_results['current_working_directory']:
-        logging.info("All sanity checks passed! GPUs are accessible, /fast is writable, and code is mounted correctly.")
+    if (
+        test_results["gpu_available"]
+        and test_results["fast_path_writable"]
+        and "/diffusion_model" in test_results["current_working_directory"]
+    ):
+        logging.info(
+            "All sanity checks passed! GPUs are accessible, /fast is writable, and code is mounted correctly."
+        )
     else:
         logging.warning("Some sanity checks failed. Please review the results above.")
 

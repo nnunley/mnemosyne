@@ -29,24 +29,24 @@ dataset:
       path: "/fast/datasets/smollm3/fineweb-edu"
       type: "disk"  # Load from disk
       weight: 0.425  # 42.5% of web content (85% total)
-      
-    - name: "cosmopedia-v2" 
+
+    - name: "cosmopedia-v2"
       path: "/fast/datasets/smollm3/cosmopedia-v2"
       type: "disk"  # Load from disk
       weight: 0.425  # 42.5% of web content (85% total)
-      
+
     # Streaming datasets (not cached yet)
     - name: "the-stack-v2"
       path: "bigcode/the-stack-dedup"
       type: "streaming"  # Stream from HuggingFace
       data_dir: "data/python"
       weight: 0.12  # 12% code content
-      
+
     - name: "open-web-math"
       path: "open-web-math/open-web-math"
       type: "streaming"  # Stream from HuggingFace
       weight: 0.03  # 3% math content
-  
+
   # Common dataset settings
   max_length: 256  # SmolLM3 uses shorter sequences
   min_length: 20
@@ -54,7 +54,7 @@ dataset:
   vocab_size: 49152  # SmolLM vocab size
   num_workers: 8
   batch_size: 8
-  
+
   # Mixing strategy
   mixing_strategy: "weighted"  # Mix datasets by weight
   streaming_buffer_size: 1000  # Buffer size for streaming datasets
@@ -67,24 +67,24 @@ model:
   num_heads: 9      # 576 / 64 = 9
   intermediate_size: 1536
   dropout: 0.0      # SmolLM3 uses no dropout
-  
+
   # Additional SmolLM3 features
   use_grouped_query_attention: true
   num_key_value_heads: 3  # GQA with 3 KV heads
   rope_theta: 10000.0
-  
+
 # Diffusion configuration
 diffusion:
   timesteps: 1000
   noise_schedule: "cosine"
   loss_type: "score_entropy"  # SEDD loss
-  
+
   # SEDD-specific
   absorbing_state: true
   transition_mat_type: "uniform"
   sampling_eps: 0.001
-  
-# Training configuration  
+
+# Training configuration
 training:
   # Basic settings
   learning_rate: 6e-4  # SmolLM3 LR
@@ -92,30 +92,30 @@ training:
   adam_beta1: 0.9
   adam_beta2: 0.95
   adam_epsilon: 1e-8
-  
+
   # Schedule
   warmup_steps: 2000
   max_steps: 25000  # Start with 25K steps
   gradient_accumulation_steps: 4
-  
+
   # Optimization
   gradient_checkpointing: true
   mixed_precision: "fp16"
-  
+
   # Checkpointing
   save_steps: 1000
   eval_steps: 500
   logging_steps: 100
-  
+
   # Paths
   output_dir: "/fast/checkpoints/sedd_smollm3_cached"
-  
+
 # Tracking
 tracking:
   mlflow:
     tracking_uri: "http://mlflow-server.mlflow.svc.cluster.local:5000"
     experiment_name: "sedd-smollm3-cached"
-  
+
   aim:
     repo: "aim://aim-server.aim-tracking.svc.cluster.local:53800"
     experiment: "sedd-smollm3-cached"

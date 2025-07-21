@@ -70,7 +70,7 @@ with mlflow.start_run(experiment_name="mnemosyne-training"):
         "n_layers": 6,
         "batch_size": 64
     })
-    
+
     # Log metrics during training
     mlflow.log_metric("loss", loss.item(), step=step)
     mlflow.log_metric("perplexity", perplexity, step=step)

@@ -1,0 +1,99 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: staged-training-dev-20250721-142608
+  namespace: ray-cluster
+  labels:
+    app: sedd-training
+    type: staged-training
+    environment: development
+spec:
+  template:
+    metadata:
+      labels:
+        app: sedd-training
+        type: staged-training
+    spec:
+      restartPolicy: Never
+      initContainers:
+      - name: setup-dependencies
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: ["/bin/bash"]
+        args:
+          - -c
+          - |
+            echo "🔧 Installing dependencies..."
+            pip install --no-cache-dir \
+              torch>=2.0.0 \
+              transformers>=4.30.0 \
+              datasets>=2.14.0 \
+              pydantic \
+              jinja2 \
+              mlflow \
+              einops \
+              pyyaml \
+              torchmetrics \
+              tree-sitter \
+              tree-sitter-python \
+              tree-sitter-javascript \
+              tree-sitter-java
+            echo "✅ Dependencies installed"
+        volumeMounts:
+        - name: fast-storage
+          mountPath: /fast
+        - name: shared-pip-cache
+          mountPath: /opt/pip-cache
+        env:
+        - name: PIP_CACHE_DIR
+          value: "/opt/pip-cache"
+      containers:
+      - name: staged-training
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: ["/bin/bash"]
+        args:
+          - -c
+          - |
+            echo "🚀 Starting Staged Training..."
+
+            # Set up environment
+            export PYTHONPATH="/fast/diffusion_model/src:$PYTHONPATH"
+            export RAY_ADDRESS="ray://ray-head-service.ray-cluster.svc.cluster.local:10001"
+            export MLFLOW_TRACKING_URI="http://mlflow-server.mlflow.svc.cluster.local:5000"
+
+            # Change to working directory
+            cd /fast/diffusion_model
+
+            # Run the staged training
+            python run_staged_training.py
+
+            echo "✅ Staged training completed!"
+        resources:
+          requests:
+            cpu: 2
+            memory: 4Gi
+          limits:
+            cpu: 4
+            memory: 8Gi
+        volumeMounts:
+        - name: fast-storage
+          mountPath: /fast
+        - name: shared-pip-cache
+          mountPath: /opt/pip-cache
+        env:
+        - name: RAY_ADDRESS
+          value: "ray://ray-head-service.ray-cluster.svc.cluster.local:10001"
+        - name: MLFLOW_TRACKING_URI
+          value: "http://mlflow-server.mlflow.svc.cluster.local:5000"
+        - name: PYTHONPATH
+          value: "/fast/diffusion_model/src"
+        - name: PIP_CACHE_DIR
+          value: "/opt/pip-cache"
+      volumes:
+      - name: fast-storage
+        hostPath:
+          path: /fast
+          type: Directory
+      - name: shared-pip-cache
+        emptyDir: {}
+      nodeSelector:
+        kubernetes.io/hostname: ndn-master

@@ -29,7 +29,7 @@ DATASOURCE_CHECK=$(curl -s -u $GRAFANA_USER:$GRAFANA_PASS \
 
 if [[ ! $DATASOURCE_CHECK == *"id"* ]]; then
     echo "⚠️  Prometheus datasource not found, creating it..."
-    
+
     # Create Prometheus datasource
     curl -X POST -u $GRAFANA_USER:$GRAFANA_PASS \
         "$GRAFANA_URL/api/datasources" \
@@ -78,7 +78,7 @@ IMPORT_RESPONSE=$(curl -X POST -u $GRAFANA_USER:$GRAFANA_PASS \
 # Check if import was successful
 if [[ $IMPORT_RESPONSE == *"success"* ]] || [[ $IMPORT_RESPONSE == *"uid"* ]]; then
     echo "✅ Dashboard imported successfully!"
-    
+
     # Extract dashboard URL
     DASHBOARD_UID=$(echo $IMPORT_RESPONSE | grep -o '"uid":"[^"]*' | cut -d'"' -f4)
     if [ -z "$DASHBOARD_UID" ]; then

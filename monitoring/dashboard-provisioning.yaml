@@ -53,7 +53,7 @@ metadata:
 data:
   ray-dashboard.json: |
     # Ray Dashboard Content (file content from monitoring/ray-dashboard.json)
-    
+
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -63,7 +63,7 @@ metadata:
 data:
   sedd-training-dashboard.json: |
     # SEDD Training Dashboard Content (file content from monitoring/sedd-training-dashboard.json)
-    
+
 ---
 apiVersion: v1
 kind: ConfigMap

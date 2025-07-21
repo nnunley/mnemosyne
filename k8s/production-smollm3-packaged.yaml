@@ -11,10 +11,10 @@ spec:
   # Use the existing Ray cluster with dependencies
   clusterSelector:
     ray.io/cluster: sedd-ray-cluster-deps
-    
+
   # Submission mode
   submissionMode: K8sJobMode
-        
+
   # Use ray_training.py which has proper code packaging
   entrypoint: |
     cd /home/ray
@@ -23,7 +23,7 @@ spec:
     export HF_DATASETS_CACHE=/fast/hf_cache
     export TRANSFORMERS_CACHE=/fast/transformers_cache
     export CUDA_VISIBLE_DEVICES=0
-    
+
     echo "=========================================="
     echo "🚀 Production SmolLM3 Training (Packaged)"
     echo "=========================================="
@@ -32,10 +32,10 @@ spec:
     echo "📊 Target: 170B tokens (100B + 50B + 20B)"
     echo "📦 Using ray_training.py for proper packaging"
     echo "=========================================="
-    
+
     # Use ray_training.py which properly packages the code for workers
     python ray_training.py --config configs/stage1_smollm_schedule.yaml.j2 --workers 1 --steps 100
-      
+
   # Runtime environment
   runtimeEnvYAML: |
     env_vars:
@@ -45,7 +45,7 @@ spec:
       TRANSFORMERS_CACHE: "/fast/transformers_cache"
       CUDA_VISIBLE_DEVICES: "0"
       RAY_ADDRESS: "auto"
-      
+
   # Job configuration
   ttlSecondsAfterFinished: 86400  # Keep logs for 24 hours
   shutdownAfterJobFinishes: false  # Keep cluster running

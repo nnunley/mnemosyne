@@ -56,7 +56,7 @@
 - **train_loss**: Decreasing from ~10.0 to ~5.0 over 10K steps
 - **perplexity**: Decreasing from ~20K to ~150
 - **learning_rate**: Following cosine schedule from 0 to 1e-3 back to 0
-- **gpu_memory_used**: 
+- **gpu_memory_used**:
   - GPU 0 (RTX 4070 Ti): ~10-11 GB
   - GPU 1 (RTX 3090): ~14-15 GB
 - **ce_loss**: Main loss component, tracks train_loss closely

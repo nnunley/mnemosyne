@@ -6,28 +6,28 @@ metadata:
 spec:
   clusterSelector:
     ray.io/cluster: sedd-ray-cluster
-  
+
   # Force GPU worker creation with explicit resource demands
   entrypoint: |
     export PYTHONUSERBASE=/fast/ray-pip-cache
     export PIP_CACHE_DIR=/fast/ray-pip-cache/pip
     export PATH=/fast/ray-pip-cache/bin:$PATH
-    
+
     python -c "
     import ray
     import time
     from datetime import datetime
-    
+
     print('🔥 Force GPU Worker Creation Test')
     print(f'📅 Started: {datetime.now()}')
-    
-    # Connect to Ray cluster  
+
+    # Connect to Ray cluster
     ray.init()
-    
+
     print('📊 Initial cluster state:')
     initial_resources = ray.cluster_resources()
     print(f'   Resources: {initial_resources}')
-    
+
     @ray.remote(num_gpus=1)
     def gpu_task():
         '''Simple GPU task that should trigger worker creation'''
@@ -35,30 +35,30 @@ spec:
         sys.path.insert(0, '/fast/ray-pip-cache/lib/python3.11/site-packages')
         import torch
         import time
-        
+
         device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
         print(f'🖥️ Task running on: {device}')
-        
+
         if torch.cuda.is_available():
             print(f'✅ GPU detected: {torch.cuda.get_device_name(0)}')
-            
+
             # Do substantial GPU work
             start_time = time.time()
-            
+
             # Large matrix operations
             size = 2048
             a = torch.randn(size, size, device=device)
             b = torch.randn(size, size, device=device)
-            
+
             for i in range(20):  # 20 iterations
                 c = torch.matmul(a, b)
                 a = torch.relu(c)
                 print(f'   GPU iteration {i+1}/20 completed')
                 time.sleep(0.5)  # Ensure task runs long enough
-            
+
             elapsed = time.time() - start_time
             print(f'✅ GPU computation completed in {elapsed:.2f} seconds')
-            
+
             return {
                 'device': str(device),
                 'computation_time': elapsed,
@@ -72,54 +72,54 @@ spec:
                 'success': False,
                 'error': 'No CUDA device available'
             }
-    
+
     print('\\n🚀 Submitting GPU task (should trigger worker creation)...')
-    
+
     # Submit multiple GPU tasks to ensure demand
     futures = []
     for i in range(2):  # Submit 2 tasks requiring 1 GPU each
         future = gpu_task.remote()
         futures.append(future)
         print(f'   Submitted GPU task {i+1}/2')
-    
+
     print('\\n⏳ Waiting for GPU workers to be created...')
-    
+
     # Monitor cluster resources while tasks execute
     for i in range(30):  # Check for 30 seconds
         current_resources = ray.cluster_resources()
         print(f'   Check {i+1}/30: {current_resources}')
-        
+
         if 'GPU' in current_resources and current_resources['GPU'] > 0:
             print(f'✅ GPU workers detected! GPUs: {current_resources[\"GPU\"]}')
             break
-        
+
         time.sleep(1)
-    
+
     print('\\n⏳ Waiting for task completion...')
     results = ray.get(futures, timeout=120)  # 2 minute timeout
-    
+
     print('\\n📊 Task Results:')
     for i, result in enumerate(results):
         print(f'   Task {i+1}: {result}')
-    
+
     print('\\n📊 Final cluster state:')
     final_resources = ray.cluster_resources()
     print(f'   Resources: {final_resources}')
-    
+
     # Validation
     gpu_workers_created = 'GPU' in final_resources and final_resources['GPU'] > 0
     tasks_used_gpu = all(result.get('success', False) and 'cuda' in result.get('device', '') for result in results)
-    
+
     print('\\n🎯 Test Results:')
     print(f'   GPU workers created: {gpu_workers_created}')
     print(f'   Tasks used GPU: {tasks_used_gpu}')
     print(f'   Infrastructure working: {gpu_workers_created and tasks_used_gpu}')
-    
+
     ray.shutdown()
-    
+
     print(f'\\n🎉 Force GPU Worker test completed: {datetime.now()}')
     "
-  
+
   shutdownAfterJobFinishes: true
   ttlSecondsAfterFinished: 1800
   activeDeadlineSeconds: 3600

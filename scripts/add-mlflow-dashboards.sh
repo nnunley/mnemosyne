@@ -58,7 +58,7 @@ if [[ "$MLFLOW_DS_CHECK" == *"id"* ]]; then
     MLFLOW_DS_UID=$(echo "$MLFLOW_DS_CHECK" | python3 -c "import sys, json; data = json.load(sys.stdin); print(data.get('uid', 'mlflow'))")
 else
     echo "🔄 Creating MLflow datasource..."
-    
+
     # Create MLflow datasource (using JSON API plugin)
     MLFLOW_DS_JSON='{
       "name": "MLflow",
@@ -71,12 +71,12 @@ else
         "timeInterval": "30s"
       }
     }'
-    
+
     DS_RESPONSE=$(curl -s -X POST -u $GRAFANA_USER:$GRAFANA_PASS \
         "$GRAFANA_URL/api/datasources" \
         -H "Content-Type: application/json" \
         -d "$MLFLOW_DS_JSON")
-    
+
     MLFLOW_DS_UID=$(echo "$DS_RESPONSE" | python3 -c "import sys, json; data = json.load(sys.stdin); print(data.get('uid', 'mlflow'))")
     echo "✅ MLflow datasource created with UID: $MLFLOW_DS_UID"
 fi

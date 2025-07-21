@@ -1,11 +1,11 @@
 # Classification Done Right for Vision-Language Pre-Training (SuperClass)
 
-**Authors**: Zilong Huang, Qinghao Ye, Bingyi Kang, Jiashi Feng, Haoqi Fan  
-**Organization**: ByteDance Research  
-**ArXiv**: 2411.03313  
-**Date**: November 2024  
-**Published**: NeurIPS 2024  
-**URL**: https://arxiv.org/abs/2411.03313  
+**Authors**: Zilong Huang, Qinghao Ye, Bingyi Kang, Jiashi Feng, Haoqi Fan
+**Organization**: ByteDance Research
+**ArXiv**: 2411.03313
+**Date**: November 2024
+**Published**: NeurIPS 2024
+**URL**: https://arxiv.org/abs/2411.03313
 **Code**: https://github.com/x-cls/superclass
 
 ## Abstract

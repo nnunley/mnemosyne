@@ -42,7 +42,7 @@ spec:
           limits:
             memory: "8Gi"
             cpu: "4"
-      
+
       initContainers:
       - name: git-clone
         image: alpine/git:latest
@@ -62,23 +62,23 @@ spec:
             cat > docker/Dockerfile.ray-ml-sedd << 'EOF'
           # Production Ray ML Image for SEDD Training
           FROM rayproject/ray:2.47.1-py311-gpu as base
-          
+
           USER root
           RUN apt-get update && apt-get install -y git wget curl vim htop && rm -rf /var/lib/apt/lists/*
-          
+
           USER ray
           RUN pip install --no-cache-dir torch==2.1.0 torchvision==0.16.0 torchaudio==2.1.0 --index-url https://download.pytorch.org/whl/cu118
           RUN pip install --no-cache-dir transformers==4.36.0 datasets==2.16.0 accelerate==0.25.0 einops==0.7.0 scipy==1.11.4 omegaconf==2.3.0 pydantic==2.5.2 mlflow==2.9.2 aim==3.17.5 tensorboard==2.15.1 tqdm==4.66.1 pyyaml==6.0.1
-          
+
           ENV PYTHONUNBUFFERED=1
           ENV PYTORCH_CUDA_ALLOC_CONF=max_split_size_mb:512
           ENV RAY_DISABLE_IMPORT_WARNING=1
-          
+
           WORKDIR /workspace
           CMD ["ray", "start", "--head"]
           EOF
           fi
-          
+
           echo "Build context prepared"
           ls -la /workspace/
         volumeMounts:
@@ -87,7 +87,7 @@ spec:
         env:
         - name: GIT_REPO
           value: ""  # Set to repository URL if needed
-      
+
       volumes:
       - name: workspace
         emptyDir:

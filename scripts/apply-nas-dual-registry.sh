@@ -29,12 +29,12 @@ mirrors:
   "docker.io":
     endpoint:
       - "http://<nas-host>:5200"
-  
+
   # Direct access to NAS registry for custom images (port 5100)
   "<nas-host>:5100":
     endpoint:
       - "http://<nas-host>:5100"
-  
+
   # Pull-through cache registry
   "<nas-host>:5200":
     endpoint:
@@ -45,7 +45,7 @@ configs:
   "<nas-host>:5100":
     tls:
       insecure_skip_verify: true
-  
+
   # Pull-through cache registry
   "<nas-host>:5200":
     tls:

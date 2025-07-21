@@ -10,7 +10,7 @@ metadata:
 spec:
   clusterSelector:
     ray.io/cluster: sedd-ray-cluster
-  
+
   runtimeEnvYAML: |
     working_dir: "."
     pip:
@@ -32,10 +32,10 @@ spec:
       AWS_SECRET_ACCESS_KEY: "any"
       PYTHONPATH: "/home/ray"
       RAY_ADDRESS: "auto"
-  
+
   entrypoint: |
     cd /home/ray
-    
+
     # Copy the project files if needed
     if [ ! -f "train.py" ]; then
         echo "📦 Setting up project files..."
@@ -43,16 +43,16 @@ spec:
         # For now, we'll create a minimal setup
         mkdir -p src/config src/training src/models src/data configs
     fi
-    
+
     echo "🚀 Starting Stage 1 SEDD Training on Ray Cluster"
     echo "📅 Started: $(date)"
     echo "🔥 Checking GPU availability..."
     python -c "import torch; print(f'PyTorch: {torch.__version__}'); print(f'CUDA: {torch.cuda.is_available()}'); print(f'GPUs: {torch.cuda.device_count()}')"
-    
+
     # Run the unified training script in Ray mode
     echo "🎯 Launching distributed training..."
     python train.py --mode ray --config configs/stage1_minimal.yaml --steps 1000
-    
+
     echo "✅ Stage 1 training completed"
     echo "📊 Results available at:"
     echo "   - MLflow: http://<gpu-host>:30500"

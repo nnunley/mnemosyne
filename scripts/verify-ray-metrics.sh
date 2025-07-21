@@ -39,7 +39,7 @@ else
     echo "❌ Ray metrics not found at :8080/metrics"
     echo ""
     echo "🔧 Attempting to enable metrics export..."
-    
+
     # Check if Ray is configured with metrics
     kubectl exec -n ray-cluster $RAY_HEAD_POD -- ray status
 fi
@@ -54,7 +54,7 @@ if [ -z "$PROM_POD" ]; then
     kubectl get pods --all-namespaces | grep prometheus
 else
     echo "✅ Prometheus pod: $PROM_POD"
-    
+
     # Check if Ray job is in Prometheus targets
     echo ""
     echo "🔍 Checking Prometheus targets for Ray..."
@@ -97,7 +97,7 @@ if kubectl get crd servicemonitors.monitoring.coreos.com &>/dev/null; then
     kubectl apply -f /tmp/ray-servicemonitor.yaml
 else
     echo "⚠️  ServiceMonitor CRD not found. Using direct Prometheus config instead..."
-    
+
     # Create a simple service for metrics if needed
     cat > /tmp/ray-metrics-service.yaml << EOF
 apiVersion: v1
@@ -116,7 +116,7 @@ spec:
     port: 8080
     targetPort: 8080
 EOF
-    
+
     kubectl apply -f /tmp/ray-metrics-service.yaml
     echo "✅ Created metrics service"
 fi

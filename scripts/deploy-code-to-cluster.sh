@@ -22,7 +22,7 @@ spec:
                  accelerate==0.25.0 mlflow==2.9.2 wandb aim tensorboard \
                  einops scipy omegaconf pydantic sentencepiece tiktoken \
                  boto3 pyarrow
-      
+
       echo "🚀 Starting Stage 1 training..."
       cd /home/ray/sedd
       python train.py --config configs/sedd_exercism_production.yaml

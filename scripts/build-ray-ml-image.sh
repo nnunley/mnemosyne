@@ -37,54 +37,54 @@ log_error() {
 # Function to check prerequisites
 check_prerequisites() {
     log_info "Checking prerequisites..."
-    
+
     # Check kubectl
     if ! command -v kubectl &> /dev/null; then
         log_error "kubectl not found. Please install kubectl."
         exit 1
     fi
-    
+
     # Check K8s connection
     if ! kubectl get nodes &> /dev/null; then
         log_error "Cannot connect to Kubernetes cluster"
         exit 1
     fi
-    
+
     # Check namespace
     if ! kubectl get namespace $NAMESPACE &> /dev/null; then
         log_warning "Namespace $NAMESPACE not found, creating..."
         kubectl create namespace $NAMESPACE
     fi
-    
+
     log_success "Prerequisites check completed"
 }
 
 # Function to clean up old builds
 cleanup_old_builds() {
     log_info "Cleaning up old build jobs..."
-    
+
     # Delete completed jobs older than 1 hour
     kubectl delete jobs -n $NAMESPACE --field-selector status.successful=1 \
         --ignore-not-found=true || true
-    
+
     # Delete failed jobs
     kubectl delete jobs -n $NAMESPACE -l app=kaniko-build \
         --field-selector status.failed=1 --ignore-not-found=true || true
-    
+
     log_success "Cleanup completed"
 }
 
 # Function to start build
 start_build() {
     log_info "Starting Ray ML image build..."
-    
+
     # Apply build job
     kubectl apply -f k8s/kaniko-build-ray-ml.yaml
-    
+
     # Wait for job to start
     log_info "Waiting for build job to start..."
     kubectl wait --for=condition=ready pod -l job-name=$BUILD_JOB_NAME -n $NAMESPACE --timeout=300s
-    
+
     # Follow logs
     log_info "Following build logs..."
     kubectl logs -f job/$BUILD_JOB_NAME -n $NAMESPACE
@@ -94,7 +94,7 @@ start_build() {
 check_build_status() {
     local job_status
     job_status=$(kubectl get job $BUILD_JOB_NAME -n $NAMESPACE -o jsonpath='{.status.conditions[0].type}' 2>/dev/null || echo "NotFound")
-    
+
     case $job_status in
         "Complete")
             log_success "Build completed successfully!"
@@ -119,7 +119,7 @@ check_build_status() {
 # Function to verify image
 verify_image() {
     log_info "Verifying built image..."
-    
+
     # Create test pod to verify image
     cat <<EOF | kubectl apply -f -
 apiVersion: v1
@@ -141,11 +141,11 @@ EOF
     # Wait for test to complete
     log_info "Waiting for image test to complete..."
     kubectl wait --for=condition=ready pod/test-ray-ml-image -n $NAMESPACE --timeout=120s || true
-    
+
     # Check test results
     local test_status
     test_status=$(kubectl get pod test-ray-ml-image -n $NAMESPACE -o jsonpath='{.status.phase}' 2>/dev/null || echo "Failed")
-    
+
     if [ "$test_status" = "Succeeded" ]; then
         log_success "Image verification passed!"
         kubectl logs test-ray-ml-image -n $NAMESPACE
@@ -154,7 +154,7 @@ EOF
         kubectl logs test-ray-ml-image -n $NAMESPACE
         kubectl describe pod test-ray-ml-image -n $NAMESPACE
     fi
-    
+
     # Cleanup test pod
     kubectl delete pod test-ray-ml-image -n $NAMESPACE --ignore-not-found=true
 }
@@ -162,7 +162,7 @@ EOF
 # Function to update Ray cluster
 update_ray_cluster() {
     log_info "Updating Ray cluster to use new image..."
-    
+
     # Update RayCluster image reference
     kubectl patch raycluster sedd-ray-gpu -n $NAMESPACE --type='merge' -p="{
         \"spec\": {
@@ -189,7 +189,7 @@ update_ray_cluster() {
             }]
         }
     }" || log_warning "Failed to update Ray cluster automatically"
-    
+
     log_success "Ray cluster update initiated"
 }
 
@@ -200,44 +200,44 @@ main() {
     log_info "Image: $IMAGE_NAME"
     log_info "Namespace: $NAMESPACE"
     echo
-    
+
     check_prerequisites
     cleanup_old_builds
     start_build
-    
+
     # Wait for completion
     local max_wait=3600  # 1 hour max
     local elapsed=0
     local check_interval=30
-    
+
     while [ $elapsed -lt $max_wait ]; do
         sleep $check_interval
         elapsed=$((elapsed + check_interval))
-        
+
         if check_build_status; then
             break
         elif [ $? -eq 1 ]; then
             log_error "Build failed after $elapsed seconds"
             exit 1
         fi
-        
+
         log_info "Build in progress... (${elapsed}s elapsed)"
     done
-    
+
     if [ $elapsed -ge $max_wait ]; then
         log_error "Build timed out after $max_wait seconds"
         exit 1
     fi
-    
+
     verify_image
-    
+
     # Ask user if they want to update Ray cluster
     read -p "Update Ray cluster to use new image? (y/N): " -n 1 -r
     echo
     if [[ $REPLY =~ ^[Yy]$ ]]; then
         update_ray_cluster
     fi
-    
+
     log_success "Build pipeline completed successfully!"
     log_info "Image available at: $REGISTRY_HOST:$REGISTRY_PORT/$IMAGE_NAME:latest"
     log_info "Next steps:"

@@ -6,9 +6,10 @@ This script checks all prerequisites without running full training.
 
 import os
 import sys
-import torch
-import ray
 from datetime import datetime
+
+import ray
+import torch
 
 print("=" * 60)
 print("🚀 SEDD Stage 1 Training Verification")
@@ -47,33 +48,37 @@ if torch.cuda.is_available():
         props = torch.cuda.get_device_properties(i)
         print(f"     Memory: {props.total_memory / 1e9:.2f} GB")
 
+
 # Simple GPU task
 @ray.remote(num_gpus=0.5)
 def test_gpu_computation():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    
+
     # Small SEDD-like computation
     batch_size = 8
     seq_len = 256
     vocab_size = 50257
     hidden_size = 768
-    
+
     # Simulate model forward pass
     input_ids = torch.randint(0, vocab_size, (batch_size, seq_len), device=device)
     embedding = torch.nn.Embedding(vocab_size, hidden_size).to(device)
     x = embedding(input_ids)
-    
+
     # Simple transformer-like operation
     attn = torch.nn.MultiheadAttention(hidden_size, 12).to(device)
     output, _ = attn(x, x, x)
-    
+
     loss = output.mean()
-    
+
     return {
         "device": str(device),
         "loss": loss.item(),
-        "memory_allocated": torch.cuda.memory_allocated(device) / 1e9 if device.type == "cuda" else 0
+        "memory_allocated": torch.cuda.memory_allocated(device) / 1e9
+        if device.type == "cuda"
+        else 0,
     }
+
 
 print("\n🔧 Running GPU computation test...")
 try:

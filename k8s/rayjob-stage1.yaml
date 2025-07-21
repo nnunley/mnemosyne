@@ -5,7 +5,7 @@ metadata:
   namespace: ray-cluster
 spec:
   entrypoint: python train.py --config configs/sedd_exercism_production.yaml
-  
+
   # Ray cluster configuration
   rayClusterSpec:
     rayVersion: '2.47.1'
@@ -51,7 +51,7 @@ spec:
           volumes:
           - name: code-volume
             emptyDir: {}
-            
+
     workerGroupSpecs:
     - groupName: gpu-workers
       replicas: 1
@@ -85,7 +85,7 @@ spec:
           volumes:
           - name: code-volume
             emptyDir: {}
-  
+
   # Runtime environment with dependencies
   runtimeEnvYAML: |
     pip:
@@ -112,12 +112,12 @@ spec:
       AWS_ACCESS_KEY_ID: "any"
       AWS_SECRET_ACCESS_KEY: "any"
       PYTHONUNBUFFERED: "1"
-  
+
   # Job configuration
   shutdownAfterJobFinishes: true
   ttlSecondsAfterFinished: 600
   activeDeadlineSeconds: 86400  # 24 hours
-  
+
   # Submission configuration
   submitterPodTemplate:
     spec:

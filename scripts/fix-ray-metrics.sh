@@ -60,7 +60,7 @@ if kubectl get crd servicemonitors.monitoring.coreos.com >/dev/null 2>&1; then
     echo "✅ Ray ServiceMonitor created"
 else
     echo "⚠️  Prometheus operator not available, updating ConfigMap..."
-    
+
     # Update Prometheus config to include Ray metrics
     cat > /tmp/prometheus-ray-config.yaml << 'EOF'
 global:
@@ -114,7 +114,7 @@ EOF
 
     # Update Prometheus ConfigMap
     kubectl create configmap prometheus-config --from-file=prometheus.yml=/tmp/prometheus-ray-config.yaml -n monitoring --dry-run=client -o yaml | kubectl apply -f -
-    
+
     # Restart Prometheus
     kubectl rollout restart deployment prometheus -n monitoring
     echo "✅ Prometheus configuration updated"
@@ -133,7 +133,7 @@ if [ "$RAY_METRICS_COUNT" -gt 0 ]; then
     echo "✅ Ray metrics are being collected"
 else
     echo "⚠️  Ray metrics not found, checking endpoints..."
-    
+
     # Show available metrics endpoints
     echo "Available Prometheus targets:"
     curl -s "http://$NODE_IP:30090/api/v1/targets" | python3 -c "

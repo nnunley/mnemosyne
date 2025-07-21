@@ -222,7 +222,7 @@ model:
   # Memory features (Titans-inspired)
   max_seq_len: 8192
   use_memory_preconditioning: False
-  
+
   # Stage 3: Enable Mercury parallel generation
   use_parallel_generation: False
   mercury_config:

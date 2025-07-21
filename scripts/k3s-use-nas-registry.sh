@@ -58,12 +58,12 @@ mirrors:
   "docker.io":
     endpoint:
       - "http://as6604t-b9cb.local:5200"
-  
+
   # Direct access to NAS registry for custom images (port 5100)
   "as6604t-b9cb.local:5100":
     endpoint:
       - "http://as6604t-b9cb.local:5100"
-  
+
   # Pull-through cache registry
   "as6604t-b9cb.local:5200":
     endpoint:
@@ -74,7 +74,7 @@ configs:
   "as6604t-b9cb.local:5100":
     tls:
       insecure_skip_verify: true
-  
+
   # Pull-through cache registry
   "as6604t-b9cb.local:5200":
     tls:

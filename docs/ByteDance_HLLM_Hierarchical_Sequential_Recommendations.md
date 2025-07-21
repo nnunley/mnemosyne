@@ -1,10 +1,10 @@
 # HLLM: Enhancing Sequential Recommendations via Hierarchical Large Language Models for Item and User Modeling
 
-**Authors**: Junyi Chen, Lu Chi, Bingyue Peng, Zehuan Yuan  
-**Organization**: ByteDance  
-**ArXiv**: 2409.12740  
-**Date**: September 19, 2024  
-**URL**: https://arxiv.org/abs/2409.12740  
+**Authors**: Junyi Chen, Lu Chi, Bingyue Peng, Zehuan Yuan
+**Organization**: ByteDance
+**ArXiv**: 2409.12740
+**Date**: September 19, 2024
+**URL**: https://arxiv.org/abs/2409.12740
 **Code**: https://github.com/bytedance/HLLM
 
 ## Abstract

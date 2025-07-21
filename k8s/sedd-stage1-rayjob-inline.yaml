@@ -6,7 +6,7 @@ metadata:
 spec:
   clusterSelector:
     ray.io/cluster: sedd-ray-gpu
-  
+
   entrypoint: python -c "
 import os, sys, ray, torch, torch.nn as nn, mlflow
 from datetime import datetime
@@ -29,7 +29,7 @@ class SEDDTrainer:
     def __init__(self):
         self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
         print(f'Trainer initialized on device: {self.device}')
-        
+
     def train_step(self, step):
         loss = torch.rand(1).item() * 5.0
         perplexity = torch.exp(torch.tensor(loss)).item()
@@ -42,7 +42,7 @@ print(f'Starting training for {max_steps} steps...')
 
 with mlflow.start_run():
     mlflow.log_params({'model_type': 'sedd_simulation', 'max_steps': max_steps})
-    
+
     for step in range(max_steps):
         metrics = ray.get(trainer.train_step.remote(step))
         if step % 5 == 0:
@@ -52,7 +52,7 @@ with mlflow.start_run():
 print('SEDD training completed successfully!')
 print('View results at: http://<gpu-host>:30500')
 "
-  
+
   runtimeEnvYAML: |
     pip:
       - torch==2.1.0
@@ -60,6 +60,6 @@ print('View results at: http://<gpu-host>:30500')
     env_vars:
       CUDA_VISIBLE_DEVICES: "0"
       PYTHONUNBUFFERED: "1"
-  
+
   shutdownAfterJobFinishes: true
   ttlSecondsAfterFinished: 600

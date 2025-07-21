@@ -39,12 +39,12 @@ mirrors:
   "localhost:5000":
     endpoint:
       - "http://localhost:5000"
-  
+
   # Cluster access to embedded registry
   "${K3S_NODE}:5000":
     endpoint:
       - "http://${K3S_NODE}:5000"
-  
+
   # Docker Hub delegation (first try embedded, then NAS)
   "docker.io":
     endpoint:
@@ -55,15 +55,15 @@ configs:
   "localhost:5000":
     tls:
       insecure_skip_verify: true
-  
+
   "${K3S_NODE}:5000":
     tls:
       insecure_skip_verify: true
-  
+
   "${NAS_IP}:5100":
     tls:
       insecure_skip_verify: true
-  
+
   "${NAS_IP}:5200":
     tls:
       insecure_skip_verify: true

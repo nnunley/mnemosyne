@@ -18,6 +18,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch import Tensor
 
+from ..utils import DeviceManager
+
 logger = logging.getLogger(__name__)
 
 
@@ -515,7 +517,7 @@ def test_transition_matrices():
     """Test transition matrix implementations."""
     vocab_size = 1000
     mask_token_id = 0
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = DeviceManager.get_device()
 
     # Test uniform matrix
     print("Testing UniformTransitionMatrix...")

@@ -38,6 +38,13 @@ class SEDDTextGenerator:
     """Text generation interface for SEDD models"""
 
     def __init__(self, model, sampler, tokenizer=None):
+        """Initialize SEDD text generator.
+
+        Args:
+            model: SEDD model for text generation
+            sampler: Sampler for diffusion process (e.g., TweedieSampler)
+            tokenizer: Tokenizer, defaults to GPT-2 tokenizer if None
+        """
         self.model = model
         self.sampler = sampler
         self.tokenizer = tokenizer or GPT2TokenizerFast.from_pretrained("gpt2")
@@ -46,7 +53,16 @@ class SEDDTextGenerator:
     def generate(
         self, prompt: Union[str, List[str]], config: Optional[GenerationConfig] = None, **kwargs
     ) -> Union[str, List[str]]:
-        """Generate text from prompt(s)"""
+        """Generate text from prompt(s) using SEDD diffusion process.
+
+        Args:
+            prompt: Single prompt string or list of prompts
+            config: Generation configuration, created from kwargs if None
+            **kwargs: Configuration parameters passed to GenerationConfig
+
+        Returns:
+            Generated text string or list of strings matching input format
+        """
         config = config or GenerationConfig(**kwargs)
 
         # Handle batch of prompts

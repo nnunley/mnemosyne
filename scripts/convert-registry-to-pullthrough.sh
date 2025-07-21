@@ -89,7 +89,7 @@ if docker ps | grep -q push-registry; then
 else
     echo "❌ Failed to start. Rolling back..."
     docker logs push-registry
-    
+
     # Rollback
     docker rm push-registry
     docker run -d \

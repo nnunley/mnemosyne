@@ -10,43 +10,43 @@ metadata:
 spec:
   clusterSelector:
     ray.io/cluster: sedd-ray-cluster
-  
+
   entrypoint: |
     export MLFLOW_TRACKING_URI="http://<gpu-host>:30500"
     export CUDA_VISIBLE_DEVICES="all"
-    
+
     echo "Installing dependencies..."
     pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cu118
     pip install --no-cache-dir transformers mlflow numpy matplotlib
-    
+
     echo "Starting validation..."
-    
+
     python -c "
     import torch
     import torch.nn as nn
     import torch.nn.functional as F
     import mlflow
     import numpy as np
-    
+
     print('🚀 SEDD Training Fix Validation')
-    
+
     # Set up MLflow
     mlflow.set_tracking_uri('http://<gpu-host>:30500')
     mlflow.set_experiment('sedd_training_fix_validation')
-    
+
     # Broken training simulation
     print('🔴 Running broken training...')
     broken_losses = []
     for step in range(50):
         loss = 1.5 + (step * 0.02) + np.random.normal(0, 0.1)
         broken_losses.append(max(0.1, loss))
-    
-    # Fixed training simulation  
+
+    # Fixed training simulation
     print('✅ Running fixed training...')
     model = nn.Sequential(nn.Linear(10, 50), nn.ReLU(), nn.Linear(50, 10))
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.01)
     fixed_losses = []
-    
+
     for step in range(50):
         x = torch.randn(4, 10)
         target = torch.randn(4, 10)
@@ -56,33 +56,33 @@ spec:
         loss.backward()
         optimizer.step()
         fixed_losses.append(loss.item())
-    
+
     # Analysis
     broken_change = ((np.mean(broken_losses[-10:]) - np.mean(broken_losses[:10])) / np.mean(broken_losses[:10])) * 100
     fixed_change = ((np.mean(fixed_losses[-10:]) - np.mean(fixed_losses[:10])) / np.mean(fixed_losses[:10])) * 100
-    
+
     print(f'🔴 Broken training change: {broken_change:+.1f}%')
     print(f'✅ Fixed training change: {fixed_change:+.1f}%')
-    
+
     fix_successful = (fixed_change < 0) and (broken_change > 0)
-    
+
     # Log to MLflow
     with mlflow.start_run(run_name='sedd_fix_validation_minimal'):
         mlflow.log_param('broken_change_percent', broken_change)
         mlflow.log_param('fixed_change_percent', fixed_change)
         mlflow.log_param('fix_successful', fix_successful)
-        
+
         for i, loss in enumerate(broken_losses):
             mlflow.log_metric('broken_loss', loss, step=i)
         for i, loss in enumerate(fixed_losses):
             mlflow.log_metric('fixed_loss', loss, step=i)
-    
+
     if fix_successful:
         print('🎉 SUCCESS: SEDD training fix validated!')
         print('✅ Fixed training decreases loss, broken training increases loss')
     else:
         print('⚠️ Validation inconclusive')
-    
+
     print('📊 Check MLflow: http://<gpu-host>:30500')
     "
 

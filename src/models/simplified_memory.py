@@ -13,7 +13,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from ..config.simplified_surprise_config import SimplifiedSurpriseConfig, SimplifiedMnemosyneConfig
+from ..config.simplified_surprise_config import SimplifiedMnemosyneConfig, SimplifiedSurpriseConfig
+from ..utils import DeviceManager
 
 
 @dataclass
@@ -321,7 +322,7 @@ if __name__ == "__main__":
     # Test with dummy data
     batch_size = 2
     seq_len = 100
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = DeviceManager.get_device()
 
     input_seq = torch.randn(batch_size, seq_len, config.model_dim, device=device)
     memory_state = memory.initialize_memory(batch_size, device)

@@ -11,10 +11,10 @@ spec:
   # Use the existing Ray cluster with dependencies
   clusterSelector:
     ray.io/cluster: sedd-ray-cluster-deps
-    
+
   # Submission mode
   submissionMode: K8sJobMode
-        
+
   # Production training with 25K steps
   entrypoint: |
     cd /home/ray
@@ -24,7 +24,7 @@ spec:
     export TRANSFORMERS_CACHE=/fast/transformers_cache
     export CUDA_VISIBLE_DEVICES=0
     export TIMESTAMP=$(date +%Y%m%d-%H%M%S)
-    
+
     echo "=============================================="
     echo "🚀 PRODUCTION SMOLLM3 TRAINING - FULL SCALE"
     echo "=============================================="
@@ -35,18 +35,18 @@ spec:
     echo "💾 Checkpoints: /fast/checkpoints"
     echo "🌐 MLflow: $MLFLOW_TRACKING_URI"
     echo "=============================================="
-    
+
     # Create minimal dataset
     echo "📝 Creating minimal dataset..."
     mkdir -p /home/ray/data
     echo '[{"language": "python", "content": "def hello(): return \"Hello World\""}]' > /home/ray/data/exercism_dataset.json
-    
+
     # Run the training
     echo "🎯 Starting training..."
     python train.py --mode=ray --config=configs/stage1_smollm_schedule.yaml.j2 --environment=production --steps=25000
-    
+
     echo "✅ Training job submitted!"
-      
+
   # Runtime environment
   runtimeEnvYAML: |
     env_vars:
@@ -56,7 +56,7 @@ spec:
       TRANSFORMERS_CACHE: "/fast/transformers_cache"
       CUDA_VISIBLE_DEVICES: "0"
       RAY_ADDRESS: "auto"
-      
+
   # Job configuration
   ttlSecondsAfterFinished: 604800  # Keep logs for 7 days
   shutdownAfterJobFinishes: false  # Keep cluster running

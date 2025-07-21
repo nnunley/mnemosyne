@@ -6,22 +6,22 @@ metadata:
 spec:
   clusterSelector:
     ray.io/cluster: sedd-ray-cluster
-  
+
   entrypoint: |
     echo "🔍 Testing /fast directory access..."
     ls -la /fast/ || echo "❌ /fast not accessible"
-    
+
     echo "📦 Checking pip cache..."
     ls -la /fast/ray-pip-cache/ || echo "❌ pip cache not found"
-    
+
     echo "🐍 Testing Python path setup..."
     export PYTHONUSERBASE=/fast/ray-pip-cache
     export PATH=/fast/ray-pip-cache/bin:$PATH
-    
+
     echo "📋 Python packages in /fast:"
     ls -la /fast/ray-pip-cache/lib/python3.11/site-packages/ | head -20
-    
+
     echo "🧪 Testing torch import with proper PYTHONPATH..."
     PYTHONPATH=/fast/ray-pip-cache/lib/python3.11/site-packages:$PYTHONPATH python -c "import torch; print(f'✅ PyTorch {torch.__version__} loaded from /fast')"
-  
+
   ttlSecondsAfterFinished: 600

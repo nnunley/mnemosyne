@@ -10,13 +10,13 @@ spec:
   # Use the existing Ray cluster with dependencies
   clusterSelector:
     ray.io/cluster: sedd-ray-cluster-deps
-    
+
   # Submission mode
   submissionMode: K8sJobMode
-        
+
   # Direct training execution
   entrypoint: cd /home/ray && export PYTHONPATH=/home/ray:$PYTHONPATH && export MLFLOW_TRACKING_URI=http://<gpu-host>:30500 && python train.py --mode=ray --config=configs/stage1_smollm_schedule.yaml.j2 --environment=production --steps=100
-      
+
   # Runtime environment
   runtimeEnvYAML: |
     env_vars:
@@ -25,7 +25,7 @@ spec:
       HF_DATASETS_CACHE: "/fast/hf_cache"
       TRANSFORMERS_CACHE: "/fast/transformers_cache"
       CUDA_VISIBLE_DEVICES: "0"
-      
+
   # Job configuration
   ttlSecondsAfterFinished: 86400  # Keep logs for 24 hours
   shutdownAfterJobFinishes: false  # Keep cluster running

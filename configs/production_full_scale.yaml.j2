@@ -20,14 +20,14 @@ model:
   num_heads: {{ num_heads | default(16) }}
   intermediate_size: {{ intermediate_size | default(4096) }}
   dropout: {{ dropout | default(0.1) }}
-  
+
   # Proper sequence length for real training
   max_position_embeddings: {{ max_seq_len | default(2048) }}  # 2K context minimum
-  
+
   # SmolLM3 features
   use_grouped_query_attention: {{ use_gqa | default(true) }}
   num_kv_heads: {{ num_kv_heads | default(4) }}
-  
+
   # SEDD-specific
   graph_type: "uniform"
   schedule_type: "cosine"
@@ -71,34 +71,34 @@ training:
   # Proper batch configuration for production scale
   batch_size: {{ batch_size | default(8) }}  # 8 sequences per device
   learning_rate: {{ learning_rate | default(5e-4) }}
-  
+
   # MASSIVE gradient accumulation for proper effective batch size
   gradient_accumulation_steps: {{ grad_accum | default(256) }}  # 8 * 256 = 2048 effective batch
-  
+
   # Calculate steps based on target tokens
   # Target: 100B tokens for Stage 1
   # Tokens per step: batch_size * seq_len * grad_accum = 8 * 2048 * 256 = 4,194,304 tokens/step
   # Steps needed: 100B / 4.19M = ~23,841 steps for 100B tokens
   max_steps: {{ max_steps | default(25000) }}  # ~105B tokens (slightly over target)
-  
+
   warmup_steps: {{ warmup_steps | default(2000) }}
   gradient_clip: {{ gradient_clip | default(1.0) }}
   weight_decay: {{ weight_decay | default(0.1) }}
-  
+
   # Optimizer (following SmolLM3)
   optimizer: "adamw"
   adam_beta1: {{ adam_beta1 | default(0.9) }}
   adam_beta2: {{ adam_beta2 | default(0.95) }}
   adam_epsilon: {{ adam_epsilon | default(1e-8) }}
-  
+
   # Learning rate schedule
   schedule: "{{ lr_schedule | default('cosine') }}"
   lr_min: {{ lr_min | default(1e-6) }}
-  
+
   # Mixed precision for efficiency
   fp16: {{ use_fp16 | default(true) }}
   gradient_checkpointing: {{ gradient_checkpointing | default(true) }}
-  
+
   # Logging - less frequent for long training
   log_every: {{ log_every | default(50) }}
   eval_every: {{ eval_every | default(1000) }}

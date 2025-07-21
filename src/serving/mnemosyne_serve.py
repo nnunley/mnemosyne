@@ -69,7 +69,9 @@ class MnemosyneServer:
         compile_model: bool = True,
     ):
         """Initialize the inference server."""
-        self.device = torch.device(device if torch.cuda.is_available() else "cpu")
+        from ..utils import DeviceManager
+
+        self.device = DeviceManager.get_device(device if device != "auto" else "auto")
 
         # Load model
         print(f"🚀 Loading Mnemosyne model from {model_path}")

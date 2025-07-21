@@ -6,7 +6,7 @@ metadata:
 spec:
   clusterSelector:
     ray.io/cluster: sedd-ray-cluster
-  
+
   # Runtime environment with MLflow integration
   runtimeEnvYAML: |
     pip:
@@ -16,7 +16,7 @@ spec:
     env_vars:
       CUDA_VISIBLE_DEVICES: "all"
       MLFLOW_TRACKING_URI: "http://mlflow-server.mlflow.svc.cluster.local:5000"
-  
+
   # Working blended training that should trigger GPU workers
   entrypoint: |
     python -c "
@@ -25,17 +25,17 @@ spec:
     import time
     import mlflow
     from datetime import datetime
-    
+
     print('🚀 Blended Training: Mercury + SEDD + Titans + SmolLM3')
     print(f'📅 Started: {datetime.now()}')
-    
+
     # Initialize MLflow
     try:
         mlflow.set_experiment('blended-working')
         print(f'✅ MLflow experiment: blended-working')
     except Exception as e:
         print(f'⚠️ MLflow setup: {e}')
-    
+
     # GPU trainer that should trigger autoscaling
     @ray.remote(num_gpus=1)
     class GPUTrainer:
@@ -45,53 +45,53 @@ spec:
             self.trainer_id = trainer_id
             self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
             print(f'🎯 Trainer {trainer_id} initialized on {self.device}')
-            
+
             if torch.cuda.is_available():
                 print(f'🖥️ Trainer {trainer_id} GPU: {torch.cuda.get_device_name(0)}')
-        
+
         def train_blended_epoch(self, epoch):
             import torch
             import time
             import random
-            
+
             print(f'📚 Trainer {self.trainer_id} - Epoch {epoch} starting')
-            
+
             # Simulate blended training components
             total_loss = 0
             mercury_losses = []
             titans_memories = 0
-            
+
             for step in range(30):  # 30 steps per epoch
                 if torch.cuda.is_available():
                     # Mercury: Parallel chains computation
                     chain_losses = []
                     for chain in range(2):  # 2 parallel chains
-                        # SEDD: Discrete diffusion computation 
+                        # SEDD: Discrete diffusion computation
                         a = torch.randn(256, 256, device=self.device)
                         b = torch.randn(256, 256, device=self.device)
                         c = torch.matmul(a, b)
-                        
+
                         # Score entropy loss simulation
                         loss = torch.sum(c * c).item() / 10000
                         chain_losses.append(loss)
-                    
+
                     # Titans: Memory surprise calculation
                     avg_loss = sum(chain_losses) / len(chain_losses)
                     surprise = min(avg_loss / 2.0, 1.0)
                     if surprise > 0.7:  # Surprise threshold
                         titans_memories += 1
-                    
+
                     mercury_losses.extend(chain_losses)
                     total_loss += avg_loss
                 else:
                     # CPU simulation
                     total_loss += random.uniform(0.5, 2.0)
-                
+
                 if step % 5 == 0:
                     print(f'   Trainer {self.trainer_id} Step {step}/30: Loss={total_loss/(step+1):.4f}, Memories={titans_memories}')
-                
+
                 time.sleep(2)  # 2 seconds per step = 1 minute per epoch
-            
+
             avg_loss = total_loss / 30
             result = {
                 'trainer_id': self.trainer_id,
@@ -101,20 +101,20 @@ spec:
                 'titans_memories': titans_memories,
                 'device': str(self.device)
             }
-            
+
             print(f'✅ Trainer {self.trainer_id} Epoch {epoch}: Loss={avg_loss:.4f}, Memories={titans_memories}')
             return result
-    
+
     # Main training execution
     print('🚀 Creating GPU trainers (should trigger autoscaling)...')
-    
+
     # Create 2 trainers requiring 1 GPU each
     trainer1 = GPUTrainer.remote(1)
     trainer2 = GPUTrainer.remote(2)
-    
+
     print('⏳ Waiting 60 seconds for GPU workers to autoscale...')
     time.sleep(60)
-    
+
     # Check cluster state
     try:
         resources = ray.cluster_resources()
@@ -125,7 +125,7 @@ spec:
             print('⚠️ No GPU workers yet, continuing with available resources')
     except Exception as e:
         print(f'📊 Resource check: {e}')
-    
+
     # Start MLflow tracked training
     with mlflow.start_run(run_name='blended-gpu-training'):
         mlflow.log_param('trainers', 2)
@@ -133,50 +133,50 @@ spec:
         mlflow.log_param('mercury_chains', 2)
         mlflow.log_param('titans_threshold', 0.7)
         mlflow.log_param('sedd_timesteps', 100)
-        
+
         print('🎯 Starting 3 epochs of blended training...')
         all_results = []
-        
+
         # Run 3 epochs (3 minutes total)
         for epoch in range(1, 4):
             print(f'\\n📚 Starting Epoch {epoch}/3...')
-            
+
             # Submit both trainers for this epoch
             future1 = trainer1.train_blended_epoch.remote(epoch)
             future2 = trainer2.train_blended_epoch.remote(epoch)
-            
+
             # Wait for epoch to complete
             results = ray.get([future1, future2])
             all_results.extend(results)
-            
+
             # Log epoch metrics
             for result in results:
                 mlflow.log_metrics({
                     f'trainer_{result[\"trainer_id\"]}_loss': result['avg_loss'],
                     f'trainer_{result[\"trainer_id\"]}_memories': result['titans_memories']
                 }, step=epoch)
-            
+
             avg_epoch_loss = sum(r['avg_loss'] for r in results) / len(results)
             total_memories = sum(r['titans_memories'] for r in results)
-            
+
             print(f'📊 Epoch {epoch} Summary: Avg Loss={avg_epoch_loss:.4f}, Total Memories={total_memories}')
-            
+
             mlflow.log_metrics({
                 'epoch_avg_loss': avg_epoch_loss,
                 'epoch_total_memories': total_memories
             }, step=epoch)
-        
+
         # Final summary
         final_avg_loss = sum(r['avg_loss'] for r in all_results) / len(all_results)
         total_memories = sum(r['titans_memories'] for r in all_results)
-        
+
         mlflow.log_metrics({
             'final_avg_loss': final_avg_loss,
             'total_memories_stored': total_memories,
             'epochs_completed': 3,
             'trainers_used': 2
         })
-        
+
         try:
             final_resources = ray.cluster_resources()
             if 'GPU' in final_resources and final_resources['GPU'] > 0:
@@ -187,18 +187,18 @@ spec:
                 print('⚠️ Training completed without GPU workers')
         except Exception as e:
             print(f'📊 Final resource check: {e}')
-    
+
     print('\\n🎯 Blended Training Summary:')
     print('   ✅ Mercury: 2 parallel chains per trainer')
     print('   ✅ SEDD: Discrete diffusion loss simulation')
     print('   ✅ Titans: Surprise-based memory storage')
     print('   ✅ SmolLM3: Multi-trainer distributed approach')
     print('   ✅ MLflow: Comprehensive experiment tracking')
-    
+
     print(f'\\n🎉 Blended training completed: {datetime.now()}')
     print(f'📊 Check results at: http://<gpu-host>:30500')
     "
-  
+
   shutdownAfterJobFinishes: true
   ttlSecondsAfterFinished: 3600
   activeDeadlineSeconds: 1200  # 20 minutes

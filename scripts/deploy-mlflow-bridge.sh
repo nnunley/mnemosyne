@@ -68,10 +68,10 @@ if kubectl get crd servicemonitors.monitoring.coreos.com >/dev/null 2>&1; then
     echo "✅ ServiceMonitor created for Prometheus Operator"
 else
     echo "🔧 Updating Prometheus ConfigMap for scraping..."
-    
+
     # Get current Prometheus config
     kubectl get configmap prometheus-config -n monitoring -o yaml > /tmp/prometheus-config-backup.yaml
-    
+
     # Add bridge scrape job
     cat > /tmp/prometheus-bridge-job.yaml << 'EOF'
   - job_name: 'mlflow-bridge'
@@ -99,7 +99,7 @@ EOF
     if kubectl get configmap prometheus-config -n monitoring >/dev/null 2>&1; then
         # Add the job to existing config
         kubectl patch configmap prometheus-config -n monitoring --type merge -p '{"data":{"prometheus.yml":"global:\n  scrape_interval: 15s\n  evaluation_interval: 15s\n\nscrape_configs:\n  - job_name: \"prometheus\"\n    static_configs:\n    - targets: [\"localhost:9090\"]\n\n  - job_name: \"mlflow-bridge\"\n    kubernetes_sd_configs:\n    - role: endpoints\n      namespaces:\n        names:\n        - monitoring\n    relabel_configs:\n    - source_labels: [__meta_kubernetes_service_name]\n      action: keep\n      regex: mlflow-prometheus-bridge\n    - source_labels: [__meta_kubernetes_endpoint_port_name]\n      action: keep\n      regex: metrics\n    scrape_interval: 15s\n    metrics_path: /metrics\n"}}'
-        
+
         # Restart Prometheus to pick up config
         kubectl rollout restart deployment prometheus -n monitoring
         echo "✅ Prometheus configuration updated and restarted"

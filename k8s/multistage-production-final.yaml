@@ -15,7 +15,7 @@ spec:
     echo "MultiStageTrainer with automatic Stage 1 → 2 → 3 progression"
     echo "SEDD + Mercury + Titans integration"
     echo "Starting PRODUCTION training with 50,000 steps..."
-    
+
     cd /home/ray
     export PYTHONPATH=/home/ray:$PYTHONPATH
     python train.py --mode=ray --config=configs/stage1_smollm_schedule.yaml.j2 --environment=cluster --steps=50000

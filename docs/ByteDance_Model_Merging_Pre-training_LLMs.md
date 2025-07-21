@@ -1,8 +1,8 @@
 # Model Merging in Pre-training of Large Language Models
 
-**Authors**: Yunshui Li and 25 others  
-**ArXiv**: 2505.12082  
-**Date**: May 2025  
+**Authors**: Yunshui Li and 25 others
+**ArXiv**: 2505.12082
+**Date**: May 2025
 **URL**: https://arxiv.org/abs/2505.12082
 
 ## Abstract

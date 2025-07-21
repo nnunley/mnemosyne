@@ -12,17 +12,17 @@ spec:
   submissionMode: K8sJobMode
   entrypoint: |
     cd /home/ray
-    
+
     echo "🚀 SmolLM3 Dataset Preloading"
     echo "Target: /fast/datasets/smollm3"
     echo "Time: $(date)"
-    
+
     # Set environment
     export HF_TOKEN="${HF_TOKEN:-<HF_TOKEN>}"
     export HF_HOME=/fast/huggingface
     export HF_DATASETS_CACHE=/fast/hf_cache
     export PYTHONPATH=/home/ray:/home/ray/src:$PYTHONPATH
-    
+
     # Create a simple download script
     python -c "
 import os
@@ -75,12 +75,12 @@ logger.info(f'📥 Downloading {len(datasets)} datasets to {base_dir}')
 for ds_info in datasets:
     name = ds_info['name']
     logger.info(f'\\n📊 Downloading {name}...')
-    
+
     try:
         # Create dataset directory
         ds_dir = base_dir / name
         ds_dir.mkdir(exist_ok=True)
-        
+
         # Load dataset
         if ds_info['subset']:
             dataset = load_dataset(
@@ -95,20 +95,20 @@ for ds_info in datasets:
                 split=f\"train[:{ds_info['samples']}]\",
                 token=HF_TOKEN
             )
-        
+
         # Save to disk
         save_path = ds_dir / 'data'
         dataset.save_to_disk(str(save_path))
-        
+
         logger.info(f'✅ {name}: {len(dataset)} samples saved to {save_path}')
-        
+
         # Show sample
         if len(dataset) > 0:
             sample = dataset[0]
             text_key = 'text' if 'text' in sample else list(sample.keys())[0]
             preview = str(sample[text_key])[:100]
             logger.info(f'   Preview: {preview}...')
-            
+
     except Exception as e:
         logger.error(f'❌ Failed to download {name}: {e}')
         continue
@@ -120,11 +120,11 @@ subprocess.run(['ls', '-la', str(base_dir)])
 
 logger.info('\\n✅ Dataset preloading complete!')
 "
-    
+
     echo ""
     echo "📊 Checking results:"
     ls -la /fast/datasets/smollm3/
-    
+
     echo ""
     echo "✅ Dataset preloading job finished!"
   runtimeEnvYAML: |

@@ -3,15 +3,17 @@ FastAPI-based Generation API for SEDD
 Provides REST endpoints for text and conversation generation
 """
 
-from pathlib import Path
 from typing import Dict, List, Optional
 
-import torch
 import uvicorn
-import yaml
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
-from text_generation import ConversationGenerator, GenerationConfig, SEDDTextGenerator
+
+# TODO: Uncomment when implementing actual model loading
+# from pathlib import Path
+# import torch
+# import yaml
+# from .text_generation import ConversationGenerator, GenerationConfig, SEDDTextGenerator
 
 app = FastAPI(title="SEDD Generation API", version="1.0.0")
 
@@ -24,6 +26,8 @@ conversation_generator = None
 
 # Request/Response models
 class GenerateRequest(BaseModel):
+    """Request model for text generation endpoint."""
+
     prompt: str
     max_length: int = Field(default=512, ge=1, le=2048)
     temperature: float = Field(default=0.8, ge=0.1, le=2.0)
@@ -34,17 +38,23 @@ class GenerateRequest(BaseModel):
 
 
 class GenerateResponse(BaseModel):
+    """Response model for text generation endpoint."""
+
     generated_text: List[str]
     prompt: str
     config: Dict
 
 
 class ChatMessage(BaseModel):
+    """Model for individual chat messages."""
+
     role: str = Field(description="Role: user, assistant, or system")
     content: str
 
 
 class ChatRequest(BaseModel):
+    """Request model for chat endpoint."""
+
     messages: List[ChatMessage]
     system_prompt: Optional[str] = None
     temperature: float = Field(default=0.7, ge=0.1, le=2.0)
@@ -52,24 +62,34 @@ class ChatRequest(BaseModel):
 
 
 class ChatResponse(BaseModel):
+    """Response model for chat endpoint."""
+
     response: str
     conversation_id: Optional[str] = None
 
 
 class InfillRequest(BaseModel):
+    """Request model for infill/fill-in-the-middle endpoint."""
+
     text: str = Field(description="Text with [MASK] token to fill")
     temperature: float = Field(default=0.7, ge=0.1, le=2.0)
     diffusion_steps: int = Field(default=100, ge=10, le=1000)
 
 
 class InfillResponse(BaseModel):
+    """Response model for infill/fill-in-the-middle endpoint."""
+
     completed_text: str
     masked_positions: List[int]
 
 
 @app.on_event("startup")
 async def load_model():
-    """Load model on startup"""
+    """Load SEDD model and generators on application startup.
+
+    Initializes global model, sampler, and generator instances that will be
+    used by all API endpoints. Currently placeholder implementation.
+    """
     global model, sampler, generator, conversation_generator
 
     # TODO: Load actual trained model
@@ -89,7 +109,11 @@ async def load_model():
 
 @app.get("/")
 async def root():
-    """API root endpoint"""
+    """API root endpoint with service information.
+
+    Returns:
+        Dictionary with API information and available endpoints.
+    """
     return {
         "message": "SEDD Generation API",
         "endpoints": {

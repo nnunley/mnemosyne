@@ -2,16 +2,17 @@
 """Test HuggingFace authentication and dataset access."""
 
 import os
-os.environ['HF_TOKEN'] = '<HF_TOKEN>'
 
-from huggingface_hub import HfApi, login
+os.environ["HF_TOKEN"] = "<HF_TOKEN>"
+
 from datasets import load_dataset
+from huggingface_hub import HfApi, login
 
 print("🔍 Testing HuggingFace Authentication")
 print("=" * 40)
 
 # Test login
-token = os.environ.get('HF_TOKEN')
+token = os.environ.get("HF_TOKEN")
 print(f"🔑 Token: {token[:10]}...")
 
 try:
@@ -46,21 +47,18 @@ try:
         "HuggingFaceFW/fineweb-edu",
         split="train[:10]",
         token=token,
-        trust_remote_code=True  # Sometimes needed
+        trust_remote_code=True,  # Sometimes needed
     )
     print(f"✅ fineweb-edu loaded: {len(dataset)} samples")
     print(f"   Keys: {list(dataset[0].keys())}")
 except Exception as e:
     print(f"❌ fineweb-edu failed: {e}")
-    
+
 # Try the-stack-v2-dedup
 try:
     print("\n3️⃣ Testing the-stack-v2-dedup...")
     dataset = load_dataset(
-        "bigcode/the-stack-v2-dedup",
-        data_dir="data/python",
-        split="train[:10]",
-        token=token
+        "bigcode/the-stack-v2-dedup", data_dir="data/python", split="train[:10]", token=token
     )
     print(f"✅ the-stack-v2-dedup loaded: {len(dataset)} samples")
 except Exception as e:

@@ -1,11 +1,11 @@
 # Seed-TTS: A Family of High-Quality Versatile Speech Generation Models
 
-**Authors**: Philip Anastassiou and 45 others from ByteDance  
-**Organization**: ByteDance  
-**ArXiv**: 2406.02430  
-**Date**: June 4, 2024  
-**URL**: https://arxiv.org/abs/2406.02430  
-**Project Page**: https://bytedancespeech.github.io/seedtts_tech_report/  
+**Authors**: Philip Anastassiou and 45 others from ByteDance
+**Organization**: ByteDance
+**ArXiv**: 2406.02430
+**Date**: June 4, 2024
+**URL**: https://arxiv.org/abs/2406.02430
+**Project Page**: https://bytedancespeech.github.io/seedtts_tech_report/
 **Evaluation Code**: https://github.com/BytedanceSpeech/seed-tts-eval
 
 ## Abstract

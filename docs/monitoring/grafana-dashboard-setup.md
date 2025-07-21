@@ -94,7 +94,7 @@ If the script fails, you can manually import dashboards:
    ```bash
    # Get Ray head pod
    RAY_HEAD=$(kubectl get pods -n ray-cluster -l ray.io/node-type=head -o jsonpath='{.items[0].metadata.name}')
-   
+
    # Check metrics endpoint
    kubectl exec -n ray-cluster $RAY_HEAD -- curl -s http://localhost:8080/metrics | grep ray_
    ```
@@ -133,7 +133,7 @@ If the script fails, you can manually import dashboards:
    ```bash
    # Get Grafana pod
    GRAFANA_POD=$(kubectl get pods -n monitoring -l app.kubernetes.io/name=grafana -o jsonpath='{.items[0].metadata.name}')
-   
+
    # Reset password
    kubectl exec -n monitoring $GRAFANA_POD -- grafana-cli admin reset-admin-password newpassword
    ```

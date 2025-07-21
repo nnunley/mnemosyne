@@ -11,7 +11,7 @@ This document outlines how Test-Time Reinforcement Learning (TTRL) can be integr
 - **TTRL Enhancement**: Multi-candidate generation with consensus evaluation
 - **Benefit**: Learn optimal parallel generation strategies
 
-### 2. SEDD: Discrete Diffusion Sampling  
+### 2. SEDD: Discrete Diffusion Sampling
 - **Current**: Score entropy loss with Tweedie sampling
 - **TTRL Enhancement**: Dynamic parameter optimization based on generation quality
 - **Benefit**: Adaptive sampling that improves with experience
@@ -23,7 +23,7 @@ This document outlines how Test-Time Reinforcement Learning (TTRL) can be integr
 
 ### 4. Latent Reasoning: Recurrent Depth Scaling
 - **Current**: Fixed or heuristic depth scaling
-- **TTRL Enhancement**: Learn optimal depth for different query types  
+- **TTRL Enhancement**: Learn optimal depth for different query types
 - **Benefit**: Efficient depth scaling with quality guarantees
 
 ## Unified TTRL Architecture
@@ -40,7 +40,7 @@ Multiple Candidates → Consensus Evaluation → RL Updates → Improved Generat
 class MultiPathGenerator:
     def generate_candidates(self, prompt):
         mercury_candidates = mercury.parallel_generate(prompt, n_paths=4)
-        sedd_candidates = sedd.sample_variants(prompt, n_samples=4)  
+        sedd_candidates = sedd.sample_variants(prompt, n_samples=4)
         reasoning_candidates = latent_reasoning.generate_at_depths(prompt, depths=[2,4,6])
         return mercury_candidates + sedd_candidates + reasoning_candidates
 ```
@@ -53,7 +53,7 @@ class ConsensusEvaluator:
         majority_score = self.majority_voting(candidates)
         quality_score = self.quality_assessment(candidates)
         semantic_score = self.semantic_coherence(candidates)
-        
+
         return combined_score(majority_score, quality_score, semantic_score)
 ```
 
@@ -84,20 +84,20 @@ class MercuryTTRL:
     def __init__(self):
         self.base_mercury = Mercury()
         self.ttrl_policy = TTRLPolicy()
-        
+
     def generate_with_learning(self, prompt):
         # Generate multiple candidates
         candidates = []
         for strategy in self.ttrl_policy.get_strategies():
             candidate = self.base_mercury.generate(prompt, **strategy)
             candidates.append((candidate, strategy))
-        
+
         # Evaluate consensus
         rewards = self.evaluate_consensus(candidates)
-        
+
         # Update policy
         self.ttrl_policy.update(strategies, rewards)
-        
+
         return best_candidate
 ```
 
@@ -120,18 +120,18 @@ class SEDDTTRL:
         # Try different Tweedie parameters
         param_candidates = self.sample_parameter_space()
         samples = []
-        
+
         for params in param_candidates:
             sample = self.sedd.sample(context, tweedie_params=params)
             samples.append((sample, params))
-        
+
         # Evaluate via consensus + Mercury candidates
         combined_candidates = mercury_candidates + sedd_samples
         rewards = self.evaluate_consensus(combined_candidates)
-        
+
         # Update Tweedie parameter policy
         self.update_sampling_policy(param_candidates, rewards)
-        
+
         return best_sample
 ```
 
@@ -152,31 +152,31 @@ class SEDDTTRL:
 class UnifiedTestTimeLearning:
     def __init__(self):
         self.mercury_ttrl = MercuryTTRL()
-        self.sedd_ttrl = SEDDTTRL()  
+        self.sedd_ttrl = SEDDTTRL()
         self.titans_ttrl = TitansTTRL()
         self.reasoning_ttrl = ReasoningTTRL()
         self.coordinator = TTRLCoordinator()
-        
+
     def generate_with_full_learning(self, prompt):
         # Generate from all components
         all_candidates = []
         all_candidates.extend(self.mercury_ttrl.generate(prompt))
         all_candidates.extend(self.sedd_ttrl.generate(prompt))
         all_candidates.extend(self.reasoning_ttrl.generate(prompt))
-        
+
         # Memory-enhanced evaluation
         memory_context = self.titans_ttrl.retrieve_relevant(prompt)
         enhanced_candidates = self.enhance_with_memory(all_candidates, memory_context)
-        
+
         # Unified consensus evaluation
         rewards = self.coordinator.evaluate_consensus(enhanced_candidates)
-        
+
         # Cross-component learning updates
         self.coordinator.update_all_components(enhanced_candidates, rewards)
-        
+
         # Update memory based on successful patterns
         self.titans_ttrl.update_memory(successful_patterns)
-        
+
         return best_candidate
 ```
 
@@ -191,30 +191,30 @@ def enhanced_majority_voting(candidates):
     embeddings = [encode(candidate) for candidate in candidates]
     similarity_matrix = compute_similarity(embeddings)
     clusters = cluster_by_similarity(similarity_matrix, threshold=0.8)
-    
-    # Weight by cluster size and internal coherence  
+
+    # Weight by cluster size and internal coherence
     cluster_scores = []
     for cluster in clusters:
         size_score = len(cluster) / len(candidates)
         coherence_score = compute_internal_coherence(cluster)
         cluster_scores.append(size_score * coherence_score)
-    
+
     return max(cluster_scores)
 ```
 
-#### 2. Quality Assessment Integration  
+#### 2. Quality Assessment Integration
 ```python
 def quality_assessment(candidates):
     scores = []
     for candidate in candidates:
         # Multiple quality metrics
         fluency = self.fluency_model.score(candidate)
-        coherence = self.coherence_model.score(candidate)  
+        coherence = self.coherence_model.score(candidate)
         factuality = self.factuality_model.score(candidate)
-        
+
         combined_score = weighted_average(fluency, coherence, factuality)
         scores.append(combined_score)
-    
+
     return scores
 ```
 
@@ -227,13 +227,13 @@ class LightweightTTRLPolicy:
         # Small parameter networks for fast updates
         self.parameter_predictor = nn.Linear(context_dim, param_dim)
         self.optimizer = torch.optim.Adam(self.parameters(), lr=1e-4)
-        
+
     def update(self, contexts, actions, rewards):
         # Quick gradient update
         predicted_actions = self.parameter_predictor(contexts)
         loss = F.mse_loss(predicted_actions, actions, reduction='none')
         weighted_loss = (loss * rewards).mean()
-        
+
         self.optimizer.zero_grad()
         weighted_loss.backward()
         self.optimizer.step()
@@ -260,11 +260,11 @@ class LightweightTTRLPolicy:
 
 ### Quantitative Metrics
 - **Generation Quality**: BLEU, ROUGE, human preference scores
-- **Reasoning Performance**: Accuracy on math, logic, coding tasks  
+- **Reasoning Performance**: Accuracy on math, logic, coding tasks
 - **Efficiency**: Tokens/second, memory usage, latency
 - **Learning Speed**: Convergence rate of RL updates
 
-### Qualitative Metrics  
+### Qualitative Metrics
 - **Consistency**: Reduced variance in generation quality
 - **Adaptability**: Performance improvement on new domains
 - **Robustness**: Handling of edge cases and difficult prompts
@@ -285,7 +285,7 @@ class LightweightTTRLPolicy:
 
 ### Phase 1 Milestones (Mercury-TTRL)
 - Week 2: Basic multi-candidate generation working
-- Week 4: Consensus evaluation system operational  
+- Week 4: Consensus evaluation system operational
 - Week 6: RL policy updates showing improvement
 
 ### Phase 2 Milestones (SEDD Integration)
@@ -307,7 +307,7 @@ class LightweightTTRLPolicy:
 - **Consistency**: 40-60% reduction in generation variance
 - **Adaptability**: Continuous improvement without retraining
 
-### Strategic Benefits  
+### Strategic Benefits
 - **Unified Architecture**: Single framework for all test-time behaviors
 - **Self-Improving System**: Gets better with more usage
 - **Research Platform**: Foundation for advanced test-time learning research

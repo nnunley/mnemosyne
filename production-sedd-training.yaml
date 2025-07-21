@@ -6,17 +6,17 @@ metadata:
 spec:
   clusterSelector:
     ray.io/cluster: sedd-ray-cluster
-  
+
   # Production-scale SEDD training with real work
   entrypoint: |
     export PYTHONUSERBASE=/fast/ray-pip-cache
     export PIP_CACHE_DIR=/fast/ray-pip-cache/pip
     export PATH=/fast/ray-pip-cache/bin:$PATH
-    
+
     python -c "
     import sys
     sys.path.insert(0, '/fast/ray-pip-cache/lib/python3.11/site-packages')
-    
+
     import ray
     import math
     import time
@@ -26,59 +26,59 @@ spec:
     from typing import Dict, List, Tuple, Optional
     from collections import defaultdict
     # NOTE: torch imported only inside Ray remote functions on GPU workers
-    
+
     print('🏭 Production SEDD Training: Real Scale Training')
     print(f'📅 Started: {datetime.now()}')
-    
+
     # Connect to Ray cluster
     if not ray.is_initialized():
         ray.init()
     print(f'📊 Ray cluster: {ray.cluster_resources()}')
-    
+
     # GPU availability will be checked inside Ray remote functions
     print(f'🖥️ GPU workers will be auto-scaled as needed')
-    
+
     # === PRODUCTION TRAINING CONFIGURATION ===
-    
+
     # Production-scale training stages (real work)
     PRODUCTION_STAGES = {
         'foundation_pretraining': {
-            'lr': 2e-4, 
-            'batch_size': 16, 
+            'lr': 2e-4,
+            'batch_size': 16,
             'steps': 1000,  # Real training steps
             'description': 'Foundation language modeling'
         },
         'discrete_diffusion_training': {
-            'lr': 1e-4, 
-            'batch_size': 8, 
+            'lr': 1e-4,
+            'batch_size': 8,
             'steps': 800,   # Substantial diffusion training
             'description': 'SEDD discrete diffusion learning'
         },
         'code_specialization': {
-            'lr': 5e-5, 
-            'batch_size': 4, 
+            'lr': 5e-5,
+            'batch_size': 4,
             'steps': 600,   # Code-focused training
             'description': 'Exercism dataset specialization'
         },
         'memory_integration': {
-            'lr': 3e-5, 
-            'batch_size': 6, 
+            'lr': 3e-5,
+            'batch_size': 6,
             'steps': 400,   # Titans memory training
             'description': 'Memory-augmented learning'
         },
         'final_refinement': {
-            'lr': 1e-5, 
-            'batch_size': 2, 
+            'lr': 1e-5,
+            'batch_size': 2,
             'steps': 200,   # Polish training
             'description': 'Final model refinement'
         }
     }
-    
+
     # Real model configuration
     PRODUCTION_SEDD_CONFIG = {
         'vocab_size': 50257,
         'hidden_size': 1024,      # Larger model
-        'num_layers': 24,         # Deeper model  
+        'num_layers': 24,         # Deeper model
         'num_heads': 16,          # More attention heads
         'intermediate_size': 4096, # Larger FFN
         'timesteps': 1000,
@@ -86,7 +86,7 @@ spec:
         'dropout': 0.1,
         'max_sequence_length': 1024  # Longer sequences
     }
-    
+
     # Production memory configuration
     PRODUCTION_MEMORY_CONFIG = {
         'memory_size': 1024,      # Larger memory
@@ -95,7 +95,7 @@ spec:
         'context_window': 1024,   # Full context
         'retrieval_top_k': 16
     }
-    
+
     # Production Mercury configuration
     PRODUCTION_MERCURY_CONFIG = {
         'parallel_chains': 8,     # More parallel chains
@@ -104,17 +104,17 @@ spec:
         'temperature': 0.8,
         'top_p': 0.9
     }
-    
+
     total_steps = sum(stage['steps'] for stage in PRODUCTION_STAGES.values())
     estimated_time_hours = total_steps * 0.5 / 60  # Rough estimate
-    
+
     print(f'📋 Production Training Plan:')
     print(f'   Total training steps: {total_steps:,}')
     print(f'   Estimated time: {estimated_time_hours:.1f} hours')
     print(f'   Model size: {PRODUCTION_SEDD_CONFIG[\"hidden_size\"]}d, {PRODUCTION_SEDD_CONFIG[\"num_layers\"]} layers')
     print(f'   Memory slots: {PRODUCTION_MEMORY_CONFIG[\"memory_size\"]}')
     print(f'   Parallel chains: {PRODUCTION_MERCURY_CONFIG[\"parallel_chains\"]}')
-    
+
     # === PRODUCTION SEDD MODEL ===
     @ray.remote(num_gpus=1)
     class ProductionSEDDModel:
@@ -122,18 +122,18 @@ spec:
             import sys
             sys.path.insert(0, '/fast/ray-pip-cache/lib/python3.11/site-packages')
             import torch
-            
+
             self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
             self.config = config
             self.global_step = 0
-            
+
             print(f'🔧 Initializing production model on {self.device}...')
-            
+
             # Larger model architecture
             self.embedding = torch.nn.Embedding(
                 config['vocab_size'], config['hidden_size']
             ).to(self.device)
-            
+
             # Multi-layer transformer with more capacity
             encoder_layer = torch.nn.TransformerEncoderLayer(
                 d_model=config['hidden_size'],
@@ -142,90 +142,90 @@ spec:
                 dropout=config['dropout'],
                 batch_first=True
             ).to(self.device)
-            
+
             self.transformer = torch.nn.TransformerEncoder(
                 encoder_layer, num_layers=config['num_layers']
             ).to(self.device)
-            
+
             self.output_projection = torch.nn.Linear(
                 config['hidden_size'], config['vocab_size']
             ).to(self.device)
-            
+
             # Layer normalization for stability
             self.layer_norm = torch.nn.LayerNorm(config['hidden_size']).to(self.device)
-            
+
             self.timesteps = config['timesteps']
             self.register_production_schedule()
-            
+
             # Count parameters
             total_params = sum(p.numel() for p in self.parameters() if p.requires_grad)
             print(f'   📊 Model parameters: {total_params:,} ({total_params/1e6:.1f}M)')
-            
+
         def register_production_schedule(self):
             import torch
             timesteps = self.timesteps
             t = torch.linspace(0, 1, timesteps)
-            
+
             # More sophisticated noise schedule for production
             scale = 12.0
             mid_point = 0.4
-            
+
             # Asymmetric schedule favoring denoising
             weight = torch.sigmoid(scale * (t - mid_point)) * torch.sigmoid(scale * (0.6 - t)) * 4.0
             weight = weight / weight.max()
-            
+
             beta_start, beta_end = 0.0001, 0.02
             betas = beta_start + (beta_end - beta_start) * weight
             self.betas = torch.clamp(betas, beta_start, beta_end).to(self.device)
-            
+
             alphas = 1.0 - self.betas
             self.alphas_cumprod = torch.cumprod(alphas, dim=0)
-            
+
             print(f'   🔄 Production noise schedule: {timesteps} steps, β∈[{beta_start}, {beta_end}]')
-            
+
         def production_forward_pass(self, input_ids, stage_config: Dict) -> Dict:
             '''Production-scale forward pass with real computation'''
             import torch
-            
+
             # Convert input_ids from list to tensor
             input_tensor = torch.tensor(input_ids, dtype=torch.long, device=self.device)
             batch_size, seq_len = input_tensor.shape
             results = []
-            
+
             # Use all parallel chains for production
             num_chains = PRODUCTION_MERCURY_CONFIG['parallel_chains']
-            
+
             for chain_id in range(num_chains):
                 # Random timestep for this chain
                 t = torch.randint(0, self.timesteps, (batch_size,), device=self.device)
-                
+
                 # Get embeddings
                 x_0 = self.embedding(input_tensor)
                 x_0 = self.layer_norm(x_0)  # Normalize for stability
-                
+
                 # Add noise according to schedule
                 noise = torch.randn_like(x_0)
                 alpha_t = self.alphas_cumprod[t].view(-1, 1, 1)
-                
+
                 # Forward diffusion process
                 x_t = torch.sqrt(alpha_t) * x_0 + torch.sqrt(1 - alpha_t) * noise
-                
+
                 # Transformer forward pass
                 transformer_output = self.transformer(x_t)
-                
+
                 # Project to vocabulary
                 logits = self.output_projection(transformer_output)
-                
+
                 # Target for denoising
                 target_logits = self.output_projection(x_0)
-                
+
                 # Compute loss (MSE for continuous, could use other losses)
                 mse_loss = torch.nn.functional.mse_loss(logits, target_logits)
-                
+
                 # Add regularization for production training
                 l2_reg = sum(torch.norm(p) for p in self.parameters()) * 1e-5
                 total_loss = mse_loss + l2_reg
-                
+
                 # Collect metrics
                 results.append({
                     'chain_id': chain_id,
@@ -238,14 +238,14 @@ spec:
                     'embedding_norm': x_0.norm().item(),
                     'gradient_norm': 0.0  # Would compute in real training
                 })
-                
+
             # Aggregate results
             avg_loss = sum(r['loss'] for r in results) / len(results)
             min_loss = min(r['loss'] for r in results)
             avg_mse = sum(r['mse_loss'] for r in results) / len(results)
-            
+
             self.global_step += 1
-            
+
             return {
                 'loss': avg_loss,
                 'min_loss': min_loss,
@@ -255,7 +255,7 @@ spec:
                 'global_step': self.global_step,
                 'parallel_chains': num_chains
             }
-    
+
     # === PRODUCTION MEMORY SYSTEM ===
     @ray.remote
     class ProductionMemorySystem:
@@ -264,17 +264,17 @@ spec:
             self.memories = []
             self.access_counts = []
             self.memory_embeddings = []
-            
+
             print(f'🧠 Production memory system: {config[\"memory_size\"]} slots')
-            
+
         def compute_surprise(self, embedding, loss: float) -> float:
             '''Production surprise computation with better heuristics'''
             if len(self.memories) == 0:
                 return 1.0
-                
+
             # Base surprise from loss
             loss_surprise = min(loss / 5.0, 1.0)
-            
+
             # Novelty surprise from embedding similarity
             if len(self.memory_embeddings) > 0:
                 import torch
@@ -286,35 +286,35 @@ spec:
                         embedding_tensor, mem_tensor, dim=0
                     ).item()
                     similarities.append(sim)
-                
+
                 max_similarity = max(similarities) if similarities else 0
                 novelty_surprise = 1.0 - max_similarity
-                
+
                 # Combine surprises
                 total_surprise = 0.6 * loss_surprise + 0.4 * novelty_surprise
             else:
                 total_surprise = loss_surprise
-                
+
             return min(total_surprise, 1.0)
-            
+
         def store_memory(self, embedding, metadata: Dict, timestamp: float):
             '''Store memory with production-scale management'''
             memory_size = self.config['memory_size']
-            
+
             if len(self.memories) >= memory_size:
                 # LRU eviction
-                min_idx = min(range(len(self.access_counts)), 
+                min_idx = min(range(len(self.access_counts)),
                             key=lambda i: self.access_counts[i])
                 self.memories.pop(min_idx)
                 self.access_counts.pop(min_idx)
                 self.memory_embeddings.pop(min_idx)
-                
+
             self.memories.append((metadata, timestamp))
             self.access_counts.append(0)
             self.memory_embeddings.append(embedding)  # Already a Python list
-            
+
             return len(self.memories)
-    
+
     # === PRODUCTION TRAINER ===
     @ray.remote
     class ProductionTrainer:
@@ -322,45 +322,45 @@ spec:
             self.memory_system = memory_system
             self.global_step = 0
             self.training_history = []
-            
-        def run_production_stage(self, stage_name: str, stage_config: Dict, 
+
+        def run_production_stage(self, stage_name: str, stage_config: Dict,
                                model_actor, num_steps: int) -> List[Dict]:
             '''Run production-scale training stage'''
             import sys
             sys.path.insert(0, '/fast/ray-pip-cache/lib/python3.11/site-packages')
             import torch
             import time
-            
+
             print(f'\\n🏭 Production stage: {stage_name}')
             print(f'   Description: {stage_config[\"description\"]}')
             print(f'   Steps: {num_steps:,}')
             print(f'   Batch size: {stage_config[\"batch_size\"]}')
             print(f'   Learning rate: {stage_config[\"lr\"]}')
-            
+
             stage_results = []
             start_time = time.time()
-            
+
             for step in range(num_steps):
                 batch_size = stage_config['batch_size']
                 seq_len = PRODUCTION_MEMORY_CONFIG['context_window']
-                
+
                 # Generate realistic training data (would load from dataset in real training)
                 # Create input_ids as regular Python list, convert to torch inside remote function
                 import random
-                input_ids = [[random.randint(0, PRODUCTION_SEDD_CONFIG['vocab_size']-1) 
+                input_ids = [[random.randint(0, PRODUCTION_SEDD_CONFIG['vocab_size']-1)
                             for _ in range(seq_len)] for _ in range(batch_size)]
-                
+
                 # Forward pass
                 result = ray.get(model_actor.production_forward_pass.remote(
                     input_ids, stage_config
                 ))
-                
+
                 # Memory operations - create random embedding as list
                 embedding = [random.gauss(0, 1) for _ in range(PRODUCTION_SEDD_CONFIG['hidden_size'])]
                 surprise = ray.get(self.memory_system.compute_surprise.remote(
                     embedding, result['loss']
                 ))
-                
+
                 # Store in memory if surprising enough
                 if surprise > PRODUCTION_MEMORY_CONFIG['surprise_threshold']:
                     memory_count = ray.get(self.memory_system.store_memory.remote(
@@ -373,7 +373,7 @@ spec:
                     ))
                 else:
                     memory_count = 0
-                
+
                 step_result = {
                     'global_step': self.global_step,
                     'stage': stage_name,
@@ -387,67 +387,67 @@ spec:
                     'parallel_chains': result['parallel_chains'],
                     'timestamp': time.time()
                 }
-                
+
                 stage_results.append(step_result)
                 self.training_history.append(step_result)
-                
+
                 # Progress reporting
                 if step % 50 == 0 or step == num_steps - 1:
                     elapsed = time.time() - start_time
                     steps_per_sec = (step + 1) / elapsed if elapsed > 0 else 0
                     eta_mins = (num_steps - step - 1) / steps_per_sec / 60 if steps_per_sec > 0 else 0
-                    
+
                     print(f'   Step {step+1:4d}/{num_steps}: Loss={result[\"loss\"]:.4f}, '
                           f'MSE={result[\"mse_loss\"]:.4f}, Surprise={surprise:.3f}, '
                           f'{steps_per_sec:.1f} steps/sec, ETA: {eta_mins:.1f}m')
-                
+
                 self.global_step += 1
-                
+
                 # Simulate real training time (remove this for actual training)
                 time.sleep(0.1)  # 100ms per step = realistic training pace
-                
+
             stage_time = time.time() - start_time
             print(f'✅ Stage {stage_name} completed in {stage_time/60:.1f} minutes')
             return stage_results
-    
+
     # === MAIN PRODUCTION TRAINING ===
-    
+
     print('\\n🏭 Initializing production training system...')
-    
+
     # Initialize components
     memory_system = ProductionMemorySystem.remote(PRODUCTION_MEMORY_CONFIG)
     model = ProductionSEDDModel.remote(PRODUCTION_SEDD_CONFIG)
     trainer = ProductionTrainer.remote(memory_system)
-    
+
     print('✅ Production components initialized')
-    
+
     # Run production training stages
     all_results = []
     overall_start = time.time()
-    
+
     for stage_name, stage_config in PRODUCTION_STAGES.items():
         stage_steps = stage_config['steps']
         stage_results = ray.get(trainer.run_production_stage.remote(
             stage_name, stage_config, model, stage_steps
         ))
         all_results.extend(stage_results)
-    
+
     # === PRODUCTION TRAINING ANALYSIS ===
     overall_time = time.time() - overall_start
-    
+
     print('\\n📊 Production Training Results:')
-    
+
     total_steps = len(all_results)
     avg_loss = sum(r['loss'] for r in all_results) / total_steps
     min_loss = min(r['loss'] for r in all_results)
     final_loss = all_results[-1]['loss']
-    
+
     first_loss = all_results[0]['loss']
     loss_reduction = ((first_loss - final_loss) / first_loss * 100)
-    
+
     memories_stored = sum(1 for r in all_results if r['memory_stored'])
     avg_surprise = sum(r['surprise'] for r in all_results) / total_steps
-    
+
     print(f'   Total training steps: {total_steps:,}')
     print(f'   Training time: {overall_time/3600:.2f} hours')
     print(f'   Average loss: {avg_loss:.4f}')
@@ -457,7 +457,7 @@ spec:
     print(f'   Memories stored: {memories_stored:,}')
     print(f'   Average surprise: {avg_surprise:.3f}')
     print(f'   Steps per second: {total_steps/overall_time:.1f}')
-    
+
     print('\\n🎯 Stage Breakdown:')
     for stage_name in PRODUCTION_STAGES.keys():
         stage_results = [r for r in all_results if r['stage'] == stage_name]
@@ -466,24 +466,24 @@ spec:
             stage_final_loss = stage_results[-1]['loss']
             stage_steps = len(stage_results)
             stage_memories = sum(1 for r in stage_results if r['memory_stored'])
-            
+
             print(f'   {stage_name}:')
             print(f'      Steps: {stage_steps:,}, Avg loss: {stage_avg_loss:.4f}')
             print(f'      Final loss: {stage_final_loss:.4f}, Memories: {stage_memories}')
-    
+
     print('\\n🏭 Production Training Complete:')
     print('   ✅ Foundation pretraining: 1,000 steps')
-    print('   ✅ Discrete diffusion: 800 steps') 
+    print('   ✅ Discrete diffusion: 800 steps')
     print('   ✅ Code specialization: 600 steps')
     print('   ✅ Memory integration: 400 steps')
     print('   ✅ Final refinement: 200 steps')
     print(f'   🎯 Total real work: {total_steps:,} training steps')
-    
+
     ray.shutdown()
     current_time = datetime.now()
     print(f'\\n🎉 Production SEDD training completed: {current_time}')
     "
-  
+
   shutdownAfterJobFinishes: true
   ttlSecondsAfterFinished: 7200
   activeDeadlineSeconds: 14400  # 4 hours max

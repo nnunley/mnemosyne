@@ -11,28 +11,28 @@ spec:
   # Use the existing Ray cluster with dependencies
   clusterSelector:
     ray.io/cluster: sedd-ray-cluster-deps
-    
+
   # Submission mode
   submissionMode: K8sJobMode
-  
+
   # Preload datasets to /fast/datasets/smollm3
   entrypoint: |
     cd /home/ray
-    
+
     echo "=============================================="
     echo "🚀 SmolLM3 Dataset Preloading Job"
     echo "=============================================="
     echo "📅 Timestamp: $(date)"
     echo "🎯 Target: /fast/datasets/smollm3"
     echo "=============================================="
-    
+
     # Set environment variables
     export PYTHONPATH=/home/ray:/home/ray/src:$PYTHONPATH
     export HF_TOKEN="${HF_TOKEN:-<HF_TOKEN>}"
     export HF_HOME=/fast/huggingface
     export HF_DATASETS_CACHE=/fast/hf_cache
     export TRANSFORMERS_CACHE=/fast/transformers_cache
-    
+
     # Check HF token
     echo ""
     echo "🔑 Checking HuggingFace authentication..."
@@ -42,12 +42,12 @@ spec:
     else
         echo "✅ HF_TOKEN found: ${HF_TOKEN:0:10}..."
     fi
-    
+
     # Check disk space
     echo ""
     echo "💾 Checking disk space:"
     df -h /fast | grep -v Filesystem
-    
+
     # Create download script
     cat > download_smollm3_production.py << 'EOFDATASET'
 #!/usr/bin/env python3
@@ -124,13 +124,13 @@ STAGE1_DATASETS = [
 def setup_environment():
     """Set up HuggingFace authentication and environment."""
     logger.info("🔧 Setting up environment...")
-    
+
     # Set environment variables
     os.environ['HF_TOKEN'] = HF_TOKEN
     os.environ['HF_HOME'] = '/fast/huggingface'
     os.environ['HF_DATASETS_CACHE'] = '/fast/hf_cache'
     os.environ['TRANSFORMERS_CACHE'] = '/fast/transformers_cache'
-    
+
     # Login to HuggingFace
     try:
         from huggingface_hub import login, HfApi
@@ -146,12 +146,12 @@ def setup_environment():
 def download_dataset(dataset_info: Dict, cache_dir: Path):
     """Download a single dataset with proper error handling."""
     from datasets import load_dataset, DownloadConfig
-    
+
     name = dataset_info["name"]
     path = dataset_info["path"]
     subset = dataset_info.get("subset")
     sample_size = dataset_info.get("sample_size", 10000)
-    
+
     logger.info(f"\n{'='*60}")
     logger.info(f"📥 Downloading {name}")
     logger.info(f"   Path: {path}")
@@ -160,12 +160,12 @@ def download_dataset(dataset_info: Dict, cache_dir: Path):
     logger.info(f"   Weight: {dataset_info['weight']*100:.1f}%")
     logger.info(f"   Samples: {sample_size:,}")
     logger.info(f"   Description: {dataset_info.get('description', 'N/A')}")
-    
+
     try:
         # Create dataset-specific cache directory
         dataset_cache = cache_dir / name
         dataset_cache.mkdir(parents=True, exist_ok=True)
-        
+
         # Download configuration
         download_config = DownloadConfig(
             cache_dir=str(dataset_cache / "downloads"),
@@ -173,7 +173,7 @@ def download_dataset(dataset_info: Dict, cache_dir: Path):
             resume_download=True,
             max_retries=3
         )
-        
+
         # Load dataset with streaming first to test
         logger.info(f"📡 Testing dataset access...")
         if subset:
@@ -191,11 +191,11 @@ def download_dataset(dataset_info: Dict, cache_dir: Path):
                 streaming=True,
                 token=HF_TOKEN
             )
-        
+
         # Test that we can access the data
         test_sample = next(iter(test_dataset))
         logger.info(f"✅ Dataset accessible. Keys: {list(test_sample.keys())}")
-        
+
         # Now download a sample for caching
         logger.info(f"💾 Downloading {sample_size:,} samples...")
         if subset:
@@ -213,12 +213,12 @@ def download_dataset(dataset_info: Dict, cache_dir: Path):
                 download_config=download_config,
                 token=HF_TOKEN
             )
-        
+
         # Save to disk for fast loading
         save_path = dataset_cache / "data"
         logger.info(f"💾 Saving to {save_path}...")
         dataset.save_to_disk(str(save_path))
-        
+
         # Save metadata
         metadata = {
             "name": name,
@@ -231,25 +231,25 @@ def download_dataset(dataset_info: Dict, cache_dir: Path):
             "download_date": datetime.now().isoformat(),
             "description": dataset_info.get("description", "")
         }
-        
+
         metadata_path = dataset_cache / "metadata.json"
         with open(metadata_path, "w") as f:
             json.dump(metadata, f, indent=2)
-        
+
         # Log success
         logger.info(f"✅ {name} downloaded successfully!")
         logger.info(f"   Samples saved: {len(dataset):,}")
         logger.info(f"   Disk usage: {get_dir_size(dataset_cache)}")
-        
+
         # Show sample
         if len(dataset) > 0:
             sample = dataset[0]
             text_key = 'text' if 'text' in sample else list(sample.keys())[0]
             preview = str(sample[text_key])[:200]
             logger.info(f"   Preview: {preview}...")
-        
+
         return True
-        
+
     except Exception as e:
         logger.error(f"❌ Failed to download {name}: {e}")
         import traceback
@@ -268,26 +268,26 @@ def get_dir_size(path: Path) -> str:
 def create_dataset_index(base_dir: Path):
     """Create an index file for all downloaded datasets."""
     logger.info("\n📋 Creating dataset index...")
-    
+
     index = {
         "created": datetime.now().isoformat(),
         "base_dir": str(base_dir),
         "datasets": []
     }
-    
+
     for dataset_dir in base_dir.iterdir():
         if dataset_dir.is_dir() and (dataset_dir / "metadata.json").exists():
             with open(dataset_dir / "metadata.json") as f:
                 metadata = json.load(f)
-            
+
             metadata["path_on_disk"] = str(dataset_dir / "data")
             metadata["size"] = get_dir_size(dataset_dir)
             index["datasets"].append(metadata)
-    
+
     index_path = base_dir / "dataset_index.json"
     with open(index_path, "w") as f:
         json.dump(index, f, indent=2)
-    
+
     logger.info(f"✅ Index created: {index_path}")
     logger.info(f"   Total datasets: {len(index['datasets'])}")
 
@@ -295,37 +295,37 @@ def main():
     """Download all SmolLM3 datasets."""
     logger.info("🚀 SmolLM3 Production Dataset Downloader")
     logger.info("=" * 60)
-    
+
     # Setup environment and authentication
     if not setup_environment():
         return 1
-    
+
     # Create base directory
     DATASET_BASE_DIR.mkdir(parents=True, exist_ok=True)
     logger.info(f"📁 Base directory: {DATASET_BASE_DIR}")
-    
+
     # Check available space
     import shutil
     total, used, free = shutil.disk_usage("/fast")
     logger.info(f"💾 Disk space: {free // (2**30)} GB free")
-    
+
     if free < 50 * (2**30):  # Less than 50GB free
         logger.warning("⚠️  Low disk space! Recommend at least 50GB free")
-    
+
     # Download datasets
     logger.info(f"\n📥 Starting dataset downloads...")
     logger.info(f"   Datasets to download: {len(STAGE1_DATASETS)}")
-    
+
     success_count = 0
     failed_datasets = []
-    
+
     for dataset_info in STAGE1_DATASETS:
         if download_dataset(dataset_info, DATASET_BASE_DIR):
             success_count += 1
         else:
             failed_datasets.append(dataset_info['name'])
             logger.warning(f"⚠️  Will retry {dataset_info['name']} later")
-    
+
     # Retry failed datasets once
     if failed_datasets:
         logger.info(f"\n🔄 Retrying {len(failed_datasets)} failed datasets...")
@@ -334,10 +334,10 @@ def main():
             if download_dataset(dataset_info, DATASET_BASE_DIR):
                 success_count += 1
                 failed_datasets.remove(dataset_info['name'])
-    
+
     # Create dataset index
     create_dataset_index(DATASET_BASE_DIR)
-    
+
     # Summary
     logger.info(f"\n{'='*60}")
     logger.info(f"📊 Download Summary:")
@@ -346,9 +346,9 @@ def main():
     logger.info(f"   Failed: {len(failed_datasets)}")
     if failed_datasets:
         logger.info(f"   Failed datasets: {', '.join(failed_datasets)}")
-    
+
     logger.info(f"\n💾 Total disk usage: {get_dir_size(DATASET_BASE_DIR)}")
-    
+
     if success_count > 0:
         logger.info(f"\n✅ Datasets ready at: {DATASET_BASE_DIR}")
         logger.info("🎯 You can now run training with cached datasets!")
@@ -356,35 +356,35 @@ def main():
     else:
         logger.error("\n❌ No datasets downloaded successfully")
         return 1
-    
+
     return 0
 
 if __name__ == "__main__":
     sys.exit(main())
 EOFDATASET
-    
+
     # Run the download script
     echo ""
     echo "🚀 Starting dataset download..."
     python download_smollm3_production.py
-    
+
     # Check results
     echo ""
     echo "📊 Final dataset status:"
     ls -la /fast/datasets/smollm3/
-    
+
     # Show index if created
     if [ -f /fast/datasets/smollm3/dataset_index.json ]; then
         echo ""
         echo "📋 Dataset index:"
         cat /fast/datasets/smollm3/dataset_index.json | python -m json.tool | head -30
     fi
-    
+
     echo ""
     echo "=============================================="
     echo "✅ Dataset preloading job completed!"
     echo "=============================================="
-      
+
   # Runtime environment with HF token
   runtimeEnvYAML: |
     env_vars:
@@ -394,7 +394,7 @@ EOFDATASET
       HF_DATASETS_CACHE: "/fast/hf_cache"
       TRANSFORMERS_CACHE: "/fast/transformers_cache"
       TOKENIZERS_PARALLELISM: "false"
-      
+
   # Job configuration
   ttlSecondsAfterFinished: 86400  # Keep logs for 24 hours
   shutdownAfterJobFinishes: false  # Keep cluster running

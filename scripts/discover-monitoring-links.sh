@@ -13,9 +13,9 @@ test_url() {
     local url=$1
     local service=$2
     local timeout=5
-    
+
     HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout $timeout --max-time $timeout "$url" 2>/dev/null)
-    
+
     if [[ "$HTTP_CODE" =~ ^[23][0-9][0-9]$ ]]; then
         echo "✅ $service: $url (HTTP $HTTP_CODE)"
         return 0
@@ -44,7 +44,7 @@ declare -A WORKING_LINKS
 while IFS='|' read -r namespace service nodeport port; do
     if [[ -n "$service" && "$nodeport" != "null" ]]; then
         url="http://$NODE_IP:$nodeport"
-        
+
         # Determine service type
         case $service in
             *grafana*)
@@ -66,7 +66,7 @@ while IFS='|' read -r namespace service nodeport port; do
                 SERVICE_TYPE="$service"
                 ;;
         esac
-        
+
         if test_url "$url" "$SERVICE_TYPE"; then
             WORKING_LINKS["$SERVICE_TYPE"]="$url"
         fi
@@ -82,13 +82,13 @@ RAY_CLUSTERS=$(kubectl get raycluster --all-namespaces -o json | jq -r '.items[]
 while IFS='|' read -r namespace cluster_name; do
     if [[ -n "$cluster_name" ]]; then
         echo "Ray Cluster: $cluster_name in $namespace"
-        
+
         # Check for Ray head service
         RAY_HEAD_SVC=$(kubectl get svc -n "$namespace" -l "ray.io/cluster=$cluster_name,ray.io/node-type=head" -o json | jq -r '.items[0].metadata.name // empty')
-        
+
         if [[ -n "$RAY_HEAD_SVC" && "$RAY_HEAD_SVC" != "null" ]]; then
             RAY_PORTS=$(kubectl get svc -n "$namespace" "$RAY_HEAD_SVC" -o json | jq -r '.spec.ports[] | select(.name == "dashboard") | .nodePort // empty')
-            
+
             if [[ -n "$RAY_PORTS" && "$RAY_PORTS" != "null" ]]; then
                 ray_url="http://$NODE_IP:$RAY_PORTS"
                 if test_url "$ray_url" "Ray Dashboard ($cluster_name)"; then
@@ -109,7 +109,7 @@ while IFS='|' read -r namespace ingress_name host; do
     if [[ -n "$ingress_name" && "$host" != "unknown" && "$host" != "null" ]]; then
         ingress_url="http://$host"
         SERVICE_TYPE="$ingress_name (Ingress)"
-        
+
         if test_url "$ingress_url" "$SERVICE_TYPE"; then
             WORKING_LINKS["$SERVICE_TYPE"]="$ingress_url"
         fi

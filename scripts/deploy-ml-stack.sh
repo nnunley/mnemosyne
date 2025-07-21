@@ -60,31 +60,31 @@ build_image() {
 # Function to deploy cluster
 deploy_cluster() {
     log_info "Deploying Ray cluster with custom image..."
-    
+
     # Apply GPU-enabled Ray cluster
     kubectl apply -f k8s/raycluster-gpu.yaml
-    
+
     # Wait for cluster to be ready
     log_info "Waiting for Ray cluster to be ready..."
     kubectl wait --for=condition=ready pod -l ray.io/cluster=sedd-ray-gpu -n $NAMESPACE --timeout=300s
-    
+
     # Show cluster status
     kubectl get raycluster -n $NAMESPACE
     kubectl get pods -n $NAMESPACE -l ray.io/cluster=sedd-ray-gpu
-    
+
     log_success "Ray cluster deployed successfully!"
 }
 
 # Function to run training
 run_training() {
     log_info "Submitting SEDD training job..."
-    
+
     # Submit RayJob
     kubectl apply -f k8s/sedd-stage1-rayjob.yaml
-    
+
     # Show job status
     kubectl get rayjobs -n $NAMESPACE
-    
+
     log_info "Training job submitted. Monitor with:"
     log_info "  kubectl get rayjobs -n $NAMESPACE"
     log_info "  kubectl logs -f job/sedd-stage1-training -n $NAMESPACE"
@@ -95,23 +95,23 @@ run_training() {
 show_status() {
     log_info "Checking Ray ML Stack status..."
     echo ""
-    
+
     log_info "Ray Clusters:"
     kubectl get raycluster -n $NAMESPACE || log_warning "No Ray clusters found"
     echo ""
-    
+
     log_info "Ray Jobs:"
     kubectl get rayjobs -n $NAMESPACE || log_warning "No Ray jobs found"
     echo ""
-    
+
     log_info "Pods:"
     kubectl get pods -n $NAMESPACE -l ray.io/cluster=sedd-ray-gpu || log_warning "No Ray pods found"
     echo ""
-    
+
     log_info "Build Jobs:"
     kubectl get jobs -n $NAMESPACE -l app=kaniko-build || log_warning "No build jobs found"
     echo ""
-    
+
     log_info "Monitoring URLs:"
     log_info "  Ray Dashboard: http://<gpu-host>:31021"
     log_info "  MLflow: http://<gpu-host>:30500"
@@ -121,19 +121,19 @@ show_status() {
 # Function to cleanup
 cleanup_all() {
     log_warning "Cleaning up all Ray ML Stack resources..."
-    
+
     # Delete Ray jobs
     kubectl delete rayjobs -n $NAMESPACE --all --ignore-not-found=true
-    
+
     # Delete Ray clusters
     kubectl delete raycluster -n $NAMESPACE --all --ignore-not-found=true
-    
+
     # Delete build jobs
     kubectl delete jobs -n $NAMESPACE -l app=kaniko-build --ignore-not-found=true
-    
+
     # Delete test pods
     kubectl delete pods -n $NAMESPACE -l app=test --ignore-not-found=true
-    
+
     log_success "Cleanup completed"
 }
 
@@ -141,16 +141,16 @@ cleanup_all() {
 full_stack() {
     log_info "Starting full Ray ML Stack deployment..."
     echo ""
-    
+
     build_image
     echo ""
-    
+
     deploy_cluster
     echo ""
-    
+
     run_training
     echo ""
-    
+
     log_success "Full stack deployment completed!"
     show_status
 }

@@ -33,32 +33,32 @@ mirrors:
   "docker.io":
     endpoint:
       - "http://as6604t-b9cb.local:5100"
-  
+
   # For images without registry prefix (e.g., "nginx" instead of "docker.io/nginx")
   "registry-1.docker.io":
     endpoint:
       - "http://as6604t-b9cb.local:5100"
-  
+
   # GitHub Container Registry through NAS
   "ghcr.io":
     endpoint:
       - "http://as6604t-b9cb.local:5100"
-  
+
   # Google Container Registry through NAS
   "gcr.io":
     endpoint:
       - "http://as6604t-b9cb.local:5100"
-  
+
   # Kubernetes registry through NAS
   "registry.k8s.io":
     endpoint:
       - "http://as6604t-b9cb.local:5100"
-  
+
   # Quay registry through NAS
   "quay.io":
     endpoint:
       - "http://as6604t-b9cb.local:5100"
-  
+
   # Local NAS registry for custom images
   "as6604t-b9cb.local:5100":
     endpoint:

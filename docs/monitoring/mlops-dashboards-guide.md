@@ -189,7 +189,7 @@ mlflow.log_metrics({
 steps:
   - name: Start Training
     run: python train.py --experiment mnemosyne-training
-  
+
   - name: Monitor Progress
     run: |
       # Check training is progressing

@@ -82,6 +82,12 @@ class MultiStageTrainer:
     """
 
     def __init__(self, config_path: str, model_config):
+        """Initialize multi-stage trainer with configuration.
+
+        Args:
+            config_path: Path to the stages configuration file
+            model_config: Model configuration object (can be full training config or model-only)
+        """
         self.config_path = Path(config_path)
         self.model_config = model_config
         self.stages_config = self._load_stages_config()
@@ -96,11 +102,12 @@ class MultiStageTrainer:
 
     def _load_stages_config(self) -> Dict:
         """Load multi-stage training configuration"""
+        from ..utils import ConfigLoader, ConfigurationError
+
         try:
-            with open(self.config_path, "r") as f:
-                config = yaml.safe_load(f)
-                return config
-        except FileNotFoundError:
+            config = ConfigLoader.load_config(self.config_path)
+            return config
+        except ConfigurationError:
             # If config file doesn't exist yet, return default stages
             logger.warning(f"Config file {self.config_path} not found, using default stages")
             return {
@@ -228,7 +235,15 @@ class MultiStageTrainer:
             return self._create_fallback_dataloader(stage)
 
     def _load_dataset(self, path: str, data_type: str):
-        """Load dataset based on type"""
+        """Load dataset based on type.
+
+        Args:
+            path: Path to dataset
+            data_type: Type of data (code, text, synthetic, curated)
+
+        Returns:
+            Dataset object (currently not implemented)
+        """
         # Placeholder - implement actual dataset loading
         # based on data_type (code, text, synthetic, curated)
         pass

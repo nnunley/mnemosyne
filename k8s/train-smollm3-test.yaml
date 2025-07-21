@@ -59,13 +59,13 @@ try:
     logger.info('Loading cached datasets...')
     fineweb = load_from_disk(str(dataset_dir / 'fineweb-edu'))
     logger.info(f'✅ Loaded fineweb-edu: {len(fineweb)} samples')
-    
+
     cosmopedia = load_from_disk(str(dataset_dir / 'cosmopedia-v2'))
     logger.info(f'✅ Loaded cosmopedia-v2: {len(cosmopedia)} samples')
-    
+
     # Show sample
     logger.info(f'Sample: {fineweb[0][\"text\"][:100]}...')
-    
+
 except Exception as e:
     logger.error(f'❌ Dataset loading error: {e}')
     sys.exit(1)
@@ -75,7 +75,7 @@ try:
     logger.info('Loading GPT-2 for testing...')
     tokenizer = AutoTokenizer.from_pretrained('gpt2')
     tokenizer.pad_token = tokenizer.eos_token
-    
+
     device = 'cuda' if torch.cuda.is_available() else 'cpu'
     model = AutoModelForCausalLM.from_pretrained(
         'gpt2',
@@ -84,24 +84,24 @@ try:
     model = model.to(device)
     logger.info(f'✅ Model loaded on {device}')
     logger.info(f'Model size: {sum(p.numel() for p in model.parameters())/1e6:.1f}M params')
-    
+
     # Test forward pass
     text = fineweb[0]['text'][:256]
     inputs = tokenizer(text, return_tensors='pt', truncation=True, max_length=128)
     inputs = {k: v.to(device) for k, v in inputs.items()}
-    
+
     model.train()
     outputs = model(**inputs, labels=inputs['input_ids'])
     loss = outputs.loss
     logger.info(f'✅ Forward pass successful! Loss: {loss.item():.4f}')
-    
+
     # Test backward
     loss.backward()
     logger.info('✅ Backward pass successful!')
-    
+
     logger.info('✅ All tests passed! Ready for full training.')
     logger.info('Next step: Run full training with proper configuration')
-    
+
 except Exception as e:
     logger.error(f'❌ Model test error: {e}')
     import traceback

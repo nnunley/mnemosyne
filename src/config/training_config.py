@@ -35,6 +35,18 @@ class ModelConfig(BaseModel):
     @field_validator("num_heads")
     @classmethod
     def heads_divide_hidden(cls, v, info):
+        """Validate that hidden_size is divisible by num_heads.
+
+        Args:
+            v: Number of attention heads
+            info: Pydantic validation info containing field data
+
+        Returns:
+            Validated num_heads value
+
+        Raises:
+            ValueError: If hidden_size is not divisible by num_heads
+        """
         if info.data.get("hidden_size") and info.data["hidden_size"] % v != 0:
             raise ValueError(
                 f"hidden_size ({info.data['hidden_size']}) must be divisible by num_heads ({v})"
@@ -129,11 +141,31 @@ class DatasetConfig(BaseModel):
     @field_validator("cache_dir", mode="before")
     @classmethod
     def convert_cache_dir(cls, v):
+        """Convert cache directory to Path object if it's a string.
+
+        Args:
+            v: Cache directory path as string or Path
+
+        Returns:
+            Path object
+        """
         return Path(v) if isinstance(v, str) else v
 
     @field_validator("max_length")
     @classmethod
     def max_length_valid(cls, v, info):
+        """Validate that max_length is greater than or equal to min_length.
+
+        Args:
+            v: Maximum sequence length
+            info: Pydantic validation info containing field data
+
+        Returns:
+            Validated max_length value
+
+        Raises:
+            ValueError: If max_length < min_length
+        """
         if info.data.get("min_length") and v < info.data["min_length"]:
             raise ValueError(f"max_length ({v}) must be >= min_length ({info.data['min_length']})")
         return v
@@ -329,14 +361,16 @@ class TrainingConfigComplete(BaseModel):
     @classmethod
     def from_yaml(cls, path: Path) -> "TrainingConfigComplete":
         """Load configuration from YAML file."""
-        with open(path, "r") as f:
-            data = yaml.safe_load(f)
+        from ..utils import ConfigLoader
+
+        data = ConfigLoader.load_config(path)
         return cls(**data)
 
     def to_yaml(self, path: Path) -> None:
         """Save configuration to YAML file."""
-        with open(path, "w") as f:
-            yaml.dump(self.dict(), f, default_flow_style=False, sort_keys=False)
+        from ..utils import ConfigLoader
+
+        ConfigLoader.save_config(self.dict(), path, format="yaml")
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary with proper type conversion."""
