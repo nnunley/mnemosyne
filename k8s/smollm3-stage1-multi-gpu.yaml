@@ -1,7 +1,7 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: smollm3-stage1-multi-gpu
+  name: smollm3-stage1-multi-gpu-efficient
   namespace: ray-cluster
 spec:
   backoffLimit: 3
@@ -20,7 +20,7 @@ spec:
         command: ["ray", "job", "submit"]
         args:
         - "--address"
-        - "http://sedd-ray-training-scaled-service:8265"
+        - "http://sedd-ray-efficient-head-svc:8265"
         - "--runtime-env-json"
         - |
           {
@@ -43,7 +43,7 @@ spec:
             },
             "working_dir": "/app"
           }
-        - "--num-gpus"
+        - "--entrypoint-num-gpus"
         - "2"  # Request both GPUs
         - "--"
         - "python"
@@ -447,7 +447,7 @@ spec:
         - name: PYTHONUNBUFFERED
           value: "1"
         - name: RAY_ADDRESS
-          value: "ray://sedd-ray-training-scaled-service:10001"
+          value: "ray://sedd-ray-efficient-head-svc:10001"
         - name: MLFLOW_TRACKING_URI
           value: "http://mlflow-server.mlflow.svc.cluster.local:5000"
         - name: MLFLOW_S3_ENDPOINT_URL

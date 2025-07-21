@@ -1,0 +1,26 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: fix-cosmopedia-download
+  namespace: ray-cluster
+spec:
+  clusterSelector:
+    ray.io/cluster: sedd-ray-cluster-deps
+  submissionMode: K8sJobMode
+  entrypoint: |
+    echo "🚀 Fix Cosmopedia Download" && \
+    export HF_TOKEN="<HF_TOKEN>" && \
+    echo "📊 Current state:" && \
+    ls -la /fast/datasets/smollm3/ && \
+    echo "📥 Downloading cosmopedia-v2 with correct config..." && \
+    python3 -c "from datasets import load_dataset; import os; ds=load_dataset('cosmopedia-v2','cosmopedia-v2',split='train[:2000]',token=os.environ['HF_TOKEN']); ds.save_to_disk('/fast/datasets/smollm3/cosmopedia-v2'); print(f'✅ Saved {len(ds)} samples')" && \
+    echo "📋 Creating index..." && \
+    python3 -c "import json; from pathlib import Path; from datasets import Dataset; from datetime import datetime; base=Path('/fast/datasets/smollm3'); idx={'created':datetime.now().isoformat(),'datasets':[{'name':d.name,'samples':len(Dataset.load_from_disk(str(d)))} for d in base.iterdir() if d.is_dir() and d.name!='test']}; json.dump(idx,open(base/'index.json','w'),indent=2); print(f'✅ Index: {idx}')" && \
+    echo "📁 Final state:" && \
+    ls -la /fast/datasets/smollm3/ && \
+    cat /fast/datasets/smollm3/index.json && \
+    echo "✅ Complete!"
+  runtimeEnvYAML: |
+    env_vars:
+      HF_TOKEN: "<HF_TOKEN>"
+  ttlSecondsAfterFinished: 3600

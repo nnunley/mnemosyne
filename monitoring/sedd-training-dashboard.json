@@ -1,0 +1,718 @@
+{
+  "dashboard": {
+    "id": null,
+    "title": "SEDD Training Progress Monitoring",
+    "description": "Comprehensive monitoring dashboard for SEDD diffusion model training progress and performance",
+    "tags": ["sedd", "training", "diffusion", "mercury", "ml"],
+    "timezone": "browser",
+    "panels": [
+      {
+        "id": 1,
+        "title": "Training Progress Overview",
+        "type": "stat",
+        "targets": [
+          {
+            "expr": "sedd_training_epoch",
+            "legendFormat": "Current Epoch",
+            "refId": "A"
+          },
+          {
+            "expr": "sedd_training_step",
+            "legendFormat": "Training Step",
+            "refId": "B"
+          },
+          {
+            "expr": "sedd_training_progress_percent",
+            "legendFormat": "Progress %",
+            "refId": "C"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "thresholds"
+            },
+            "mappings": [],
+            "thresholds": {
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "yellow",
+                  "value": 50
+                },
+                {
+                  "color": "red",
+                  "value": 90
+                }
+              ]
+            }
+          },
+          "overrides": []
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 0,
+          "y": 0
+        },
+        "options": {
+          "reduceOptions": {
+            "values": false,
+            "calcs": ["lastNotNull"],
+            "fields": ""
+          },
+          "orientation": "auto",
+          "textMode": "auto",
+          "colorMode": "value",
+          "graphMode": "area",
+          "justifyMode": "auto"
+        },
+        "pluginVersion": "8.0.0"
+      },
+      {
+        "id": 2,
+        "title": "Training Loss Metrics",
+        "type": "timeseries",
+        "targets": [
+          {
+            "expr": "sedd_training_loss",
+            "legendFormat": "Training Loss",
+            "refId": "A"
+          },
+          {
+            "expr": "sedd_validation_loss",
+            "legendFormat": "Validation Loss",
+            "refId": "B"
+          },
+          {
+            "expr": "sedd_score_entropy_loss",
+            "legendFormat": "Score Entropy Loss",
+            "refId": "C"
+          },
+          {
+            "expr": "sedd_kl_divergence",
+            "legendFormat": "KL Divergence",
+            "refId": "D"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "palette-classic"
+            },
+            "custom": {
+              "axisLabel": "Loss",
+              "axisPlacement": "auto",
+              "barAlignment": 0,
+              "drawStyle": "line",
+              "fillOpacity": 0,
+              "gradientMode": "none",
+              "hideFrom": {
+                "legend": false,
+                "tooltip": false,
+                "vis": false
+              },
+              "lineInterpolation": "linear",
+              "lineWidth": 2,
+              "pointSize": 5,
+              "scaleDistribution": {
+                "type": "linear"
+              },
+              "showPoints": "auto",
+              "spanNulls": false,
+              "stacking": {
+                "group": "A",
+                "mode": "none"
+              },
+              "thresholdsStyle": {
+                "mode": "off"
+              }
+            },
+            "mappings": [],
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "red",
+                  "value": 80
+                }
+              ]
+            },
+            "unit": "short"
+          },
+          "overrides": []
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 12,
+          "y": 0
+        },
+        "options": {
+          "legend": {
+            "calcs": ["lastNotNull", "mean"],
+            "displayMode": "table",
+            "placement": "bottom"
+          },
+          "tooltip": {
+            "mode": "multi",
+            "sort": "none"
+          }
+        },
+        "pluginVersion": "8.0.0"
+      },
+      {
+        "id": 3,
+        "title": "Model Performance Metrics",
+        "type": "timeseries",
+        "targets": [
+          {
+            "expr": "sedd_perplexity",
+            "legendFormat": "Perplexity",
+            "refId": "A"
+          },
+          {
+            "expr": "sedd_bleu_score",
+            "legendFormat": "BLEU Score",
+            "refId": "B"
+          },
+          {
+            "expr": "sedd_mauve_score",
+            "legendFormat": "MAUVE Score",
+            "refId": "C"
+          },
+          {
+            "expr": "sedd_generation_quality",
+            "legendFormat": "Generation Quality",
+            "refId": "D"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "palette-classic"
+            },
+            "custom": {
+              "axisLabel": "Score",
+              "axisPlacement": "auto",
+              "barAlignment": 0,
+              "drawStyle": "line",
+              "fillOpacity": 0,
+              "gradientMode": "none",
+              "hideFrom": {
+                "legend": false,
+                "tooltip": false,
+                "vis": false
+              },
+              "lineInterpolation": "linear",
+              "lineWidth": 2,
+              "pointSize": 5,
+              "scaleDistribution": {
+                "type": "linear"
+              },
+              "showPoints": "auto",
+              "spanNulls": false,
+              "stacking": {
+                "group": "A",
+                "mode": "none"
+              },
+              "thresholdsStyle": {
+                "mode": "off"
+              }
+            },
+            "mappings": [],
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "red",
+                  "value": 80
+                }
+              ]
+            },
+            "unit": "short"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "MAUVE Score"
+              },
+              "properties": [
+                {
+                  "id": "min",
+                  "value": 0
+                },
+                {
+                  "id": "max",
+                  "value": 1
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 0,
+          "y": 8
+        },
+        "options": {
+          "legend": {
+            "calcs": ["lastNotNull", "mean"],
+            "displayMode": "table",
+            "placement": "bottom"
+          },
+          "tooltip": {
+            "mode": "multi",
+            "sort": "none"
+          }
+        },
+        "pluginVersion": "8.0.0"
+      },
+      {
+        "id": 4,
+        "title": "Training Speed & Throughput",
+        "type": "timeseries",
+        "targets": [
+          {
+            "expr": "sedd_tokens_per_second",
+            "legendFormat": "Tokens/Second",
+            "refId": "A"
+          },
+          {
+            "expr": "sedd_samples_per_second",
+            "legendFormat": "Samples/Second",
+            "refId": "B"
+          },
+          {
+            "expr": "sedd_steps_per_second",
+            "legendFormat": "Steps/Second",
+            "refId": "C"
+          },
+          {
+            "expr": "sedd_gpu_utilization_percent",
+            "legendFormat": "GPU Utilization %",
+            "refId": "D"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "palette-classic"
+            },
+            "custom": {
+              "axisLabel": "Rate",
+              "axisPlacement": "auto",
+              "barAlignment": 0,
+              "drawStyle": "line",
+              "fillOpacity": 0,
+              "gradientMode": "none",
+              "hideFrom": {
+                "legend": false,
+                "tooltip": false,
+                "vis": false
+              },
+              "lineInterpolation": "linear",
+              "lineWidth": 2,
+              "pointSize": 5,
+              "scaleDistribution": {
+                "type": "linear"
+              },
+              "showPoints": "auto",
+              "spanNulls": false,
+              "stacking": {
+                "group": "A",
+                "mode": "none"
+              },
+              "thresholdsStyle": {
+                "mode": "off"
+              }
+            },
+            "mappings": [],
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "red",
+                  "value": 80
+                }
+              ]
+            },
+            "unit": "short"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byRegexp",
+                "options": ".*Utilization.*"
+              },
+              "properties": [
+                {
+                  "id": "unit",
+                  "value": "percent"
+                },
+                {
+                  "id": "min",
+                  "value": 0
+                },
+                {
+                  "id": "max",
+                  "value": 100
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 12,
+          "y": 8
+        },
+        "options": {
+          "legend": {
+            "calcs": ["lastNotNull", "mean"],
+            "displayMode": "table",
+            "placement": "bottom"
+          },
+          "tooltip": {
+            "mode": "multi",
+            "sort": "none"
+          }
+        },
+        "pluginVersion": "8.0.0"
+      },
+      {
+        "id": 5,
+        "title": "Memory & Resource Utilization",
+        "type": "timeseries",
+        "targets": [
+          {
+            "expr": "sedd_gpu_memory_used_bytes",
+            "legendFormat": "GPU Memory Used",
+            "refId": "A"
+          },
+          {
+            "expr": "sedd_cpu_memory_used_bytes",
+            "legendFormat": "CPU Memory Used",
+            "refId": "B"
+          },
+          {
+            "expr": "sedd_model_memory_footprint_bytes",
+            "legendFormat": "Model Memory Footprint",
+            "refId": "C"
+          },
+          {
+            "expr": "sedd_gradient_memory_bytes",
+            "legendFormat": "Gradient Memory",
+            "refId": "D"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "palette-classic"
+            },
+            "custom": {
+              "axisLabel": "Bytes",
+              "axisPlacement": "auto",
+              "barAlignment": 0,
+              "drawStyle": "line",
+              "fillOpacity": 0,
+              "gradientMode": "none",
+              "hideFrom": {
+                "legend": false,
+                "tooltip": false,
+                "vis": false
+              },
+              "lineInterpolation": "linear",
+              "lineWidth": 2,
+              "pointSize": 5,
+              "scaleDistribution": {
+                "type": "linear"
+              },
+              "showPoints": "auto",
+              "spanNulls": false,
+              "stacking": {
+                "group": "A",
+                "mode": "none"
+              },
+              "thresholdsStyle": {
+                "mode": "off"
+              }
+            },
+            "mappings": [],
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "red",
+                  "value": 80
+                }
+              ]
+            },
+            "unit": "bytes"
+          },
+          "overrides": []
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 0,
+          "y": 16
+        },
+        "options": {
+          "legend": {
+            "calcs": ["lastNotNull", "max"],
+            "displayMode": "table",
+            "placement": "bottom"
+          },
+          "tooltip": {
+            "mode": "multi",
+            "sort": "none"
+          }
+        },
+        "pluginVersion": "8.0.0"
+      },
+      {
+        "id": 6,
+        "title": "Mercury Generation Performance",
+        "type": "timeseries",
+        "targets": [
+          {
+            "expr": "mercury_generation_tokens_per_second",
+            "legendFormat": "Mercury Generation Rate (tokens/s)",
+            "refId": "A"
+          },
+          {
+            "expr": "mercury_parallel_generation_efficiency",
+            "legendFormat": "Parallel Generation Efficiency %",
+            "refId": "B"
+          },
+          {
+            "expr": "mercury_coarse_to_fine_ratio",
+            "legendFormat": "Coarse-to-Fine Ratio",
+            "refId": "C"
+          },
+          {
+            "expr": "mercury_inference_latency_ms",
+            "legendFormat": "Inference Latency (ms)",
+            "refId": "D"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "palette-classic"
+            },
+            "custom": {
+              "axisLabel": "Performance",
+              "axisPlacement": "auto",
+              "barAlignment": 0,
+              "drawStyle": "line",
+              "fillOpacity": 0,
+              "gradientMode": "none",
+              "hideFrom": {
+                "legend": false,
+                "tooltip": false,
+                "vis": false
+              },
+              "lineInterpolation": "linear",
+              "lineWidth": 2,
+              "pointSize": 5,
+              "scaleDistribution": {
+                "type": "linear"
+              },
+              "showPoints": "auto",
+              "spanNulls": false,
+              "stacking": {
+                "group": "A",
+                "mode": "none"
+              },
+              "thresholdsStyle": {
+                "mode": "off"
+              }
+            },
+            "mappings": [],
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "red",
+                  "value": 80
+                }
+              ]
+            },
+            "unit": "short"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byRegexp",
+                "options": ".*Efficiency.*"
+              },
+              "properties": [
+                {
+                  "id": "unit",
+                  "value": "percent"
+                },
+                {
+                  "id": "min",
+                  "value": 0
+                },
+                {
+                  "id": "max",
+                  "value": 100
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byRegexp",
+                "options": ".*Latency.*"
+              },
+              "properties": [
+                {
+                  "id": "unit",
+                  "value": "ms"
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 12,
+          "y": 16
+        },
+        "options": {
+          "legend": {
+            "calcs": ["lastNotNull", "mean"],
+            "displayMode": "table",
+            "placement": "bottom"
+          },
+          "tooltip": {
+            "mode": "multi",
+            "sort": "none"
+          }
+        },
+        "pluginVersion": "8.0.0"
+      },
+      {
+        "id": 7,
+        "title": "Experiment Tracking Integration",
+        "type": "table",
+        "targets": [
+          {
+            "expr": "sedd_experiment_id",
+            "legendFormat": "Experiment ID",
+            "refId": "A"
+          },
+          {
+            "expr": "sedd_run_id",
+            "legendFormat": "Run ID",
+            "refId": "B"
+          },
+          {
+            "expr": "sedd_model_version",
+            "legendFormat": "Model Version",
+            "refId": "C"
+          },
+          {
+            "expr": "sedd_training_status",
+            "legendFormat": "Training Status",
+            "refId": "D"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "thresholds"
+            },
+            "custom": {
+              "align": "auto",
+              "displayMode": "auto",
+              "inspect": false
+            },
+            "mappings": [],
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "red",
+                  "value": 80
+                }
+              ]
+            }
+          },
+          "overrides": []
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 24,
+          "x": 0,
+          "y": 24
+        },
+        "options": {
+          "showHeader": true
+        },
+        "pluginVersion": "8.0.0"
+      }
+    ],
+    "time": {
+      "from": "now-1h",
+      "to": "now"
+    },
+    "timepicker": {},
+    "timezone": "",
+    "refresh": "10s",
+    "schemaVersion": 27,
+    "version": 0,
+    "links": [
+      {
+        "title": "MLflow Tracking",
+        "url": "http://<gpu-host>:30500",
+        "type": "link"
+      },
+      {
+        "title": "Aim Experiment Tracking",
+        "url": "http://<gpu-host>:30480",
+        "type": "link"
+      },
+      {
+        "title": "Ray Dashboard",
+        "url": "http://<gpu-host>:31011",
+        "type": "link"
+      }
+    ]
+  }
+}

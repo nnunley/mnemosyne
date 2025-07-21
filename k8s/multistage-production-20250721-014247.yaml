@@ -1,0 +1,23 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: multistage-production-20250721-014247
+  namespace: ray-cluster
+  labels:
+    app: sedd-training
+    experiment: multistage-production-full
+spec:
+  clusterSelector:
+    ray.io/cluster: sedd-ray-cluster-deps
+  entrypoint: |
+    echo "🚀 PRODUCTION Multi-Stage Training with ByteDance Merging"
+    echo "Using existing Ray cluster with GPU workers"
+    echo "MultiStageTrainer with automatic Stage 1 → 2 → 3 progression"
+    echo "SEDD + Mercury + Titans integration"
+    echo "Starting PRODUCTION training with 50,000 steps..."
+    
+    cd /home/ray
+    export PYTHONPATH=/home/ray:$PYTHONPATH
+    python train.py --mode=ray --config=configs/stage1_smollm_schedule.yaml.j2 --environment=cluster --steps=50000
+  shutdownAfterJobFinishes: false
+  ttlSecondsAfterFinished: 7200

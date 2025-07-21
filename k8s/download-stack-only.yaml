@@ -1,0 +1,48 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: download-stack-only
+  namespace: ray-cluster
+spec:
+  clusterSelector:
+    ray.io/cluster: sedd-ray-cluster-deps
+  submissionMode: K8sJobMode
+  entrypoint: |
+    echo "🚀 Downloading the-stack-v2 dataset" && \
+    export HF_TOKEN="<HF_TOKEN>" && \
+    echo "📊 Testing dataset access..." && \
+    python3 -c "
+from datasets import load_dataset
+import os
+# First, test what datasets are available
+print('Searching for stack datasets...')
+try:
+    # Try to list info first
+    from huggingface_hub import list_datasets
+    stack_datasets = [d for d in list_datasets(search='stack', author='bigcode', limit=20) if 'stack' in d.id.lower()]
+    print('Available stack datasets:')
+    for d in stack_datasets[:10]:
+        print(f'  - {d.id}')
+except Exception as e:
+    print(f'Could not list datasets: {e}')
+
+# Try downloading a small sample
+print('\\nTrying bigcode/the-stack-dedup...')
+try:
+    dataset = load_dataset('bigcode/the-stack-dedup', data_dir='data/python', split='train[:100]', token=os.environ['HF_TOKEN'])
+    print(f'✅ Success! Dataset has {len(dataset)} samples')
+    print(f'Features: {list(dataset.features.keys())}')
+    # Save it
+    dataset.save_to_disk('/fast/datasets/smollm3/the-stack-v2')
+    print('✅ Saved to disk')
+except Exception as e:
+    print(f'❌ Failed: {e}')
+" && \
+    echo "📊 Final check:" && \
+    ls -la /fast/datasets/smollm3/ && \
+    echo "✅ Done!"
+  runtimeEnvYAML: |
+    env_vars:
+      HF_TOKEN: "<HF_TOKEN>"
+      HF_DATASETS_OFFLINE: "0"
+  ttlSecondsAfterFinished: 3600

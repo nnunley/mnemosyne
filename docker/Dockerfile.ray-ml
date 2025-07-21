@@ -1,0 +1,52 @@
+# Multi-stage build for Ray + ML dependencies
+FROM rayproject/ray:2.47.1-py311-gpu as base
+
+# Install system dependencies
+USER root
+RUN apt-get update && apt-get install -y \
+    git \
+    wget \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Switch back to ray user
+USER ray
+
+# Install PyTorch with CUDA support
+RUN pip install --no-cache-dir \
+    torch==2.1.0 torchvision torchaudio \
+    --index-url https://download.pytorch.org/whl/cu118
+
+# Install ML/NLP dependencies
+RUN pip install --no-cache-dir \
+    transformers==4.36.0 \
+    datasets==2.16.0 \
+    accelerate==0.25.0 \
+    einops \
+    scipy \
+    omegaconf \
+    pydantic \
+    mlflow==2.9.2 \
+    aim \
+    tensorboard \
+    tqdm \
+    pyyaml \
+    wandb \
+    huggingface-hub
+
+# Install additional dependencies for SEDD
+RUN pip install --no-cache-dir \
+    matplotlib \
+    seaborn \
+    jupyter \
+    ipywidgets \
+    plotly
+
+# Verify PyTorch CUDA installation
+RUN python -c "import torch; print(f'PyTorch version: {torch.__version__}'); print(f'CUDA available: {torch.cuda.is_available()}')"
+
+# Set working directory
+WORKDIR /workspace
+
+# Default command
+CMD ["bash"]

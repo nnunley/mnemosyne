@@ -1,0 +1,75 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-provisioning
+  namespace: monitoring
+data:
+  dashboards.yml: |
+    apiVersion: 1
+    providers:
+    - name: 'default'
+      orgId: 1
+      folder: ''
+      type: file
+      disableDeletion: false
+      updateIntervalSeconds: 10
+      allowUiUpdates: true
+      options:
+        path: /var/lib/grafana/dashboards
+    - name: 'ray-monitoring'
+      orgId: 1
+      folder: 'Ray Cluster'
+      type: file
+      disableDeletion: false
+      updateIntervalSeconds: 10
+      allowUiUpdates: true
+      options:
+        path: /var/lib/grafana/dashboards/ray
+    - name: 'sedd-training'
+      orgId: 1
+      folder: 'SEDD Training'
+      type: file
+      disableDeletion: false
+      updateIntervalSeconds: 10
+      allowUiUpdates: true
+      options:
+        path: /var/lib/grafana/dashboards/sedd
+    - name: 'system-metrics'
+      orgId: 1
+      folder: 'System Metrics'
+      type: file
+      disableDeletion: false
+      updateIntervalSeconds: 10
+      allowUiUpdates: true
+      options:
+        path: /var/lib/grafana/dashboards/system
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards-ray
+  namespace: monitoring
+data:
+  ray-dashboard.json: |
+    # Ray Dashboard Content (file content from monitoring/ray-dashboard.json)
+    
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards-sedd
+  namespace: monitoring
+data:
+  sedd-training-dashboard.json: |
+    # SEDD Training Dashboard Content (file content from monitoring/sedd-training-dashboard.json)
+    
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards-system
+  namespace: monitoring
+data:
+  system-metrics-dashboard.json: |
+    # System Metrics Dashboard Content (file content from monitoring/system-metrics-dashboard.json)

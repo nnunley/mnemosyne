@@ -1,0 +1,44 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: test-dependencies
+  namespace: ray-cluster
+spec:
+  clusterSelector:
+    ray.io/cluster: sedd-ray-cluster
+  
+  entrypoint: |
+    python -c "
+    print('🧪 Testing dependencies...')
+    try:
+        import torch
+        print(f'✅ PyTorch: {torch.__version__}')
+    except ImportError as e:
+        print(f'❌ PyTorch: {e}')
+    
+    try:
+        import transformers
+        print(f'✅ Transformers: {transformers.__version__}')
+    except ImportError as e:
+        print(f'❌ Transformers: {e}')
+    
+    try:
+        import mlflow
+        print(f'✅ MLflow: {mlflow.__version__}')
+    except ImportError as e:
+        print(f'❌ MLflow: {e}')
+    
+    try:
+        import ray
+        print(f'✅ Ray: {ray.__version__}')
+        if not ray.is_initialized():
+            ray.init()
+        print(f'📊 Cluster: {ray.cluster_resources()}')
+    except ImportError as e:
+        print(f'❌ Ray: {e}')
+    
+    print('🎯 Dependency test complete')
+    "
+  
+  shutdownAfterJobFinishes: true
+  ttlSecondsAfterFinished: 600

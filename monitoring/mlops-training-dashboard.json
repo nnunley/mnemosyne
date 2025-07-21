@@ -1,0 +1,610 @@
+{
+  "dashboard": {
+    "id": null,
+    "uid": "mlops-training",
+    "title": "MLOps Training Dashboard",
+    "description": "Comprehensive MLOps/LLMOps dashboard for monitoring diffusion model training",
+    "tags": ["mlops", "llmops", "training", "sedd", "mnemosyne", "monitoring"],
+    "timezone": "browser",
+    "schemaVersion": 38,
+    "version": 1,
+    "refresh": "10s",
+    "time": {
+      "from": "now-3h",
+      "to": "now"
+    },
+    "panels": [
+      {
+        "gridPos": { "h": 2, "w": 24, "x": 0, "y": 0 },
+        "id": 1,
+        "type": "text",
+        "title": "",
+        "options": {
+          "content": "# 📊 Training Overview\nHigh-level training progress and model performance metrics",
+          "mode": "markdown"
+        }
+      },
+      {
+        "gridPos": { "h": 4, "w": 6, "x": 0, "y": 2 },
+        "id": 2,
+        "type": "stat",
+        "title": "Current Epoch",
+        "targets": [{
+          "expr": "max by (experiment_name, run_id) (mlflow_metric_epoch) or max(sedd_training_epoch)",
+          "legendFormat": "{{experiment_name}} - {{run_id}}",
+          "refId": "A"
+        }],
+        "fieldConfig": {
+          "defaults": {
+            "color": { "mode": "thresholds" },
+            "thresholds": {
+              "steps": [
+                { "color": "green", "value": null },
+                { "color": "yellow", "value": 25 },
+                { "color": "red", "value": 45 }
+              ]
+            },
+            "unit": "short"
+          }
+        }
+      },
+      {
+        "gridPos": { "h": 4, "w": 6, "x": 6, "y": 2 },
+        "id": 3,
+        "type": "stat",
+        "title": "Training Progress",
+        "targets": [{
+          "expr": "max(mlflow_metric_step / mlflow_metric_total_steps * 100) or max(sedd_training_progress_percent)",
+          "legendFormat": "Progress %",
+          "refId": "A"
+        }],
+        "fieldConfig": {
+          "defaults": {
+            "color": { "mode": "thresholds" },
+            "thresholds": {
+              "steps": [
+                { "color": "red", "value": null },
+                { "color": "yellow", "value": 25 },
+                { "color": "green", "value": 75 }
+              ]
+            },
+            "unit": "percent"
+          }
+        }
+      },
+      {
+        "gridPos": { "h": 4, "w": 6, "x": 12, "y": 2 },
+        "id": 4,
+        "type": "stat",
+        "title": "Current Perplexity",
+        "targets": [{
+          "expr": "min(mlflow_metric_perplexity) or min(sedd_perplexity)",
+          "legendFormat": "Perplexity",
+          "refId": "A"
+        }],
+        "fieldConfig": {
+          "defaults": {
+            "color": { "mode": "thresholds" },
+            "thresholds": {
+              "steps": [
+                { "color": "green", "value": null },
+                { "color": "yellow", "value": 50 },
+                { "color": "red", "value": 100 }
+              ]
+            },
+            "unit": "short",
+            "decimals": 2
+          }
+        }
+      },
+      {
+        "gridPos": { "h": 4, "w": 6, "x": 18, "y": 2 },
+        "id": 5,
+        "type": "stat",
+        "title": "Learning Rate",
+        "targets": [{
+          "expr": "mlflow_metric_learning_rate or sedd_learning_rate",
+          "legendFormat": "LR",
+          "refId": "A"
+        }],
+        "fieldConfig": {
+          "defaults": {
+            "color": { "mode": "fixed", "fixedColor": "blue" },
+            "unit": "sci",
+            "decimals": 6
+          }
+        }
+      },
+      {
+        "gridPos": { "h": 2, "w": 24, "x": 0, "y": 6 },
+        "id": 6,
+        "type": "text",
+        "title": "",
+        "options": {
+          "content": "# 📈 Loss Metrics\nTraining and validation losses with component breakdown",
+          "mode": "markdown"
+        }
+      },
+      {
+        "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+        "id": 7,
+        "type": "timeseries",
+        "title": "Training & Validation Loss",
+        "targets": [
+          {
+            "expr": "mlflow_metric_train_loss or sedd_training_loss",
+            "legendFormat": "Train Loss",
+            "refId": "A"
+          },
+          {
+            "expr": "mlflow_metric_val_loss or sedd_validation_loss",
+            "legendFormat": "Val Loss",
+            "refId": "B"
+          },
+          {
+            "expr": "mlflow_metric_val_perplexity or sedd_val_perplexity",
+            "legendFormat": "Val Perplexity",
+            "refId": "C"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "custom": {
+              "drawStyle": "line",
+              "lineWidth": 2,
+              "fillOpacity": 10,
+              "showPoints": "never"
+            },
+            "unit": "short"
+          }
+        },
+        "options": {
+          "legend": {
+            "calcs": ["lastNotNull", "min", "mean"],
+            "displayMode": "table",
+            "placement": "bottom"
+          }
+        }
+      },
+      {
+        "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+        "id": 8,
+        "type": "timeseries",
+        "title": "Loss Components",
+        "targets": [
+          {
+            "expr": "mlflow_metric_score_entropy_loss or sedd_score_entropy_loss",
+            "legendFormat": "Score Entropy",
+            "refId": "A"
+          },
+          {
+            "expr": "mlflow_metric_kl_divergence or sedd_kl_divergence",
+            "legendFormat": "KL Divergence",
+            "refId": "B"
+          },
+          {
+            "expr": "mlflow_metric_ce_loss or sedd_ce_loss",
+            "legendFormat": "Cross Entropy",
+            "refId": "C"
+          },
+          {
+            "expr": "mlflow_metric_entropy_loss or sedd_entropy_loss",
+            "legendFormat": "Entropy Reg",
+            "refId": "D"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "custom": {
+              "drawStyle": "line",
+              "lineWidth": 2,
+              "fillOpacity": 10,
+              "showPoints": "never"
+            }
+          }
+        }
+      },
+      {
+        "gridPos": { "h": 2, "w": 24, "x": 0, "y": 16 },
+        "id": 9,
+        "type": "text",
+        "title": "",
+        "options": {
+          "content": "# 🖥️ Compute Resources\nGPU utilization, memory usage, and training throughput",
+          "mode": "markdown"
+        }
+      },
+      {
+        "gridPos": { "h": 8, "w": 12, "x": 0, "y": 18 },
+        "id": 10,
+        "type": "timeseries",
+        "title": "GPU Utilization",
+        "targets": [
+          {
+            "expr": "ray_node_gpus_utilization * 100",
+            "legendFormat": "GPU {{gpu_id}} - {{pod}}",
+            "refId": "A"
+          },
+          {
+            "expr": "nvidia_smi_utilization_gpu_ratio * 100",
+            "legendFormat": "NVIDIA GPU {{gpu}}",
+            "refId": "B"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "custom": {
+              "drawStyle": "line",
+              "lineWidth": 2,
+              "fillOpacity": 20,
+              "showPoints": "never"
+            },
+            "unit": "percent",
+            "min": 0,
+            "max": 100
+          },
+          "overrides": [
+            {
+              "matcher": { "id": "byRegexp", "options": "/.*/" },
+              "properties": [{
+                "id": "custom.fillBelowTo",
+                "value": "0"
+              }]
+            }
+          ]
+        }
+      },
+      {
+        "gridPos": { "h": 8, "w": 12, "x": 12, "y": 18 },
+        "id": 11,
+        "type": "timeseries",
+        "title": "GPU Memory Usage",
+        "targets": [
+          {
+            "expr": "ray_node_gpu_memory_used / 1024 / 1024 / 1024",
+            "legendFormat": "GPU {{gpu_id}} Used",
+            "refId": "A"
+          },
+          {
+            "expr": "nvidia_smi_memory_used_bytes / 1024 / 1024 / 1024",
+            "legendFormat": "NVIDIA GPU {{gpu}} Used",
+            "refId": "B"
+          },
+          {
+            "expr": "mlflow_metric_gpu_memory_gb or sedd_gpu_memory_gb",
+            "legendFormat": "Training GPU Memory",
+            "refId": "C"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "custom": {
+              "drawStyle": "line",
+              "lineWidth": 2,
+              "fillOpacity": 10,
+              "showPoints": "never"
+            },
+            "unit": "decbytes"
+          }
+        }
+      },
+      {
+        "gridPos": { "h": 2, "w": 24, "x": 0, "y": 26 },
+        "id": 12,
+        "type": "text",
+        "title": "",
+        "options": {
+          "content": "# ⚡ Training Performance\nThroughput, batch processing times, and efficiency metrics",
+          "mode": "markdown"
+        }
+      },
+      {
+        "gridPos": { "h": 8, "w": 8, "x": 0, "y": 28 },
+        "id": 13,
+        "type": "timeseries",
+        "title": "Training Throughput",
+        "targets": [
+          {
+            "expr": "rate(mlflow_metric_tokens_processed[5m]) or rate(sedd_tokens_processed[5m])",
+            "legendFormat": "Tokens/sec",
+            "refId": "A"
+          },
+          {
+            "expr": "rate(mlflow_metric_samples_processed[5m]) or rate(sedd_samples_processed[5m])",
+            "legendFormat": "Samples/sec",
+            "refId": "B"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "custom": {
+              "drawStyle": "line",
+              "lineWidth": 2,
+              "fillOpacity": 10,
+              "showPoints": "never"
+            },
+            "unit": "ops"
+          }
+        }
+      },
+      {
+        "gridPos": { "h": 8, "w": 8, "x": 8, "y": 28 },
+        "id": 14,
+        "type": "timeseries",
+        "title": "Batch Processing Time",
+        "targets": [
+          {
+            "expr": "mlflow_metric_batch_time_ms or sedd_batch_processing_ms",
+            "legendFormat": "Batch Time",
+            "refId": "A"
+          },
+          {
+            "expr": "histogram_quantile(0.95, rate(batch_processing_seconds_bucket[5m])) * 1000",
+            "legendFormat": "P95 Batch Time",
+            "refId": "B"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "custom": {
+              "drawStyle": "line",
+              "lineWidth": 2,
+              "fillOpacity": 10,
+              "showPoints": "never"
+            },
+            "unit": "ms"
+          }
+        }
+      },
+      {
+        "gridPos": { "h": 8, "w": 8, "x": 16, "y": 28 },
+        "id": 15,
+        "type": "timeseries",
+        "title": "Memory Bank Utilization",
+        "targets": [
+          {
+            "expr": "mlflow_metric_memory_bank_utilization or sedd_memory_bank_usage_percent",
+            "legendFormat": "Memory Bank %",
+            "refId": "A"
+          },
+          {
+            "expr": "mlflow_metric_surprise_threshold or sedd_surprise_threshold",
+            "legendFormat": "Surprise Threshold",
+            "refId": "B"
+          },
+          {
+            "expr": "rate(mlflow_metric_memory_stores[5m]) or rate(sedd_memory_stores[5m])",
+            "legendFormat": "Store Rate",
+            "refId": "C"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "custom": {
+              "drawStyle": "line",
+              "lineWidth": 2,
+              "fillOpacity": 10,
+              "showPoints": "never"
+            },
+            "unit": "percent"
+          }
+        }
+      },
+      {
+        "gridPos": { "h": 2, "w": 24, "x": 0, "y": 36 },
+        "id": 16,
+        "type": "text",
+        "title": "",
+        "options": {
+          "content": "# 🎯 Model Quality Metrics\nGeneration quality, diversity, and evaluation scores",
+          "mode": "markdown"
+        }
+      },
+      {
+        "gridPos": { "h": 8, "w": 8, "x": 0, "y": 38 },
+        "id": 17,
+        "type": "timeseries",
+        "title": "Generation Quality",
+        "targets": [
+          {
+            "expr": "mlflow_metric_mauve_score or sedd_mauve_score",
+            "legendFormat": "MAUVE Score",
+            "refId": "A"
+          },
+          {
+            "expr": "mlflow_metric_bleu_score or sedd_bleu_score",
+            "legendFormat": "BLEU Score",
+            "refId": "B"
+          },
+          {
+            "expr": "mlflow_metric_distinct_1 or sedd_distinct_1",
+            "legendFormat": "Distinct-1",
+            "refId": "C"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "custom": {
+              "drawStyle": "line",
+              "lineWidth": 2,
+              "fillOpacity": 10,
+              "showPoints": "never"
+            },
+            "unit": "percentunit",
+            "min": 0,
+            "max": 1
+          }
+        }
+      },
+      {
+        "gridPos": { "h": 8, "w": 8, "x": 8, "y": 38 },
+        "id": 18,
+        "type": "timeseries",
+        "title": "Gradient Statistics",
+        "targets": [
+          {
+            "expr": "mlflow_metric_grad_norm or sedd_gradient_norm",
+            "legendFormat": "Gradient Norm",
+            "refId": "A"
+          },
+          {
+            "expr": "mlflow_metric_grad_clip_ratio or sedd_gradient_clip_ratio",
+            "legendFormat": "Clip Ratio",
+            "refId": "B"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "custom": {
+              "drawStyle": "line",
+              "lineWidth": 2,
+              "fillOpacity": 10,
+              "showPoints": "never"
+            },
+            "unit": "short"
+          }
+        }
+      },
+      {
+        "gridPos": { "h": 8, "w": 8, "x": 16, "y": 38 },
+        "id": 19,
+        "type": "gauge",
+        "title": "Model Checkpointing",
+        "targets": [
+          {
+            "expr": "time() - mlflow_metric_last_checkpoint_time",
+            "legendFormat": "Time Since Checkpoint",
+            "refId": "A"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                { "color": "green", "value": null },
+                { "color": "yellow", "value": 1800 },
+                { "color": "red", "value": 3600 }
+              ]
+            },
+            "unit": "s",
+            "min": 0,
+            "max": 7200
+          }
+        },
+        "options": {
+          "showThresholdLabels": true,
+          "showThresholdMarkers": true
+        }
+      },
+      {
+        "gridPos": { "h": 2, "w": 24, "x": 0, "y": 46 },
+        "id": 20,
+        "type": "text",
+        "title": "",
+        "options": {
+          "content": "# 🔍 Detailed Metrics\nRay cluster health, training stability, and system resources",
+          "mode": "markdown"
+        }
+      },
+      {
+        "gridPos": { "h": 6, "w": 12, "x": 0, "y": 48 },
+        "id": 21,
+        "type": "timeseries",
+        "title": "Ray Cluster Health",
+        "targets": [
+          {
+            "expr": "ray_cluster_active_nodes",
+            "legendFormat": "Active Nodes",
+            "refId": "A"
+          },
+          {
+            "expr": "ray_cluster_pending_nodes",
+            "legendFormat": "Pending Nodes",
+            "refId": "B"
+          },
+          {
+            "expr": "ray_cluster_failed_nodes",
+            "legendFormat": "Failed Nodes",
+            "refId": "C"
+          },
+          {
+            "expr": "ray_running_jobs",
+            "legendFormat": "Running Jobs",
+            "refId": "D"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "custom": {
+              "drawStyle": "line",
+              "lineWidth": 2,
+              "fillOpacity": 10,
+              "showPoints": "never"
+            },
+            "unit": "short"
+          }
+        }
+      },
+      {
+        "gridPos": { "h": 6, "w": 12, "x": 12, "y": 48 },
+        "id": 22,
+        "type": "timeseries",
+        "title": "System Resources",
+        "targets": [
+          {
+            "expr": "ray_node_cpu_utilization * 100",
+            "legendFormat": "CPU % - {{pod}}",
+            "refId": "A"
+          },
+          {
+            "expr": "ray_node_mem_used / ray_node_mem_total * 100",
+            "legendFormat": "Memory % - {{pod}}",
+            "refId": "B"
+          },
+          {
+            "expr": "node_filesystem_avail_bytes{mountpoint=\"/\"} / node_filesystem_size_bytes{mountpoint=\"/\"} * 100",
+            "legendFormat": "Disk Available %",
+            "refId": "C"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "custom": {
+              "drawStyle": "line",
+              "lineWidth": 2,
+              "fillOpacity": 10,
+              "showPoints": "never"
+            },
+            "unit": "percent",
+            "min": 0,
+            "max": 100
+          }
+        }
+      }
+    ],
+    "templating": {
+      "list": [
+        {
+          "current": {
+            "selected": false,
+            "text": "Prometheus",
+            "value": "Prometheus"
+          },
+          "hide": 0,
+          "includeAll": false,
+          "label": "Data Source",
+          "multi": false,
+          "name": "datasource",
+          "options": [],
+          "query": "prometheus",
+          "refresh": 1,
+          "regex": "",
+          "skipUrlSync": false,
+          "type": "datasource"
+        }
+      ]
+    }
+  },
+  "overwrite": true
+}

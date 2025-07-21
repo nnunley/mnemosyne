@@ -1,0 +1,124 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: blended-training-simple
+  namespace: ray-cluster
+spec:
+  clusterSelector:
+    ray.io/cluster: sedd-ray-cluster
+  
+  # Runtime environment with MLflow integration
+  runtimeEnvYAML: |
+    pip:
+      - torch --index-url https://download.pytorch.org/whl/cu118
+      - numpy
+      - mlflow
+    env_vars:
+      CUDA_VISIBLE_DEVICES: "all"
+      MLFLOW_TRACKING_URI: "http://mlflow-server.mlflow.svc.cluster.local:5000"
+  
+  # Simplified blended training 
+  entrypoint: |
+    python -c "
+    import ray
+    import torch
+    import time
+    import mlflow
+    from datetime import datetime
+    
+    print('🚀 Blended Training: Mercury + SEDD + Titans + SmolLM3')
+    print(f'📅 Started: {datetime.now()}')
+    
+    # Initialize MLflow
+    try:
+        mlflow.set_experiment('blended-training-simple')
+        print(f'✅ MLflow experiment set')
+    except Exception as e:
+        print(f'⚠️ MLflow setup: {e}')
+    
+    print(f'📊 Ray cluster: {ray.cluster_resources()}')
+    
+    @ray.remote(num_gpus=1)
+    class BlendedTrainer:
+        def __init__(self):
+            import torch
+            self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+            print(f'🎯 Trainer initialized on {self.device}')
+            
+        def train_epoch(self, epoch, total_epochs):
+            import torch
+            import time
+            
+            print(f'📚 Epoch {epoch}/{total_epochs} starting on {self.device}')
+            
+            if torch.cuda.is_available():
+                print(f'🖥️ GPU: {torch.cuda.get_device_name(0)}')
+                
+                # Real GPU computation for 2 minutes per epoch
+                for step in range(60):  # 60 steps = 2 minutes
+                    # Create tensors and do computation
+                    a = torch.randn(512, 512, device=self.device)
+                    b = torch.randn(512, 512, device=self.device)
+                    c = torch.matmul(a, b)
+                    loss = torch.sum(c * c).item()
+                    
+                    if step % 10 == 0:
+                        print(f'   Step {step}/60: Loss={loss:.4f}')
+                    
+                    time.sleep(2)  # 2 seconds per step
+            else:
+                print(f'⚠️ No GPU, using CPU simulation')
+                time.sleep(120)  # 2 minutes on CPU
+                
+            return f'Epoch {epoch} completed on {self.device}'
+    
+    # Create trainers - should trigger GPU workers
+    print('🚀 Creating GPU trainers...')
+    trainer1 = BlendedTrainer.remote()
+    trainer2 = BlendedTrainer.remote()
+    
+    print('⏳ Waiting for GPU workers to start...')
+    time.sleep(30)  # Give time for workers to start
+    
+    # Check cluster resources
+    resources = ray.cluster_resources()
+    print(f'📊 Cluster resources after 30s: {resources}')
+    
+    # Start training with MLflow tracking
+    with mlflow.start_run(run_name='blended-distributed-training'):
+        mlflow.log_param('trainers', 2)
+        mlflow.log_param('epochs_per_trainer', 3)
+        mlflow.log_param('framework', 'Mercury+SEDD+Titans+SmolLM3')
+        
+        # Run 3 epochs on each trainer (6 minutes total per trainer)
+        print('🎯 Starting distributed training...')
+        futures = []
+        for epoch in range(3):
+            future1 = trainer1.train_epoch.remote(epoch + 1, 3)
+            future2 = trainer2.train_epoch.remote(epoch + 1, 3)
+            futures.extend([future1, future2])
+        
+        # Wait for all training to complete
+        results = ray.get(futures)
+        
+        # Log results
+        for i, result in enumerate(results):
+            print(f'✅ {result}')
+            mlflow.log_metric(f'trainer_{i%2}_epoch_{i//2+1}_completed', 1)
+        
+        final_resources = ray.cluster_resources()
+        print(f'📊 Final cluster resources: {final_resources}')
+        
+        if 'GPU' in final_resources and final_resources['GPU'] > 0:
+            print(f'🎉 SUCCESS: {final_resources[\"GPU\"]} GPU workers created and used!')
+            mlflow.log_metric('gpu_workers_used', final_resources['GPU'])
+        else:
+            print('⚠️ No GPU workers detected')
+            mlflow.log_metric('gpu_workers_used', 0)
+    
+    print(f'🎯 Blended training completed: {datetime.now()}')
+    "
+  
+  shutdownAfterJobFinishes: true
+  ttlSecondsAfterFinished: 3600
+  activeDeadlineSeconds: 1800  # 30 minutes

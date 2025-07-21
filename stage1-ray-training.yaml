@@ -1,0 +1,82 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: stage1-sedd-training
+  namespace: ray-cluster
+  labels:
+    app: sedd-training
+    stage: "1"
+    version: production
+spec:
+  clusterSelector:
+    ray.io/cluster: sedd-ray-cluster
+  
+  runtimeEnvYAML: |
+    working_dir: "."
+    pip:
+      - torch>=2.0.0
+      - transformers>=4.30.0
+      - datasets>=2.14.0
+      - numpy
+      - tqdm
+      - mlflow
+      - einops
+      - accelerate
+      - pyyaml
+      - wandb
+    env_vars:
+      CUDA_VISIBLE_DEVICES: "all"
+      MLFLOW_TRACKING_URI: "http://<gpu-host>:30500"
+      MLFLOW_S3_ENDPOINT_URL: "http://<gpu-host>:30333"
+      AWS_ACCESS_KEY_ID: "any"
+      AWS_SECRET_ACCESS_KEY: "any"
+      PYTHONPATH: "/home/ray"
+      RAY_ADDRESS: "auto"
+  
+  entrypoint: |
+    cd /home/ray
+    
+    # Copy the project files if needed
+    if [ ! -f "train.py" ]; then
+        echo "📦 Setting up project files..."
+        # In production, this would sync from S3 or git
+        # For now, we'll create a minimal setup
+        mkdir -p src/config src/training src/models src/data configs
+    fi
+    
+    echo "🚀 Starting Stage 1 SEDD Training on Ray Cluster"
+    echo "📅 Started: $(date)"
+    echo "🔥 Checking GPU availability..."
+    python -c "import torch; print(f'PyTorch: {torch.__version__}'); print(f'CUDA: {torch.cuda.is_available()}'); print(f'GPUs: {torch.cuda.device_count()}')"
+    
+    # Run the unified training script in Ray mode
+    echo "🎯 Launching distributed training..."
+    python train.py --mode ray --config configs/stage1_minimal.yaml --steps 1000
+    
+    echo "✅ Stage 1 training completed"
+    echo "📊 Results available at:"
+    echo "   - MLflow: http://<gpu-host>:30500"
+    echo "   - Ray Dashboard: http://<gpu-host>:31011"
+
+  shutdownAfterJobFinishes: true
+  ttlSecondsAfterFinished: 600
+
+  submitterPodTemplate:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: ray-job-submitter
+        image: rayproject/ray:2.47.1-py311-gpu
+        resources:
+          requests:
+            cpu: 1
+            memory: 2Gi
+          limits:
+            cpu: 2
+            memory: 4Gi
+        volumeMounts:
+        - name: code-volume
+          mountPath: /home/ray
+      volumes:
+      - name: code-volume
+        emptyDir: {}

@@ -11,7 +11,7 @@ experiment:
 
 # Ray configuration
 ray:
-  address: "ray://<gpu-host>:30001"  # NodePort for external access
+  address: "ray://<gpu-host>:31010"  # NodePort for external access
   runtime_env:
     working_dir: "."
     pip:
@@ -48,7 +48,7 @@ model:
 # Diffusion configuration
 diffusion:
   timesteps: 1000
-  schedule_type: "uniform"
+  schedule_type: "adaptive"  # Adaptive schedule with sigmoid-like acceleration
   beta_start: 0.0001
   beta_end: 0.02
 
@@ -59,11 +59,16 @@ sedd:
   score_network:
     time_embed_dim: 128
     use_concrete_score: true
+  enhanced_features:
+    use_log_space: true
+    temperature: 1.0
+    weight_scheme: "adaptive"  # Match the diffusion schedule
   sampling:
     method: "tweedie"
     tau_leaping: true
     predictor_steps: 10
     corrector_steps: 0
+    schedule: "adaptive"  # Use adaptive schedule for sampling too
 
 # Training configuration
 training:
@@ -101,9 +106,10 @@ logging:
 
 # Checkpointing
 checkpoint:
+  load_from: "s3://ray-shared/checkpoints/sedd_foundation_v1/latest"
   save_dir: "s3://ray-shared/checkpoints/sedd_exercism_v2"
   s3_bucket: "sedd-checkpoints"
-  s3_endpoint: "http://<gpu-host>:30333"  # SeaweedFS
+  s3_endpoint: "http://<gpu-host>:30333"
   keep_last_n: 5
 
 # Evaluation configuration

@@ -5,7 +5,7 @@ Provides type-safe configuration handling with validation and serialization.
 """
 
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Union
 
 import yaml
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -46,7 +46,7 @@ class DiffusionConfig(BaseModel):
     """Diffusion process configuration."""
 
     timesteps: int = Field(1000, description="Number of diffusion timesteps", ge=1)
-    schedule_type: Literal["linear", "cosine", "exponential"] = Field(
+    schedule_type: Literal["linear", "cosine", "exponential", "adaptive"] = Field(
         "cosine", description="Noise schedule type"
     )
     parameterization: Literal["x0", "eps", "v"] = Field(
@@ -236,6 +236,71 @@ class CheckpointConfig(BaseModel):
         return Path(v) if v and isinstance(v, str) else v
 
 
+class DataSourceConfig(BaseModel):
+    """Configuration for a single data source in a training stage."""
+
+    name: str = Field(..., description="Dataset name or path")
+    weight: float = Field(..., description="Weight in the data mixture", ge=0.0, le=1.0)
+    type: str = Field(..., description="Data type (web, code, math, reasoning, etc.)")
+
+
+class StageHyperparameters(BaseModel):
+    """Hyperparameters for a training stage."""
+
+    batch_size: int = Field(8, description="Batch size for this stage", ge=1)
+    learning_rate: float = Field(5e-4, description="Learning rate for this stage", gt=0.0)
+    max_steps: int = Field(10000, description="Maximum training steps", ge=1)
+    gradient_accumulation_steps: int = Field(4, description="Gradient accumulation steps", ge=1)
+    context_length: int = Field(2048, description="Context length for this stage", ge=1)
+
+
+class StageOptimizations(BaseModel):
+    """Optimizations for a training stage."""
+
+    use_gqa: bool = Field(True, description="Use Grouped Query Attention")
+    gradient_checkpointing: bool = Field(True, description="Use gradient checkpointing")
+
+
+class TrainingStageConfig(BaseModel):
+    """Configuration for a single training stage."""
+
+    name: str = Field(..., description="Stage name")
+    description: str = Field(..., description="Stage description")
+    duration_tokens: Optional[int] = Field(None, description="Number of tokens to train on")
+    data_sources: List[DataSourceConfig] = Field(default_factory=list, description="Data sources")
+    hyperparameters: StageHyperparameters = Field(default_factory=StageHyperparameters)
+    optimizations: StageOptimizations = Field(default_factory=StageOptimizations)
+    special_features: List[str] = Field(
+        default_factory=list, description="Special features for this stage"
+    )
+
+
+class MergePeriodConfig(BaseModel):
+    """Configuration for a constant learning rate period."""
+
+    start_step: int = Field(..., description="Start step for constant LR period", ge=0)
+    end_step: int = Field(..., description="End step for constant LR period", ge=0)
+    lr: float = Field(..., description="Learning rate for this period", gt=0.0)
+
+
+class MergeScheduleConfig(BaseModel):
+    """Configuration for checkpoint merging schedule."""
+
+    merge_at_step: int = Field(..., description="Step to perform merge", ge=0)
+    merge_weights: List[float] = Field(..., description="Weights for merging checkpoints")
+
+
+class ModelMergingConfig(BaseModel):
+    """Configuration for ByteDance-style model merging."""
+
+    enabled: bool = Field(True, description="Enable model merging")
+    strategy: str = Field("bytedance_pma", description="Merging strategy")
+    constant_lr_periods: List[MergePeriodConfig] = Field(default_factory=list)
+    merge_schedule: List[MergeScheduleConfig] = Field(default_factory=list)
+    ema_decay: float = Field(0.9999, description="EMA decay for stability", ge=0.0, le=1.0)
+    recovery: Dict[str, Any] = Field(default_factory=dict, description="Recovery configuration")
+
+
 class TrainingConfigComplete(BaseModel):
     """Complete training configuration."""
 
@@ -249,6 +314,17 @@ class TrainingConfigComplete(BaseModel):
     ray: RayConfig
     logging: LoggingConfig
     checkpoint: CheckpointConfig
+
+    # Optional multi-stage training configuration
+    training_stages: Optional[Dict[str, TrainingStageConfig]] = Field(
+        None, description="Multi-stage training configuration"
+    )
+    model_merging: Optional[ModelMergingConfig] = Field(
+        None, description="Model merging configuration"
+    )
+
+    # Allow extra fields for flexibility
+    model_config = {"extra": "allow"}
 
     @classmethod
     def from_yaml(cls, path: Path) -> "TrainingConfigComplete":

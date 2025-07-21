@@ -1,0 +1,23 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: download-datasets-shell
+  namespace: ray-cluster
+spec:
+  clusterSelector:
+    ray.io/cluster: sedd-ray-cluster-deps
+  submissionMode: K8sJobMode
+  entrypoint: |
+    echo "🚀 Dataset Download Test" && \
+    export HF_TOKEN="<HF_TOKEN>" && \
+    export PYTHONPATH=/home/ray:/home/ray/src:$PYTHONPATH && \
+    echo "📊 Testing dataset access..." && \
+    python3 -c "from datasets import load_dataset; print('Testing...'); ds = load_dataset('imdb', split='train[:10]'); print(f'✅ Downloaded {len(ds)} samples')" && \
+    echo "📁 Creating dataset directory..." && \
+    mkdir -p /fast/datasets/smollm3/test && \
+    echo "✅ Done!"
+  runtimeEnvYAML: |
+    env_vars:
+      HF_TOKEN: "<HF_TOKEN>"
+      PYTHONPATH: "/home/ray:/home/ray/src"
+  ttlSecondsAfterFinished: 1800

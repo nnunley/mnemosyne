@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: docker-registry-config
+  namespace: builds
+data:
+  config.json: |
+    {
+      "auths": {
+        "as6604t-b9cb.local:5100": {
+          "auth": ""
+        }
+      }
+    }

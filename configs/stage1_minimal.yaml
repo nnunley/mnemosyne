@@ -1,0 +1,168 @@
+# Stage 1 Minimal Configuration Template
+# Uses existing implementations with minimal changes
+# Environment variables are filled in by train.py
+
+experiment:
+  name: "stage1_sedd_cluster"
+  tags:
+    - "sedd"
+    - "stage1"
+    - "foundation"
+    - "cluster"
+
+# Ray configuration
+ray:
+  address: "auto"  # Will auto-detect when running in Ray cluster
+  runtime_env:
+    working_dir: "."
+    pip:
+      - torch>=2.0.0
+      - transformers>=4.30.0
+      - datasets>=2.14.0
+      - numpy
+      - tqdm
+      - mlflow
+      - einops
+
+# Dataset - Using SmolLM as requested by user
+dataset:
+  name: "smollm"  # Prioritizing SmolLM over Exercism
+
+  # SmolLM dataset configuration
+  dataset_path: "HuggingFaceFW/fineweb-edu"
+  split: "train"
+  streaming: true
+  max_samples: 10000
+
+  max_length: 2048
+  min_length: 20
+  tokenizer: "gpt2"
+  vocab_size: 50257
+  cache_dir: "s3://sedd-checkpoints/cache"
+  num_workers: 8
+
+# Model - Using existing SEDDModel implementation
+model:
+  type: "sedd"
+  vocab_size: 50257  # GPT-2 vocab
+  hidden_size: 1024  # Medium size for our GPUs
+  num_layers: 24
+  num_heads: 16
+  intermediate_size: 4096
+  dropout: 0.1
+
+  # SEDD-specific config
+  graph_type: "uniform"  # Start with uniform transitions
+  schedule_type: "cosine"
+  num_timesteps: 1000
+
+  # Memory features (Titans-inspired, but using existing code)
+  max_seq_len: 8192  # Can handle long contexts
+  use_memory_preconditioning: False  # Enable in Stage 2
+
+# Diffusion configuration
+diffusion:
+  timesteps: 1000
+  schedule_type: "cosine"
+  beta_start: 0.0001
+  beta_end: 0.02
+
+# SEDD configuration
+sedd:
+  loss_type: "score_entropy"
+  parameterization: "ratio"
+  score_network:
+    time_embed_dim: 128
+    use_concrete_score: true
+  enhanced_features:
+    use_log_space: true
+    temperature: 1.0
+    weight_scheme: "adaptive"
+  sampling:
+    method: "tweedie"
+    tau_leaping: true
+    predictor_steps: 10
+    corrector_steps: 0
+    schedule: "cosine"
+
+# Training configuration
+training:
+  # Basic settings
+  batch_size: 4  # Per GPU
+  gradient_accumulation_steps: 4  # Effective batch = 32
+  learning_rate: 0.0005
+  warmup_steps: 2000
+  max_steps: 1000  # ~50K steps for Stage 1
+  gradient_clip: 1.0
+  weight_decay: 0.1
+
+  # Optimizer
+  optimizer: "adamw"
+  adam_beta1: 0.9
+  adam_beta2: 0.95
+  adam_epsilon: 1e-08
+
+  # Mixed precision
+  fp16: False
+  gradient_checkpointing: True
+
+  # Logging
+  log_every: 100
+  eval_every: 1000
+  save_every: 5000
+
+  # Scheduler
+  lr_scheduler_type: "cosine"
+  lr_min: 1e-06
+
+# Distributed training
+distributed:
+  strategy: "ray"
+  num_workers: 1  # Use both GPUs
+  use_gpu: True
+  resources_per_worker:
+    CPU: 7
+    GPU: 1
+
+# Logging
+logging:
+  mlflow:
+    tracking_uri: "http://<gpu-host>:30500"
+    experiment_name: "stage1_sedd_foundation"
+  aim:
+    repo: "aim://<gpu-host>:30480"
+    experiment: "stage1_sedd_foundation"
+  wandb:
+    project: "stage1-sedd"
+    entity: null
+
+# Checkpointing
+checkpoint:
+  save_dir: "s3://sedd-checkpoints/stage1_smollm"
+  s3_bucket: "sedd-checkpoints"
+  s3_endpoint: "http://<gpu-host>:30333"
+  keep_last_n: 3
+
+  # Resume training
+  resume_from: null
+
+# Evaluation
+evaluation:
+  compute_perplexity: True
+  compute_bleu: False  # Skip for Stage 1
+  compute_mauve: True
+  infilling_test: True  # SEDD excels at this
+  generation_samples: 5
+  temperature: 0.8
+  top_p: 0.95
+
+# Stage 1 specific notes
+notes:
+  - "Stage 1 uses existing SEDD implementation from src/models/sedd_model.py"
+  - "Mercury parallel generation is already implemented in src/models/mercury.py"
+  - "Titans memory exists in src/models/mnemosyne_memory_integrated.py"
+  - "This config focuses on getting foundation training running with what we have"
+  - "Stage 2 will enable memory modules and more advanced features"
+  - "Stage 3 will add instruction tuning and alignment"
+  - "Environment: cluster"
+  - "Deployed at: 2025-07-21T12:58:34.196355"

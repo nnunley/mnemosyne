@@ -1,0 +1,37 @@
+apiVersion: ray.io/v1alpha1
+kind: RayJob
+metadata:
+  name: sedd-stage1-training-job
+  namespace: ray-cluster
+spec:
+  clusterSelector:
+    ray.io/cluster: sedd-ray-cluster
+  
+  submissionMode: K8sJobMode
+  
+  # Upload the entire working directory
+  entrypoint: python train.py --mode=ray --config=configs/sedd_stage1_test.yaml
+  
+  runtimeEnvYAML: |
+    working_dir: "/home/ray/workspace"
+    pip:
+      - torch>=2.0.0
+      - transformers>=4.30.0
+      - datasets>=2.14.0
+      - numpy
+      - tqdm
+      - mlflow>=2.9.0
+      - einops
+      - scipy
+      - omegaconf
+      - pydantic
+    env_vars:
+      PYTHONUNBUFFERED: "1"
+      MLFLOW_TRACKING_URI: "http://mlflow-server.mlflow.svc.cluster.local:5000"
+      MLFLOW_S3_ENDPOINT_URL: "http://seaweedfs-s3.seaweedfs.svc.cluster.local:8333"
+      AWS_ACCESS_KEY_ID: "any"
+      AWS_SECRET_ACCESS_KEY: "any"
+      RAY_ADDRESS: "ray://sedd-ray-cluster-head-svc:10001"
+  
+  shutdownAfterJobFinishes: false
+  ttlSecondsAfterFinished: 3600

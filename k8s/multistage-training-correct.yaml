@@ -1,0 +1,32 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: multistage-training-TIMESTAMP
+  namespace: ray-cluster
+  labels:
+    app: sedd-training
+    experiment: multistage-smollm3
+spec:
+  clusterSelector:
+    ray.io/cluster: sedd-ray-cluster-deps
+  entrypoint: |
+    echo "🚀 Multi-Stage SmolLM3 Training with SEDD + Mercury + Titans"
+    echo "============================================================="
+    echo "✅ Using existing Ray cluster: sedd-ray-cluster-deps"
+    echo "✅ Multi-stage trainer with automatic progression"
+    echo "✅ Stage 1 → 2 → 3 with checkpoint loading"
+    echo "✅ Mercury parallel generation in Stage 3"
+    echo ""
+    echo "📚 Training Stages:"
+    echo "  Stage 1: Foundation - Basic pretraining"
+    echo "  Stage 2: Refinement - Higher quality data"  
+    echo "  Stage 3: Specialization - Synthetic + reasoning data"
+    echo ""
+    echo "🎯 Starting multi-stage training..."
+    echo ""
+    
+    cd /home/ray
+    export PYTHONPATH=/home/ray:$PYTHONPATH
+    python train.py --mode=ray --config=configs/stage1_smollm_schedule.yaml.j2 --environment=cluster --steps=1000
+  shutdownAfterJobFinishes: false
+  ttlSecondsAfterFinished: 3600

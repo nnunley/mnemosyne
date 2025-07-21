@@ -1,0 +1,348 @@
+{
+  "dashboard": {
+    "id": null,
+    "title": "KubeRay Comprehensive Monitoring",
+    "description": "Complete KubeRay cluster monitoring with metrics, performance, and resource utilization",
+    "tags": ["ray", "kuberay", "cluster", "ml", "training"],
+    "timezone": "browser",
+    "schemaVersion": 27,
+    "version": 1,
+    "time": {
+      "from": "now-30m",
+      "to": "now"
+    },
+    "refresh": "5s",
+    "panels": [
+      {
+        "id": 1,
+        "title": "Ray Cluster Health",
+        "type": "stat",
+        "targets": [
+          {
+            "expr": "count(up{job=\"ray-head\"} == 1)",
+            "legendFormat": "Active Clusters",
+            "refId": "A"
+          },
+          {
+            "expr": "sum(ray_cluster_active_nodes)",
+            "legendFormat": "Total Active Nodes", 
+            "refId": "B"
+          },
+          {
+            "expr": "sum(ray_running_jobs)",
+            "legendFormat": "Running Jobs",
+            "refId": "C"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "palette-classic"
+            },
+            "unit": "short"
+          }
+        },
+        "gridPos": {
+          "h": 6,
+          "w": 8,
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": 2,
+        "title": "GPU Utilization",
+        "type": "gauge",
+        "targets": [
+          {
+            "expr": "avg(ray_node_gpus_utilization) by (ray_cluster)",
+            "legendFormat": "{{ray_cluster}}",
+            "refId": "A"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "min": 0,
+            "max": 100,
+            "unit": "percent",
+            "thresholds": {
+              "steps": [
+                {"color": "green", "value": null},
+                {"color": "yellow", "value": 60},
+                {"color": "red", "value": 80}
+              ]
+            }
+          }
+        },
+        "gridPos": {
+          "h": 6,
+          "w": 8,
+          "x": 8,
+          "y": 0
+        }
+      },
+      {
+        "id": 3,
+        "title": "Memory Usage",
+        "type": "gauge",
+        "targets": [
+          {
+            "expr": "100 * (sum(ray_node_mem_used) by (ray_cluster) / sum(ray_node_mem_total) by (ray_cluster))",
+            "legendFormat": "{{ray_cluster}}",
+            "refId": "A"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "min": 0,
+            "max": 100,
+            "unit": "percent",
+            "thresholds": {
+              "steps": [
+                {"color": "green", "value": null},
+                {"color": "yellow", "value": 70},
+                {"color": "red", "value": 90}
+              ]
+            }
+          }
+        },
+        "gridPos": {
+          "h": 6,
+          "w": 8,
+          "x": 16,
+          "y": 0
+        }
+      },
+      {
+        "id": 4,
+        "title": "Ray Clusters Overview",
+        "type": "table",
+        "targets": [
+          {
+            "expr": "ray_cluster_active_nodes",
+            "legendFormat": "{{ray_cluster}}",
+            "refId": "A",
+            "format": "table",
+            "instant": true
+          }
+        ],
+        "transformations": [
+          {
+            "id": "organize",
+            "options": {
+              "excludeByName": {
+                "Time": true,
+                "__name__": true,
+                "instance": true,
+                "job": true,
+                "kubernetes_namespace": true,
+                "kubernetes_pod_name": true
+              },
+              "renameByName": {
+                "ray_cluster": "Cluster Name",
+                "SessionName": "Session",
+                "Version": "Ray Version",
+                "node_type": "Node Type",
+                "Value": "Active Nodes"
+              }
+            }
+          }
+        ],
+        "gridPos": {
+          "h": 8,
+          "w": 24,
+          "x": 0,
+          "y": 6
+        }
+      },
+      {
+        "id": 5,
+        "title": "CPU Utilization by Cluster",
+        "type": "timeseries",
+        "targets": [
+          {
+            "expr": "avg(ray_node_cpu_utilization) by (ray_cluster)",
+            "legendFormat": "{{ray_cluster}}",
+            "refId": "A"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "percent",
+            "min": 0,
+            "max": 100
+          }
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 0,
+          "y": 14
+        }
+      },
+      {
+        "id": 6,
+        "title": "Task Scheduling Performance",
+        "type": "timeseries",
+        "targets": [
+          {
+            "expr": "sum(rate(ray_scheduler_tasks[5m])) by (ray_cluster)",
+            "legendFormat": "Tasks Scheduled/sec - {{ray_cluster}}",
+            "refId": "A"
+          },
+          {
+            "expr": "sum(ray_scheduler_unscheduleable_tasks) by (ray_cluster)",
+            "legendFormat": "Unscheduleable Tasks - {{ray_cluster}}",
+            "refId": "B"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "short"
+          }
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 12,
+          "y": 14
+        }
+      },
+      {
+        "id": 7,
+        "title": "Object Store Usage",
+        "type": "timeseries",
+        "targets": [
+          {
+            "expr": "ray_object_store_used_memory / ray_object_store_available_memory * 100",
+            "legendFormat": "Object Store Usage % - {{ray_cluster}}",
+            "refId": "A"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "percent",
+            "min": 0,
+            "max": 100
+          }
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 0,
+          "y": 22
+        }
+      },
+      {
+        "id": 8,
+        "title": "Running Actors and Tasks",
+        "type": "timeseries", 
+        "targets": [
+          {
+            "expr": "sum(ray_actors) by (ray_cluster)",
+            "legendFormat": "Actors - {{ray_cluster}}",
+            "refId": "A"
+          },
+          {
+            "expr": "sum(ray_tasks) by (ray_cluster)",
+            "legendFormat": "Tasks - {{ray_cluster}}",
+            "refId": "B"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "short"
+          }
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 12,
+          "y": 22
+        }
+      },
+      {
+        "id": 9,
+        "title": "Job Completion Rate",
+        "type": "stat",
+        "targets": [
+          {
+            "expr": "sum(increase(ray_finished_jobs_total[5m])) by (ray_cluster)",
+            "legendFormat": "Jobs Completed (5m)",
+            "refId": "A"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "short",
+            "color": {
+              "mode": "palette-classic"
+            }
+          }
+        },
+        "gridPos": {
+          "h": 6,
+          "w": 8,
+          "x": 0,
+          "y": 30
+        }
+      },
+      {
+        "id": 10,
+        "title": "Network I/O",
+        "type": "timeseries",
+        "targets": [
+          {
+            "expr": "sum(rate(ray_node_network_received[5m])) by (ray_cluster)",
+            "legendFormat": "Network Received - {{ray_cluster}}",
+            "refId": "A"
+          },
+          {
+            "expr": "sum(rate(ray_node_network_sent[5m])) by (ray_cluster)",
+            "legendFormat": "Network Sent - {{ray_cluster}}",
+            "refId": "B"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "Bps"
+          }
+        },
+        "gridPos": {
+          "h": 6,
+          "w": 8,
+          "x": 8,
+          "y": 30
+        }
+      },
+      {
+        "id": 11,
+        "title": "Disk I/O",
+        "type": "timeseries",
+        "targets": [
+          {
+            "expr": "sum(rate(ray_node_disk_io_read[5m])) by (ray_cluster)",
+            "legendFormat": "Disk Read - {{ray_cluster}}",
+            "refId": "A"
+          },
+          {
+            "expr": "sum(rate(ray_node_disk_io_write[5m])) by (ray_cluster)",
+            "legendFormat": "Disk Write - {{ray_cluster}}",
+            "refId": "B"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "Bps"
+          }
+        },
+        "gridPos": {
+          "h": 6,
+          "w": 8,
+          "x": 16,
+          "y": 30
+        }
+      }
+    ]
+  }
+}

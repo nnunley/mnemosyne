@@ -1,0 +1,15 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: test-gpu-simple
+  namespace: ray-cluster
+spec:
+  clusterSelector:
+    ray.io/cluster: sedd-ray-cluster-deps
+  submissionMode: K8sJobMode
+  entrypoint: |
+    python -c "import ray; ray.init(); print('Ray initialized'); import torch; print('CUDA:', torch.cuda.is_available()); print('Devices:', torch.cuda.device_count() if torch.cuda.is_available() else 0)"
+  runtimeEnvYAML: |
+    env_vars:
+      CUDA_VISIBLE_DEVICES: "0"
+  ttlSecondsAfterFinished: 600

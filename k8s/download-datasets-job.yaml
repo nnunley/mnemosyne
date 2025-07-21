@@ -1,0 +1,143 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: download-smollm3-datasets
+  namespace: ray-cluster
+  labels:
+    app: dataset-download
+    type: preparation
+spec:
+  template:
+    metadata:
+      labels:
+        app: dataset-download
+    spec:
+      containers:
+      - name: downloader
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          echo "🚀 SmolLM3 Dataset Download Job"
+          echo "==============================="
+          echo "📅 $(date)"
+          echo ""
+          
+          # Set environment variables
+          export HF_TOKEN="<HF_TOKEN>"
+          export HF_HOME="/fast/huggingface"
+          export HF_DATASETS_CACHE="/fast/hf_cache"
+          export TRANSFORMERS_CACHE="/fast/transformers_cache"
+          
+          # Create directories
+          mkdir -p /fast/datasets/smollm3
+          mkdir -p /fast/huggingface
+          mkdir -p /fast/hf_cache
+          mkdir -p /fast/transformers_cache
+          
+          # Install datasets library if needed
+          pip install datasets transformers tokenizers
+          
+          # Create download script
+          cat > /tmp/download_datasets.py << 'EOF'
+          import os
+          import logging
+          from datasets import load_dataset
+          from pathlib import Path
+          
+          logging.basicConfig(level=logging.INFO)
+          logger = logging.getLogger(__name__)
+          
+          HF_TOKEN = os.environ.get('HF_TOKEN')
+          BASE_DIR = Path("/fast/datasets/smollm3")
+          
+          # Test with a few key datasets first
+          test_datasets = [
+              ("HuggingFaceFW/fineweb-edu", None, 1000),
+              ("bigcode/the-stack-v2-dedup", "Python", 500),
+              ("HuggingFaceTB/finemath", None, 500),
+          ]
+          
+          logger.info(f"🔑 Using token: {HF_TOKEN[:10]}...")
+          logger.info(f"📁 Base directory: {BASE_DIR}")
+          
+          for dataset_path, config, num_samples in test_datasets:
+              try:
+                  logger.info(f"\n📥 Downloading {dataset_path}...")
+                  
+                  # Create clean name for directory
+                  dataset_name = dataset_path.replace("/", "_")
+                  dataset_dir = BASE_DIR / dataset_name
+                  dataset_dir.mkdir(parents=True, exist_ok=True)
+                  
+                  # Load dataset
+                  if config:
+                      dataset = load_dataset(
+                          dataset_path,
+                          config,
+                          split=f"train[:{num_samples}]",
+                          token=HF_TOKEN
+                      )
+                  else:
+                      dataset = load_dataset(
+                          dataset_path,
+                          split=f"train[:{num_samples}]",
+                          token=HF_TOKEN
+                      )
+                  
+                  # Save to disk
+                  save_path = dataset_dir / "data"
+                  dataset.save_to_disk(str(save_path))
+                  
+                  logger.info(f"✅ Saved {len(dataset)} samples to {save_path}")
+                  
+                  # Show sample
+                  if len(dataset) > 0:
+                      sample = dataset[0]
+                      logger.info(f"   Keys: {list(sample.keys())}")
+                      
+              except Exception as e:
+                  logger.error(f"❌ Failed to download {dataset_path}: {e}")
+          
+          logger.info("\n✅ Download job complete!")
+          logger.info("📊 Checking downloaded datasets:")
+          os.system("du -sh /fast/datasets/smollm3/*")
+          EOF
+          
+          # Run download script
+          python /tmp/download_datasets.py
+          
+          echo ""
+          echo "📁 Final dataset directory:"
+          ls -la /fast/datasets/smollm3/
+          
+          echo ""
+          echo "💾 Disk usage:"
+          df -h /fast
+          
+          echo ""
+          echo "✅ Dataset download job completed!"
+          
+        env:
+        - name: HF_TOKEN
+          value: "<HF_TOKEN>"
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        volumeMounts:
+        - name: fast-storage
+          mountPath: /fast
+        resources:
+          requests:
+            memory: "4Gi"
+            cpu: "1"
+          limits:
+            memory: "8Gi"
+            cpu: "2"
+      volumes:
+      - name: fast-storage
+        hostPath:
+          path: /fast
+          type: Directory
+      restartPolicy: OnFailure
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 3600  # Clean up after 1 hour

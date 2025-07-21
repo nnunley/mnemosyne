@@ -1,0 +1,25 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: download-datasets-final
+  namespace: ray-cluster
+spec:
+  clusterSelector:
+    ray.io/cluster: sedd-ray-cluster-deps
+  submissionMode: K8sJobMode
+  entrypoint: |
+    echo "🚀 SmolLM3 Dataset Download" && \
+    export HF_TOKEN="<HF_TOKEN>" && \
+    mkdir -p /fast/datasets/smollm3/fineweb-edu && \
+    mkdir -p /fast/datasets/smollm3/cosmopedia && \
+    echo "📥 Downloading fineweb-edu..." && \
+    python3 -c "from datasets import load_dataset; ds=load_dataset('HuggingFaceFW/fineweb-edu','sample-10BT',split='train[:5000]',token='$HF_TOKEN'); ds.save_to_disk('/fast/datasets/smollm3/fineweb-edu'); print(f'✅ Saved {len(ds)} samples')" && \
+    echo "📥 Downloading cosmopedia..." && \
+    python3 -c "from datasets import load_dataset; ds=load_dataset('HuggingFaceTB/cosmopedia-v2',split='train[:2000]',token='$HF_TOKEN'); ds.save_to_disk('/fast/datasets/smollm3/cosmopedia'); print(f'✅ Saved {len(ds)} samples')" && \
+    echo "📊 Results:" && \
+    ls -la /fast/datasets/smollm3/ && \
+    echo "✅ Done!"
+  runtimeEnvYAML: |
+    env_vars:
+      HF_TOKEN: "<HF_TOKEN>"
+  ttlSecondsAfterFinished: 3600

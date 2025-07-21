@@ -1,0 +1,24 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: kuberay-system
+
+# Install KubeRay operator from official manifests
+resources:
+- https://github.com/ray-project/kuberay/releases/download/v1.0.0/kuberay-operator.yaml
+
+# Patch the operator deployment for our environment
+patches:
+- target:
+    kind: Deployment
+    name: kuberay-operator
+  patch: |-
+    - op: replace
+      path: /spec/template/spec/containers/0/resources
+      value:
+        limits:
+          cpu: 1000m
+          memory: 1Gi
+        requests:
+          cpu: 100m
+          memory: 256Mi

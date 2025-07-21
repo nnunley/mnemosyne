@@ -1,0 +1,210 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: smollm3-stable-training
+  namespace: ray-cluster
+spec:
+  clusterSelector:
+    ray.io/cluster: sedd-ray-cluster-deps
+  submissionMode: K8sJobMode
+  entrypoint: |
+    cd /tmp && \
+    cat > train_stable.py << 'EOF'
+#!/usr/bin/env python3
+"""SmolLM3 Stable Training with improved numerical stability"""
+
+import os
+import sys
+import logging
+import ray
+import torch
+import torch.nn as nn
+from pathlib import Path
+from datasets import load_from_disk
+from transformers import AutoTokenizer, AutoModelForCausalLM
+
+# Setup logging
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(message)s')
+logger = logging.getLogger()
+
+# Initialize Ray
+ray.init()
+logger.info(f"Ray initialized. Resources: {ray.available_resources()}")
+
+@ray.remote(num_gpus=1)
+def train_smollm3_stable():
+    # Check GPU
+    device = 'cuda' if torch.cuda.is_available() else 'cpu'
+    logger.info(f"Device: {device}")
+    if torch.cuda.is_available():
+        logger.info(f"GPU: {torch.cuda.get_device_name(0)}")
+        logger.info(f"Memory: {torch.cuda.get_device_properties(0).total_memory / 1e9:.1f} GB")
+    
+    # Load datasets
+    dataset_dir = Path('/fast/datasets/smollm3')
+    fineweb = load_from_disk(str(dataset_dir / 'fineweb-edu'))
+    cosmopedia = load_from_disk(str(dataset_dir / 'cosmopedia-v2'))
+    logger.info(f"Loaded {len(fineweb)} + {len(cosmopedia)} samples")
+    
+    # Initialize model with better stability
+    model_name = "HuggingFaceTB/SmolLM2-135M"
+    tokenizer = AutoTokenizer.from_pretrained(model_name)
+    tokenizer.pad_token = tokenizer.eos_token
+    
+    # Use float32 for better stability
+    model = AutoModelForCausalLM.from_pretrained(
+        model_name,
+        torch_dtype=torch.float32  # Always use fp32 for stability
+    ).to(device)
+    
+    logger.info(f"Model: {sum(p.numel() for p in model.parameters())/1e6:.1f}M params")
+    
+    # Training config with improved stability
+    batch_size = 4  # Smaller batch size
+    learning_rate = 5e-5  # Lower learning rate
+    num_steps = 100
+    gradient_accumulation_steps = 8  # More accumulation for effective batch size
+    max_grad_norm = 1.0  # Gradient clipping
+    warmup_steps = 10
+    
+    # Optimizer with weight decay
+    optimizer = torch.optim.AdamW(
+        model.parameters(), 
+        lr=learning_rate,
+        weight_decay=0.01,
+        eps=1e-8
+    )
+    
+    # Learning rate scheduler
+    def get_lr(step):
+        if step < warmup_steps:
+            return (step + 1) / warmup_steps
+        return 1.0
+    
+    scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, get_lr)
+    
+    model.train()
+    
+    total_loss = 0.0
+    valid_steps = 0
+    
+    # Training loop with better error handling
+    logger.info("Starting stable training...")
+    for step in range(num_steps):
+        try:
+            # Alternate between datasets
+            dataset = fineweb if step % 2 == 0 else cosmopedia
+            batch_idx = (step * batch_size) % len(dataset)
+            
+            # Prepare batch
+            texts = []
+            for i in range(batch_size):
+                idx = (batch_idx + i) % len(dataset)
+                text = dataset[idx]['text'][:512]
+                if text.strip():  # Skip empty texts
+                    texts.append(text)
+            
+            if not texts:
+                logger.warning(f"Step {step}: Empty batch, skipping")
+                continue
+                
+            # Tokenize with proper handling
+            inputs = tokenizer(
+                texts,
+                return_tensors='pt',
+                truncation=True,
+                padding=True,
+                max_length=256,
+                return_attention_mask=True
+            )
+            
+            # Move to device
+            inputs = {k: v.to(device) for k, v in inputs.items()}
+            
+            # Forward pass with mixed precision disabled
+            with torch.cuda.amp.autocast(enabled=False):  # Disable autocast
+                outputs = model(**inputs, labels=inputs['input_ids'])
+                loss = outputs.loss / gradient_accumulation_steps
+            
+            # Check for NaN
+            if torch.isnan(loss) or torch.isinf(loss):
+                logger.warning(f"Step {step}: NaN/Inf loss detected, skipping")
+                optimizer.zero_grad()
+                continue
+            
+            # Backward pass
+            loss.backward()
+            
+            # Gradient clipping and optimizer step
+            if (step + 1) % gradient_accumulation_steps == 0:
+                # Clip gradients
+                torch.nn.utils.clip_grad_norm_(model.parameters(), max_grad_norm)
+                
+                # Check gradient health
+                total_norm = 0
+                for p in model.parameters():
+                    if p.grad is not None:
+                        param_norm = p.grad.data.norm(2)
+                        total_norm += param_norm.item() ** 2
+                total_norm = total_norm ** 0.5
+                
+                if total_norm > 100:
+                    logger.warning(f"Step {step}: Large gradient norm {total_norm:.2f}")
+                
+                optimizer.step()
+                scheduler.step()
+                optimizer.zero_grad()
+            
+            # Track loss
+            loss_value = loss.item() * gradient_accumulation_steps
+            if not (torch.isnan(torch.tensor(loss_value)) or torch.isinf(torch.tensor(loss_value))):
+                total_loss += loss_value
+                valid_steps += 1
+            
+            # Logging
+            if step % 10 == 0 and valid_steps > 0:
+                avg_loss = total_loss / valid_steps
+                current_lr = scheduler.get_last_lr()[0]
+                logger.info(f"Step {step}: Loss = {loss_value:.4f}, Avg = {avg_loss:.4f}, LR = {current_lr:.2e}")
+                
+        except Exception as e:
+            logger.error(f"Step {step}: Error - {str(e)}")
+            continue
+    
+    # Final stats
+    if valid_steps > 0:
+        final_loss = total_loss / valid_steps
+        logger.info(f"Training completed! Final avg loss: {final_loss:.4f} over {valid_steps} valid steps")
+    else:
+        final_loss = float('inf')
+        logger.error("No valid training steps completed!")
+    
+    return {
+        'status': 'success' if valid_steps > 0 else 'failed',
+        'device': device,
+        'gpu_name': torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'No GPU',
+        'final_loss': final_loss,
+        'valid_steps': valid_steps,
+        'total_steps': num_steps,
+        'model_params': sum(p.numel() for p in model.parameters())
+    }
+
+# Run training
+logger.info("Submitting stable training to GPU worker...")
+result = ray.get(train_smollm3_stable.remote())
+logger.info(f"Results: {result}")
+ray.shutdown()
+EOF
+    echo "🚀 Starting SmolLM3 Stable Training" && \
+    echo "📊 Available datasets:" && \
+    ls -la /fast/datasets/smollm3/ && \
+    echo "" && \
+    python train_stable.py
+  runtimeEnvYAML: |
+    env_vars:
+      HF_TOKEN: "<HF_TOKEN>"
+      HF_HOME: "/fast/huggingface"
+      HF_DATASETS_CACHE: "/fast/hf_cache"
+      TRANSFORMERS_CACHE: "/fast/transformers_cache"
+      TOKENIZERS_PARALLELISM: "false"
+  ttlSecondsAfterFinished: 3600

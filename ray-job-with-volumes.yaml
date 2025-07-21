@@ -1,0 +1,124 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: ray-job-with-volumes
+  namespace: ray-cluster
+spec:
+  clusterSelector:
+    ray.io/cluster: sedd-ray-cluster
+  
+  # Configure volumes explicitly to access shared dependencies
+  headGroupSpec:
+    template:
+      spec:
+        containers:
+        - name: ray-head
+          volumeMounts:
+          - mountPath: /fast
+            name: fast-storage
+        volumes:
+        - name: fast-storage
+          hostPath:
+            path: /fast
+            type: Directory
+  
+  # Use runtime environment for dependencies
+  runtimeEnvYAML: |
+    env_vars:
+      PYTHONUSERBASE: "/fast/ray-pip-cache"
+      PIP_CACHE_DIR: "/fast/ray-pip-cache/pip"
+      PATH: "/fast/ray-pip-cache/bin:$PATH"
+      PYTHONPATH: "/fast/ray-pip-cache/lib/python3.11/site-packages:$PYTHONPATH"
+  
+  # Training with shared dependencies
+  entrypoint: |
+    echo "🚀 Ray Job with Shared Volumes Test"
+    echo "📅 Started: $(date)"
+    
+    # Check if fast mount is available
+    echo "🔍 Checking /fast mount:"
+    if [ -d "/fast" ]; then
+        echo "   ✅ /fast directory exists"
+        ls -la /fast/
+    else
+        echo "   ❌ /fast directory not found"
+    fi
+    
+    # Check if dependencies are available
+    echo "🔍 Checking dependencies:"
+    if [ -d "/fast/ray-pip-cache/lib/python3.11/site-packages/torch" ]; then
+        echo "   ✅ PyTorch found in shared cache"
+    else
+        echo "   ❌ PyTorch not found, installing..."
+        pip install --quiet torch --index-url https://download.pytorch.org/whl/cu118
+    fi
+    
+    cat << 'EOF' > /tmp/shared_volume_test.py
+    import sys
+    
+    # Add shared packages to path
+    sys.path.insert(0, '/fast/ray-pip-cache/lib/python3.11/site-packages')
+    
+    print('🔍 Testing shared volume dependencies:')
+    
+    try:
+        import torch
+        print(f'   ✅ PyTorch imported: {torch.__version__}')
+        print(f'   ✅ CUDA available: {torch.cuda.is_available()}')
+    except ImportError as e:
+        print(f'   ❌ PyTorch import failed: {e}')
+    
+    # Test Ray integration
+    import ray
+    print(f'   ✅ Ray available: {ray.__version__}')
+    print(f'   ✅ Ray initialized: {ray.is_initialized()}')
+    
+    # Simple training test if torch works
+    try:
+        import torch
+        from torch import nn
+        from datetime import datetime
+        
+        print('\n🚀 Testing simple training with shared dependencies:')
+        
+        # Simple model
+        model = nn.Sequential(
+            nn.Linear(10, 5),
+            nn.ReLU(),
+            nn.Linear(5, 1)
+        )
+        
+        # Dummy data
+        x = torch.randn(32, 10)
+        y = torch.randn(32, 1)
+        
+        # Training setup
+        criterion = nn.MSELoss()
+        optimizer = torch.optim.Adam(model.parameters(), lr=0.01)
+        
+        print(f'   Model parameters: {sum(p.numel() for p in model.parameters())}')
+        
+        # Training loop
+        for epoch in range(10):
+            optimizer.zero_grad()
+            output = model(x)
+            loss = criterion(output, y)
+            loss.backward()
+            optimizer.step()
+            
+            if epoch % 5 == 0:
+                print(f'   Epoch {epoch}: Loss = {loss.item():.4f}')
+        
+        print('   ✅ Training completed successfully!')
+        
+    except Exception as e:
+        print(f'   ❌ Training failed: {e}')
+    
+    print(f'\n🎯 Shared volume test completed: {datetime.now()}')
+    EOF
+    
+    python /tmp/shared_volume_test.py
+  
+  shutdownAfterJobFinishes: true
+  ttlSecondsAfterFinished: 1800
+  activeDeadlineSeconds: 600  # 10 minutes

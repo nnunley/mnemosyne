@@ -1,88 +1,96 @@
-apiVersion: ray.io/v1
+apiVersion: ray.io/v1alpha1
 kind: RayCluster
 metadata:
-  name: sedd-ray-cluster
+  name: sedd-ray-gpu
   namespace: ray-cluster
 spec:
-  rayVersion: '2.35.0'
+  rayVersion: '2.47.1'
+  enableInTreeAutoscaling: true
+
+  # Head node configuration
   headGroupSpec:
     rayStartParams:
       dashboard-host: '0.0.0.0'
-      block: 'true'
+      metrics-export-port: '8080'
+      object-store-memory: '512000000'
     template:
       spec:
-        volumes:
-        - name: ray-packages
-          persistentVolumeClaim:
-            claimName: ray-package-cache
         containers:
         - name: ray-head
-          image: rayproject/ray:2.35.0-py311
-          resources:
-            limits:
-              cpu: "4"
-              memory: "8Gi"
-            requests:
-              cpu: "2"
-              memory: "4Gi"
+          image: rayproject/ray:2.47.1-py311-gpu
+          env:
+          - name: RAY_DISABLE_IMPORT_WARNING
+            value: "1"
+          - name: RAY_LOG_TO_STDERR
+            value: "1"
+          - name: RAY_GRAFANA_IFRAME_HOST
+            value: "http://<gpu-host>:30301"
+          - name: RAY_GRAFANA_HOST
+            value: "http://<gpu-host>:30301"
+          - name: RAY_PROMETHEUS_HOST
+            value: "http://<gpu-host>:30090"
           ports:
           - containerPort: 6379
-            name: gcs
+            name: gcs-server
           - containerPort: 8265
             name: dashboard
           - containerPort: 10001
             name: client
+          - containerPort: 8080
+            name: metrics
+          resources:
+            limits:
+              cpu: 2
+              memory: "8Gi"
+            requests:
+              cpu: 1
+              memory: "4Gi"
           volumeMounts:
-          - name: ray-packages
-            mountPath: /tmp/ray-packages
-          env:
-          - name: RAY_enable_autoscaler
-            value: "0"
+          - mountPath: /tmp/ray
+            name: log-volume
+        volumes:
+        - name: log-volume
+          emptyDir: {}
+
+  # GPU worker configuration with autoscaler
   workerGroupSpecs:
-  - replicas: 2
-    minReplicas: 1
+  - groupName: gpu-workers
+    minReplicas: 0
     maxReplicas: 2
-    groupName: gpu-workers
+    replicas: 1
     rayStartParams:
-      block: 'true'
+      metrics-export-port: '8080'
+      object-store-memory: '512000000'
     template:
       spec:
         runtimeClassName: nvidia
         containers:
         - name: ray-worker
-          image: rayproject/ray:2.35.0-py311-gpu
+          image: rayproject/ray:2.47.1-py311-gpu
+          env:
+          - name: RAY_DISABLE_IMPORT_WARNING
+            value: "1"
+          - name: RAY_LOG_TO_STDERR
+            value: "1"
+          - name: CUDA_VISIBLE_DEVICES
+            value: "0"
+          ports:
+          - containerPort: 8080
+            name: metrics
           resources:
             limits:
+              cpu: 2
+              memory: "8Gi"
               nvidia.com/gpu: 1
-              cpu: "8"
-              memory: "32Gi"
             requests:
+              cpu: 1
+              memory: "4Gi"
               nvidia.com/gpu: 1
-              cpu: "4"
-              memory: "16Gi"
-          env:
-          - name: RAY_enable_autoscaler
-            value: "0"
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: sedd-ray-head-service
-  namespace: ray-cluster
-spec:
-  selector:
-    ray.io/node-type: head
-    ray.io/cluster: sedd-ray-cluster
-  ports:
-  - name: client
-    port: 10001
-    targetPort: 10001
-    nodePort: 31001
-  - name: dashboard
-    port: 8265
-    targetPort: 8265
-    nodePort: 31265
-  - name: gcs
-    port: 6379
-    targetPort: 6379
-  type: NodePort
+          volumeMounts:
+          - mountPath: /tmp/ray
+            name: log-volume
+        volumes:
+        - name: log-volume
+          emptyDir: {}
+        nodeSelector:
+          nvidia.com/gpu: "true"

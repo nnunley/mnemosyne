@@ -1,8 +1,13 @@
-# Titans-Augmented Diffusion Model: Quick Start Guide
+# Mnemosyne: SEDD + Titans Integration Quick Start
 
-## What is Titans?
+## What is Mnemosyne?
 
-Titans adds **memory that learns while generating text** to diffusion models. As the model processes a long document, it remembers important information and gets better at understanding the content.
+Mnemosyne combines:
+- **SEDD**: Score Entropy Discrete Diffusion for high-quality text generation
+- **Titans**: Memory that learns while generating text
+- **Mercury**: Ultra-fast parallel token generation
+
+This creates a model that generates high-quality text quickly while maintaining long-term context through adaptive memory.
 
 ## Key Concepts (30 seconds)
 

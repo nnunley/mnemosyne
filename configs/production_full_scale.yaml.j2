@@ -1,0 +1,158 @@
+# Production Full-Scale Training Configuration
+# Implements proper token volumes for SmolLM3-scale training
+
+experiment:
+  name: "{{ experiment_name | default('production_full_scale') }}"
+  description: "Full-scale production training with proper token volumes"
+  tags:
+    - "sedd"
+    - "production"
+    - "full-scale"
+    - "smollm3-schedule"
+    - "{{ environment | default('production') }}"
+
+# Model Configuration - Scaled appropriately
+model:
+  type: "sedd"
+  vocab_size: {{ vocab_size | default(50257) }}
+  hidden_size: {{ hidden_size | default(1024) }}
+  num_layers: {{ num_layers | default(24) }}
+  num_heads: {{ num_heads | default(16) }}
+  intermediate_size: {{ intermediate_size | default(4096) }}
+  dropout: {{ dropout | default(0.1) }}
+  
+  # Proper sequence length for real training
+  max_position_embeddings: {{ max_seq_len | default(2048) }}  # 2K context minimum
+  
+  # SmolLM3 features
+  use_grouped_query_attention: {{ use_gqa | default(true) }}
+  num_kv_heads: {{ num_kv_heads | default(4) }}
+  
+  # SEDD-specific
+  graph_type: "uniform"
+  schedule_type: "cosine"
+  num_timesteps: {{ num_timesteps | default(1000) }}
+
+# Diffusion configuration
+diffusion:
+  timesteps: {{ diffusion_timesteps | default(1000) }}
+  schedule_type: "{{ diffusion_schedule | default('cosine') }}"
+  parameterization: "{{ diffusion_param | default('x0') }}"
+
+# SEDD configuration
+sedd:
+  loss_type: "score_entropy"
+  parameterization: "ratio"
+  score_network:
+    time_embed_dim: {{ time_embed_dim | default(128) }}
+    use_positional_encoding: true
+  enhanced_features:
+    use_log_space: true
+    temperature: {{ temperature | default(1.0) }}
+    weight_scheme: "{{ weight_scheme | default('adaptive') }}"
+  sampling:
+    method: "{{ sampling_method | default('tweedie') }}"
+    tau_leaping: true
+    predictor_steps: {{ predictor_steps | default(10) }}
+    schedule: "{{ sampling_schedule | default('cosine') }}"
+
+# Dataset Configuration
+dataset:
+  name: "{{ dataset_name | default('exercism') }}"
+  type: "smollm3_mixer"
+  tokenizer: "{{ tokenizer | default('gpt2') }}"
+  vocab_size: {{ vocab_size | default(50257) }}
+  cache_dir: "{{ cache_dir | default('./data/smollm3_cache') }}"
+  num_workers: {{ data_workers | default(8) }}
+  streaming: true
+
+# Training Configuration - SCALED FOR REAL WORK
+training:
+  # Proper batch configuration for production scale
+  batch_size: {{ batch_size | default(8) }}  # 8 sequences per device
+  learning_rate: {{ learning_rate | default(5e-4) }}
+  
+  # MASSIVE gradient accumulation for proper effective batch size
+  gradient_accumulation_steps: {{ grad_accum | default(256) }}  # 8 * 256 = 2048 effective batch
+  
+  # Calculate steps based on target tokens
+  # Target: 100B tokens for Stage 1
+  # Tokens per step: batch_size * seq_len * grad_accum = 8 * 2048 * 256 = 4,194,304 tokens/step
+  # Steps needed: 100B / 4.19M = ~23,841 steps for 100B tokens
+  max_steps: {{ max_steps | default(25000) }}  # ~105B tokens (slightly over target)
+  
+  warmup_steps: {{ warmup_steps | default(2000) }}
+  gradient_clip: {{ gradient_clip | default(1.0) }}
+  weight_decay: {{ weight_decay | default(0.1) }}
+  
+  # Optimizer (following SmolLM3)
+  optimizer: "adamw"
+  adam_beta1: {{ adam_beta1 | default(0.9) }}
+  adam_beta2: {{ adam_beta2 | default(0.95) }}
+  adam_epsilon: {{ adam_epsilon | default(1e-8) }}
+  
+  # Learning rate schedule
+  schedule: "{{ lr_schedule | default('cosine') }}"
+  lr_min: {{ lr_min | default(1e-6) }}
+  
+  # Mixed precision for efficiency
+  fp16: {{ use_fp16 | default(true) }}
+  gradient_checkpointing: {{ gradient_checkpointing | default(true) }}
+  
+  # Logging - less frequent for long training
+  log_every: {{ log_every | default(50) }}
+  eval_every: {{ eval_every | default(1000) }}
+  save_every: {{ save_every | default(2500) }}  # Save every ~10.5B tokens
+
+# Distributed Training
+distributed:
+  enabled: true
+  strategy: "{{ distributed_strategy | default('ray') }}"
+  num_workers: {{ num_workers | default(1) }}
+  use_gpu: {{ use_gpu | default(true) }}
+  resources_per_worker:
+    CPU: {{ cpu_per_worker | default(8) }}
+    GPU: {{ gpu_per_worker | default(1) }}
+
+# Ray Configuration
+ray:
+  address: "{{ ray_address | default('auto') }}"
+  runtime_env:
+    working_dir: "{{ working_dir | default('.') }}"
+    pip:
+      - torch>=2.0.0
+      - transformers>=4.30.0
+      - datasets>=2.14.0
+
+# Logging & Monitoring
+logging:
+  mlflow:
+    tracking_uri: "{{ mlflow_uri | default('http://<gpu-host>:30500') }}"
+    experiment_name: "{{ mlflow_experiment | default('production_full_scale') }}"
+  aim:
+    repo: "{{ aim_repo | default('aim://<gpu-host>:30480') }}"
+    experiment: "{{ aim_experiment | default('production_full_scale') }}"
+
+# Checkpointing
+checkpoint:
+  save_dir: "{{ checkpoint_dir | default('./checkpoints/production_full_scale') }}"
+  keep_last_n: {{ keep_checkpoints | default(3) }}
+  resume_from: {{ resume_checkpoint | default('null') }}
+
+# Evaluation
+evaluation:
+  compute_perplexity: true
+  compute_mauve: true
+  infilling_test: true
+  generation_samples: {{ generation_samples | default(3) }}
+  temperature: {{ eval_temperature | default(0.8) }}
+
+# Training Volume Summary (for reference)
+notes:
+  - "Target tokens: ~105 billion (100B+ for Stage 1)"
+  - "Effective batch size: 8 * 2048 * 256 = 4,194,304 tokens per step"
+  - "Total steps: 25,000 steps"
+  - "Tokens per step: 4.19M"
+  - "Total training: 25,000 * 4.19M = 104.8B tokens"
+  - "This matches SmolLM3 Stage 1 target of 100B tokens"
+  - "Environment: {{ environment | default('production') }}"

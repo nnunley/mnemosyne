@@ -1,0 +1,81 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kaniko-build-sedd-fixed
+  namespace: builds
+spec:
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      initContainers:
+      - name: prepare-context
+        image: busybox
+        command: ["/bin/sh", "-c"]
+        args:
+        - |
+          # Create minimal build context
+          mkdir -p /workspace/src /workspace/configs
+          echo "Copying SEDD source files..."
+          # We'll mount the source files via ConfigMaps
+        volumeMounts:
+        - name: workspace
+          mountPath: /workspace
+      containers:
+      - name: kaniko
+        image: gcr.io/kaniko-project/executor:latest
+        args:
+        - "--dockerfile=/workspace/Dockerfile"
+        - "--context=/workspace"
+        - "--destination=as6604t-b9cb.local:5100/mercury-diffusion/ray-sedd:stage1-v2"
+        - "--cache=true"
+        - "--cache-repo=as6604t-b9cb.local:5100/kaniko-cache"
+        - "--insecure"
+        - "--skip-tls-verify"
+        - "--verbosity=info"
+        volumeMounts:
+        - name: workspace
+          mountPath: /workspace
+        - name: dockerfile
+          mountPath: /workspace/Dockerfile
+          subPath: Dockerfile
+        - name: sedd-src
+          mountPath: /workspace/src
+        - name: sedd-configs
+          mountPath: /workspace/configs
+        - name: sedd-files
+          mountPath: /workspace/train.py
+          subPath: train.py
+        - name: sedd-files
+          mountPath: /workspace/setup.py
+          subPath: setup.py
+        - name: docker-config
+          mountPath: /kaniko/.docker/
+        resources:
+          requests:
+            memory: "4Gi"
+            cpu: "2"
+          limits:
+            memory: "8Gi"
+            cpu: "4"
+      volumes:
+      - name: workspace
+        emptyDir: {}
+      - name: dockerfile
+        configMap:
+          name: sedd-dockerfile-fixed
+      - name: sedd-src
+        hostPath:
+          path: /tmp/sedd-code/src
+          type: Directory
+      - name: sedd-configs
+        hostPath:
+          path: /tmp/sedd-code/configs
+          type: Directory
+      - name: sedd-files
+        hostPath:
+          path: /tmp/sedd-code
+          type: Directory
+      - name: docker-config
+        configMap:
+          name: docker-registry-config

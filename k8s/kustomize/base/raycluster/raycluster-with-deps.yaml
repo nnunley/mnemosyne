@@ -1,0 +1,255 @@
+apiVersion: ray.io/v1alpha1
+kind: RayCluster
+metadata:
+  name: sedd-ray-cluster-deps
+  namespace: ray-cluster
+spec:
+  rayVersion: '2.47.1'
+  enableInTreeAutoscaling: true
+  autoscalerOptions:
+    upscalingMode: Default
+    idleTimeoutSeconds: 300
+    imagePullPolicy: IfNotPresent
+    resources:
+      limits:
+        cpu: "1000m"
+        memory: "1Gi"
+      requests:
+        cpu: "500m"
+        memory: "500Mi"
+  headGroupSpec:
+    rayStartParams:
+      dashboard-host: '0.0.0.0'
+      metrics-export-port: '8080'
+      num-gpus: '0'
+    template:
+      metadata:
+        annotations:
+          prometheus.io/scrape: "true"
+          prometheus.io/port: "8080"
+          prometheus.io/path: "/metrics"
+      spec:
+        initContainers:
+        - name: install-deps
+          image: rayproject/ray:2.47.1-py311-gpu
+          command: ["/bin/bash"]
+          args:
+          - -c
+          - |
+            echo "🔧 Installing ML dependencies on head node..."
+            export PYTHONUSERBASE="/fast/ray-pip-cache"
+            export PIP_CACHE_DIR="/fast/ray-pip-cache/pip"
+            export PATH="/fast/ray-pip-cache/bin:$PATH"
+            mkdir -p /fast/ray-pip-cache/pip
+            pip install --user \
+              'torch>=2.0.0' \
+              'transformers>=4.30.0' \
+              'datasets>=2.14.0' \
+              'mlflow>=2.9.0' \
+              'einops' \
+              'accelerate' \
+              'jinja2' \
+              'scipy' \
+              'omegaconf' \
+              'pydantic'
+            echo "✅ Dependencies installed on head node"
+            ls -la /fast/ray-pip-cache/lib/python3.11/site-packages/ | head -10
+          env:
+          - name: PYTHONUSERBASE
+            value: "/fast/ray-pip-cache"
+          - name: PIP_CACHE_DIR
+            value: "/fast/ray-pip-cache/pip"
+          - name: PATH
+            value: "/fast/ray-pip-cache/bin:/home/ray/anaconda3/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+          volumeMounts:
+          - mountPath: /fast
+            name: fast-storage
+        containers:
+        - name: ray-head
+          image: rayproject/ray:2.47.1-py311-gpu
+          imagePullPolicy: Always
+          env:
+          - name: RAY_DISABLE_IMPORT_WARNING
+            value: "1"
+          - name: PYTHONUNBUFFERED
+            value: "1"
+          - name: RAY_LOG_TO_STDERR
+            value: "1"
+          - name: PYTHONUSERBASE
+            value: "/fast/ray-pip-cache"
+          - name: PIP_CACHE_DIR
+            value: "/fast/ray-pip-cache/pip"
+          - name: PATH
+            value: "/fast/ray-pip-cache/bin:/home/ray/anaconda3/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+          resources:
+            limits:
+              cpu: 4
+              memory: 8Gi
+            requests:
+              cpu: 2
+              memory: 4Gi
+          ports:
+          - containerPort: 6379
+            name: gcs-server
+          - containerPort: 8265
+            name: dashboard
+          - containerPort: 10001
+            name: client
+          - containerPort: 8080
+            name: metrics
+          volumeMounts:
+          - mountPath: /tmp/ray
+            name: ray-logs
+          - mountPath: /fast
+            name: fast-storage
+        volumes:
+        - name: ray-logs
+          emptyDir: {}
+        - name: fast-storage
+          hostPath:
+            path: /fast
+            type: Directory
+  workerGroupSpecs:
+  # GPU workers with dependency installation
+  - groupName: gpu-workers
+    replicas: 1
+    minReplicas: 1  # Keep at least 1 worker running
+    maxReplicas: 2
+    rayStartParams:
+      metrics-export-port: '8080'
+      num-gpus: '1'
+    template:
+      metadata:
+        annotations:
+          prometheus.io/scrape: "true"
+          prometheus.io/port: "8080"
+          prometheus.io/path: "/metrics"
+        labels:
+          app: ray
+          component: worker
+          worker-type: gpu
+      spec:
+        runtimeClassName: nvidia
+        nodeSelector:
+          nvidia.com/gpu: "true"
+        tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+        initContainers:
+        - name: install-deps
+          image: rayproject/ray:2.47.1-py311-gpu
+          command: ["/bin/bash"]
+          args:
+          - -c
+          - |
+            echo "🔧 Installing ML dependencies on GPU worker..."
+            export PYTHONUSERBASE="/fast/ray-pip-cache"
+            export PIP_CACHE_DIR="/fast/ray-pip-cache/pip"
+            export PATH="/fast/ray-pip-cache/bin:$PATH"
+            
+            # Wait for head node to install dependencies first
+            echo "⏳ Waiting for head node dependencies..."
+            while [ ! -f /fast/ray-pip-cache/lib/python3.11/site-packages/torch/__init__.py ]; do
+              echo "Waiting for torch installation..."
+              sleep 10
+            done
+            
+            # Verify dependencies are accessible
+            python -c "import torch; print(f'✅ PyTorch {torch.__version__} available')" || {
+              echo "❌ PyTorch not accessible, installing locally..."
+              pip install --user 'torch>=2.0.0' 'transformers>=4.30.0' 'datasets>=2.14.0' 'mlflow>=2.9.0' 'einops' 'jinja2'
+            }
+            
+            echo "✅ Dependencies verified on GPU worker"
+            python -c "import torch; print(f'CUDA available: {torch.cuda.is_available()}')"
+          env:
+          - name: PYTHONUSERBASE
+            value: "/fast/ray-pip-cache"
+          - name: PIP_CACHE_DIR
+            value: "/fast/ray-pip-cache/pip"
+          - name: PATH
+            value: "/fast/ray-pip-cache/bin:/home/ray/anaconda3/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+          - name: NVIDIA_VISIBLE_DEVICES
+            value: "all"
+          - name: CUDA_VISIBLE_DEVICES
+            value: "0"
+          volumeMounts:
+          - mountPath: /fast
+            name: fast-storage
+        containers:
+        - name: ray-worker
+          image: rayproject/ray:2.47.1-py311-gpu
+          imagePullPolicy: Always
+          env:
+          - name: RAY_DISABLE_IMPORT_WARNING
+            value: "1"
+          - name: PYTHONUNBUFFERED
+            value: "1"
+          - name: NVIDIA_VISIBLE_DEVICES
+            value: "all"
+          - name: NVIDIA_DRIVER_CAPABILITIES
+            value: "compute,utility"
+          - name: CUDA_VISIBLE_DEVICES
+            value: "0"
+          - name: PYTORCH_CUDA_ALLOC_CONF
+            value: "max_split_size_mb:512"
+          - name: PYTHONUSERBASE
+            value: "/fast/ray-pip-cache"
+          - name: PIP_CACHE_DIR
+            value: "/fast/ray-pip-cache/pip"
+          - name: PATH
+            value: "/fast/ray-pip-cache/bin:/home/ray/anaconda3/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+          resources:
+            limits:
+              cpu: 8  # Increased to support Ray TorchTrainer placement group requirements
+              memory: 32Gi
+              nvidia.com/gpu: 1
+            requests:
+              cpu: 4
+              memory: 16Gi
+              nvidia.com/gpu: 1
+          ports:
+          - containerPort: 8080
+            name: metrics
+          volumeMounts:
+          - mountPath: /tmp/ray
+            name: ray-logs
+          - mountPath: /fast
+            name: fast-storage
+          - mountPath: /dev/shm
+            name: shared-mem
+        volumes:
+        - name: ray-logs
+          emptyDir: {}
+        - name: fast-storage
+          hostPath:
+            path: /fast
+            type: Directory
+        - name: shared-mem
+          emptyDir:
+            medium: Memory
+            sizeLimit: "16Gi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ray-head-service-deps
+  namespace: ray-cluster
+spec:
+  selector:
+    ray.io/cluster: sedd-ray-cluster-deps
+    ray.io/node-type: head
+  ports:
+  - name: client
+    port: 10001
+    targetPort: 10001
+    nodePort: 31012  # Different port to avoid conflicts
+  - name: dashboard
+    port: 8265
+    targetPort: 8265
+    nodePort: 31013  # Different port to avoid conflicts
+  - name: metrics
+    port: 8080
+    targetPort: 8080
+  type: NodePort

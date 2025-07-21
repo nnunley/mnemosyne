@@ -1,0 +1,48 @@
+# Simple SEDD Ray Image - extends official Ray image with dependencies
+FROM rayproject/ray:2.47.1-py311-gpu
+
+# Switch to root for package installation
+USER root
+
+# Install PyTorch with CUDA support first
+RUN pip install --no-cache-dir \
+    torch==2.1.0 torchvision==0.16.0 torchaudio==2.1.0 \
+    --index-url https://download.pytorch.org/whl/cu118
+
+# Install other ML dependencies from standard PyPI
+RUN pip install --no-cache-dir \
+    transformers==4.36.0 \
+    datasets==2.16.0 \
+    accelerate==0.25.0 \
+    mlflow==2.9.2 \
+    einops \
+    scipy \
+    omegaconf \
+    pydantic \
+    sentencepiece \
+    tiktoken \
+    boto3 \
+    pyarrow \
+    tensorboard \
+    aim \
+    wandb
+
+# Switch back to ray user
+USER ray
+
+# Set working directory
+WORKDIR /home/ray
+
+# Copy SEDD project files
+COPY --chown=ray:ray . /home/ray/sedd/
+
+# Install SEDD package
+WORKDIR /home/ray/sedd
+RUN pip install -e .
+
+# Set environment variables
+ENV PYTHONUNBUFFERED=1
+ENV RAY_DISABLE_IMPORT_WARNING=1
+
+# Default to Ray head
+CMD ["ray", "start", "--head"]

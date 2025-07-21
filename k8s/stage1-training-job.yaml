@@ -1,0 +1,162 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: sedd-stage1-training
+  namespace: ray-cluster
+spec:
+  template:
+    metadata:
+      labels:
+        app: sedd-training
+        stage: "1"
+        version: "unified"
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: training
+        # Using official Ray image - will be cached through K3s pull-through cache
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: 
+        - bash
+        - -c
+        - |
+          set -e
+          
+          echo "🚀 Starting SEDD Stage 1 Training"
+          echo "📅 $(date)"
+          
+          # Install dependencies
+          echo "📦 Installing dependencies..."
+          pip install --no-cache-dir \
+            torch==2.1.0 torchvision torchaudio \
+            --index-url https://download.pytorch.org/whl/cu118
+          
+          pip install --no-cache-dir \
+            transformers==4.36.0 \
+            datasets==2.16.0 \
+            accelerate==0.25.0 \
+            einops \
+            scipy \
+            omegaconf \
+            pydantic \
+            mlflow==2.9.2 \
+            aim \
+            tensorboard \
+            tqdm \
+            pyyaml
+          
+          # Check GPU availability
+          echo "🖥️ GPU Status:"
+          nvidia-smi || echo "No GPU found"
+          
+          # Create simple SEDD test
+          echo "🧪 Creating minimal SEDD test"
+          cat > /tmp/simple_sedd_test.py << 'EOF'
+          import torch
+          import torch.nn as nn
+          import mlflow
+          
+          print("🔥 GPU Available:", torch.cuda.is_available())
+          if torch.cuda.is_available():
+              print("🔥 GPU Count:", torch.cuda.device_count())
+              print("🔥 GPU Name:", torch.cuda.get_device_name(0))
+          
+          # Simple SEDD test model
+          class SimpleSEDD(nn.Module):
+              def __init__(self, vocab_size=50257, hidden_size=768):
+                  super().__init__()
+                  self.embedding = nn.Embedding(vocab_size, hidden_size)
+                  self.transformer = nn.TransformerEncoder(
+                      nn.TransformerEncoderLayer(hidden_size, nhead=8, batch_first=True),
+                      num_layers=2
+                  )
+                  self.output = nn.Linear(hidden_size, vocab_size)
+              
+              def forward(self, x):
+                  x = self.embedding(x)
+                  x = self.transformer(x)
+                  return self.output(x)
+          
+          # Test training
+          device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+          model = SimpleSEDD().to(device)
+          
+          # Dummy batch
+          batch_size, seq_len = 4, 128
+          input_ids = torch.randint(0, 50257, (batch_size, seq_len)).to(device)
+          
+          # Forward pass
+          with torch.cuda.amp.autocast() if torch.cuda.is_available() else torch.no_grad():
+              output = model(input_ids)
+              loss = nn.functional.cross_entropy(output.view(-1, output.size(-1)), input_ids.view(-1))
+          
+          print(f"✅ Test completed successfully!")
+          print(f"📊 Loss: {loss.item():.4f}")
+          print(f"🔥 Model on device: {next(model.parameters()).device}")
+          
+          # Log to MLflow
+          mlflow.set_tracking_uri("http://mlflow-server.mlflow.svc.cluster.local:5000")
+          mlflow.set_experiment("sedd-stage1-test")
+          
+          with mlflow.start_run():
+              mlflow.log_params({
+                  "model_type": "simple_sedd",
+                  "vocab_size": 50257,
+                  "hidden_size": 768,
+                  "batch_size": batch_size,
+                  "seq_len": seq_len,
+                  "device": str(device)
+              })
+              mlflow.log_metrics({
+                  "test_loss": loss.item(),
+                  "parameters": sum(p.numel() for p in model.parameters())
+              })
+              print("📊 Metrics logged to MLflow")
+          
+          print("🎉 SEDD Stage 1 test completed successfully!")
+          EOF
+          
+          # Run the test
+          echo "🏃 Running SEDD test..."
+          python /tmp/simple_sedd_test.py
+        
+        env:
+        - name: CUDA_VISIBLE_DEVICES
+          value: "0"
+        - name: PYTORCH_CUDA_ALLOC_CONF
+          value: "max_split_size_mb:512"
+        - name: RAY_ADDRESS
+          value: "ray://sedd-ray-efficient-head-svc.ray-cluster.svc.cluster.local:10001"
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        
+        resources:
+          requests:
+            memory: "8Gi"
+            cpu: "2"
+            nvidia.com/gpu: 1
+          limits:
+            memory: "16Gi"
+            cpu: "4"
+            nvidia.com/gpu: 1
+        
+        volumeMounts:
+        - name: cache
+          mountPath: /root/.cache
+        - name: shared-mem
+          mountPath: /dev/shm
+        
+      volumes:
+      - name: cache
+        emptyDir: {}
+      - name: shared-mem
+        emptyDir:
+          medium: Memory
+          sizeLimit: 8Gi
+      
+      # GPU runtime for NVIDIA support
+      runtimeClassName: nvidia
+      
+      # Node selector to ensure GPU node
+      nodeSelector:
+        nvidia.com/gpu: "true"

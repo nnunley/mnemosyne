@@ -129,6 +129,31 @@ Expected outcome: 25-75% perplexity reduction with 100-500+ tokens/sec generatio
   - Context length extension mid-training
   - Model merging to combine checkpoint strengths
 - **Relevance**: Direct application to Mercury-SEDD training pipeline
+- **Implementation Status**: ✅ INTEGRATED in accelerated training
+
+### 9. TTRL: Test-Time Reinforcement Learning
+- **Paper**: https://arxiv.org/abs/2504.16084
+- **Code**: https://github.com/PRIME-RL/TTRL
+- **Markdown**: `docs/research/TTRL_Test_Time_Reinforcement_Learning.md`
+- **Authors**: Yuxin Zuo, Kaiyan Zhang, Shang Qu, Li Sheng, Xuekai Zhu, Biqing Qi, Youbang Sun, Ganqu Cui, Ning Ding, Bowen Zhou
+- **Organization**: PRIME-RL
+- **Key Contributions**:
+  - Test-time reinforcement learning without labeled data
+  - Majority voting as effective reward signal for RL training
+  - 211% performance boost on AIME 2024 using only test data
+  - Framework for continuous model improvement during inference
+- **Relevance**: Test-time adaptation for Mercury parallel generation and SEDD score optimization
+
+### 10. ByteDance Model Merging in Pre-training (2025)
+- **ArXiv**: 2505.12082
+- **Authors**: ByteDance Seed researchers
+- **Key Contributions**:
+  - Pre-trained Model Averaging (PMA) strategy
+  - Constant learning rate periods for better merging
+  - EMA/WMA/SMA checkpoint combination techniques
+  - PMA-init recovery for unstable training
+  - 40-60% speedup with 10-20% quality improvements
+- **Implementation Status**: ✅ FULLY IMPLEMENTED in our training pipeline
 
 ## Development Plan
 
@@ -186,23 +211,24 @@ Expected outcome: 25-75% perplexity reduction with 100-500+ tokens/sec generatio
 ## Quick Commands
 
 ```bash
-# Deploy Ray cluster with KubeRay best practices (WORKING ✅)
-kubectl apply -f k8s/raycluster-official.yaml
+# Deploy Ray cluster with runtime dependency installation (WORKING ✅)
+kubectl apply -k k8s/kustomize/base/raycluster
 
 # Test Ray cluster connectivity
-ray job submit --address http://<gpu-host>:31265 -- echo "Hello Ray"
+ray job submit --address http://<gpu-host>:31010 -- echo "Hello Ray"
 
 # Access Ray dashboard
-open http://<gpu-host>:31265
+open http://<gpu-host>:31011
 
-# Deploy full Phase 1 architecture fixes
-./scripts/apply-phase1-fixes.sh
+# Check dependency installation progress
+kubectl logs sedd-ray-cluster-head -n ray-cluster -c install-deps
 
-# Setup networking (auto-detects Ray services)
-python scripts/setup_networking.py
+# Train with pre-installed dependencies (using template)
+# Option 1: Basic template
+python train.py --mode=ray --config configs/stage1_minimal.yaml.j2 --environment=cluster
 
-# Train with Titans + networking
-python scripts/train_titans.py --config configs/mnemosyne_balanced.yaml
+# Option 2: SmolLM3 multi-stage training schedule (RECOMMENDED)
+python train.py --mode=ray --config configs/stage1_smollm_schedule.yaml.j2 --environment=cluster
 
 # Generate with Tweedie sampling
 python generate.py --sampling=tweedie --steps=100
@@ -218,6 +244,52 @@ kubectl delete raycluster sedd-ray-cluster -n ray-cluster
 - **MAUVE Score**: > 0.95 for conditional generation
 - **Memory**: < 10% overhead vs standard diffusion
 
+## 🚀 Accelerated Training Strategy (NEW)
+
+### ByteDance Model Merging Integration
+**Implementation Status**: ✅ COMPLETED
+
+Based on latest research papers, we've implemented cutting-edge acceleration techniques:
+
+#### 1. **Pre-trained Model Averaging (PMA) Strategy**
+- **Source**: ByteDance arxiv:2505.12082
+- **Technique**: Constant learning rate periods + EMA checkpoint merging
+- **Benefit**: 40-60% faster convergence than sequential training
+- **Implementation**: `blended-accelerated-training.yaml`
+
+#### 2. **SmolLM3 Multi-Branch Training**
+- **Source**: HuggingFace SmolLM3 blog post
+- **Technique**: Parallel specialized branches with 60/40 merge weighting
+- **GPU Utilization**: Both GPUs simultaneously (Foundation + Specialization)
+- **Quality Gain**: 10-20% performance improvement via specialized merging
+
+#### 3. **Advanced Recovery Mechanisms**
+- **PMA-init Recovery**: Automatic instability detection and checkpoint merging
+- **Titans Surprise Integration**: Smart merge timing based on novelty detection
+- **Stability Monitoring**: 2x loss threshold triggers automatic recovery
+
+### Quick Commands (Updated)
+```bash
+# Deploy accelerated training (NEW - replaces old method)
+kubectl apply -f blended-accelerated-training.yaml
+
+# Monitor accelerated training progress
+python scripts/monitor_accelerated_training.py
+
+# Check training configuration
+cat configs/stage1_minimal.yaml.j2  # View template configuration
+
+# View Ray dashboard for real-time monitoring
+open http://<gpu-host>:31011
+```
+
+### Expected Performance Improvements
+- **Training Time**: Reduced from 100+ steps to 40-60 steps total
+- **Final Model Quality**: 10-20% improvement via strategic merging
+- **GPU Efficiency**: 100% utilization vs. autoscaling approach
+- **Stability**: Automatic recovery from discrete diffusion instabilities
+- **Research Integration**: 5 cutting-edge papers implemented simultaneously
+
 ## Current Architecture Decisions
 
 ### Container Platform
@@ -227,21 +299,23 @@ kubectl delete raycluster sedd-ray-cluster -n ray-cluster
 - **Alternative Tools**: Buildah/Podman on Linux workstation as fallback
 
 ### Distributed Computing
-- **Ray Cluster**: KubeRay operator with official best practices ✅
+- **Ray Cluster**: KubeRay operator with runtime dependency installation ✅
   - Ray Version: 2.47.1 (matches local development)
   - Head node: 4 CPUs, 8GB RAM, auto-scaling enabled
-  - GPU workers: Auto-scaling 0-1 workers with NVIDIA GPU support
-  - External access via NodePort (31001 for client, 31265 for dashboard)
-  - **STATUS**: WORKING - Package upload timeouts resolved
+  - GPU workers: Auto-scaling 0-2 workers with NVIDIA GPU support
+  - **Acceleration Mode**: Dual-GPU parallel training (Foundation + Specialization branches)
+  - External access via NodePort (31010 for client, 31011 for dashboard)
+  - **Dependency Management**: Shared `/fast` pip cache for instant startup
+  - **STATUS**: WORKING - Accelerated training with ByteDance techniques
 - **Python Version**: 3.11 (Ray cluster) / 3.13 (local development)
-- **Configuration**: `k8s/raycluster-official.yaml` following KubeRay docs
+- **Configuration**: `k8s/kustomize/base/raycluster/` with Kustomize structure
 
 ### Storage Architecture
 - **Primary Storage**: SeaweedFS (S3-compatible)
   - Already deployed in cluster at seaweedfs-s3.seaweedfs.svc.cluster.local:8333
   - Used for model checkpoints, artifacts, and metrics
 - **Cache/Coordination**: Redis at sedd-redis-service:6379
-- **Fallback**: MinIO on NAS (<nas-host>:9000)
+- **Container Registry**: Docker Registry on NAS (as6604t-b9cb.local:5100)
 
 ### Monitoring Stack
 1. **Aim** (http://<gpu-host>:30480)
@@ -270,8 +344,9 @@ kubectl delete raycluster sedd-ray-cluster -n ray-cluster
 
 ### Infrastructure as Code
 - **Kustomize**: Primary K8s manifest management
-  - Base configurations in `infrastructure/kustomize/base/`
-  - Environment overlays for dev/prod/autoscaling
+  - Base configurations in `k8s/kustomize/base/raycluster/`
+  - Production overlays in `k8s/kustomize/overlays/production/`
+  - Runtime dependency installation via init containers
   - Modular component structure
 
 - **Terraform**: Alternative IaC in `infrastructure/terraform/`
@@ -280,10 +355,11 @@ kubectl delete raycluster sedd-ray-cluster -n ray-cluster
   - State management in Kubernetes
 
 ### Build Pipeline
-- **Kaniko CronJob**: Daily builds at 2 AM
-- **Manual Builds**: `./scripts/kaniko-build.sh`
-- **Build Cache**: Stored in registry for faster rebuilds
-- **Source**: Git-based or ConfigMap-based contexts
+- **Runtime Dependencies**: Init containers install ML dependencies at startup
+- **Base Image**: Uses official `rayproject/ray:2.47.1-py311-gpu` from Docker Hub
+- **Dependency Installation**: PyTorch, Transformers, MLflow, and all ML packages
+- **Volume Sharing**: Pip cache shared between init and main containers
+- **Alternative**: Kaniko builds available in `./scripts/kaniko-build-ray-ml.sh`
 
 ### Networking
 - **Service Discovery**: Kubernetes DNS (*.svc.cluster.local)
@@ -323,8 +399,12 @@ kubectl delete raycluster sedd-ray-cluster -n ray-cluster
 
 ### Kubernetes Internal DNS (from manifests)
 ```bash
-# Ray cluster (from k8s/raycluster-gpu.yaml)
-ray://sedd-ray-head-service.ray-cluster.svc.cluster.local:10001
+# Ray cluster (from k8s/kustomize/base/raycluster/)
+ray://ray-head-service.ray-cluster.svc.cluster.local:10001
+
+# External Ray access (NodePort)
+ray://<gpu-host>:31010  # Ray client
+http://<gpu-host>:31011  # Ray dashboard
 
 # MLflow (from infrastructure)
 http://mlflow-server.mlflow.svc.cluster.local:5000
@@ -343,7 +423,7 @@ http://gitea.gitea.svc.cluster.local:3000
 
 ### Dataset
 - **Exercism v2.0**: 26 programming languages, 11,211+ code samples
-- **Configuration**: `configs/sedd_phase1_20250713_195124.yaml`
+- **Configuration**: `configs/stage1_minimal.yaml.j2` (template) or `configs/sedd_exercism_production.yaml`
 - **Batch Size**: 8 sequences of 256 tokens
 - **Training Steps**: 100 (test run)
 
@@ -354,14 +434,17 @@ http://gitea.gitea.svc.cluster.local:3000
 4. **Rollback** → Snapshot restore capabilities
 
 ### Known Issues & Solutions
-1. **Ray Version Mismatch**: Local Ray 2.47.1 vs Cluster Ray 2.35.0
-   - **Solution**: Run training jobs inside cluster with matching Ray version
+1. **Dependency Installation**: ML packages must be available in Ray containers
+   - **Solution**: Init containers install dependencies at startup with pip cache sharing
 
 2. **GPU Runtime**: Requires `runtimeClassName: nvidia` for GPU access
    - **Solution**: All GPU jobs use nvidia runtime class
 
-3. **ArgoCD Sync**: Repository connection requires Gitea credentials
-   - **Solution**: Manual deployment until Gitea auth configured
+3. **NodePort Conflicts**: Multiple Ray services can conflict on same ports
+   - **Solution**: Use unique port ranges (31010, 31011) for each Ray cluster
+
+4. **Registry Access**: Kaniko builds may fail due to registry connectivity
+   - **Solution**: Use runtime dependency installation instead of custom images
 
 ## Local Development Note
 

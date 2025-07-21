@@ -1,0 +1,83 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: install-deps-to-fast
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      containers:
+      - name: install-deps
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          set -e
+          echo "📦 Installing dependencies to /fast/ray-pip-cache..."
+          
+          # Set up environment
+          export PYTHONUSERBASE=/fast/ray-pip-cache
+          export PIP_CACHE_DIR=/fast/ray-pip-cache/pip
+          export PATH=/fast/ray-pip-cache/bin:$PATH
+          
+          # Create directories
+          mkdir -p $PYTHONUSERBASE
+          mkdir -p $PIP_CACHE_DIR
+          
+          # Install PyTorch first (the big one)
+          echo "🔥 Installing PyTorch with CUDA support..."
+          pip install --user --no-warn-script-location \
+            torch==2.1.0 torchvision torchaudio \
+            --index-url https://download.pytorch.org/whl/cu118
+          
+          # Install ML packages
+          echo "📚 Installing ML packages..."
+          pip install --user --no-warn-script-location \
+            transformers==4.36.0 \
+            datasets==2.16.0 \
+            accelerate==0.25.0 \
+            tokenizers \
+            safetensors \
+            sentencepiece \
+            mlflow==2.9.2 \
+            wandb \
+            tensorboard \
+            einops \
+            scipy \
+            omegaconf \
+            pydantic \
+            boto3 \
+            pyarrow \
+            numpy \
+            pandas \
+            scikit-learn \
+            matplotlib \
+            seaborn \
+            tqdm
+          
+          echo "✅ Dependencies installed successfully!"
+          echo "📊 Disk usage:"
+          du -sh /fast/ray-pip-cache/
+          
+          echo "🔍 Verifying installation..."
+          python -c "import torch; print(f'PyTorch {torch.__version__} installed')"
+          python -c "import transformers; print(f'Transformers {transformers.__version__} installed')"
+          
+          echo "🎉 Installation complete! Dependencies are now cached in /fast/ray-pip-cache"
+        volumeMounts:
+        - name: fast-storage
+          mountPath: /fast
+        resources:
+          limits:
+            cpu: 4
+            memory: 8Gi
+          requests:
+            cpu: 2
+            memory: 4Gi
+      volumes:
+      - name: fast-storage
+        hostPath:
+          path: /fast
+          type: Directory
+      restartPolicy: Never
+  backoffLimit: 1

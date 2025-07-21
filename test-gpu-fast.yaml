@@ -1,0 +1,84 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: test-gpu-fast
+  namespace: ray-cluster
+spec:
+  clusterSelector:
+    ray.io/cluster: sedd-ray-cluster
+  
+  entrypoint: |
+    python -c "
+    import ray
+    import time
+    
+    print('🚀 Testing GPU autoscaling and /fast access...')
+    
+    # Initialize Ray
+    ray.init()
+    print(f'📊 Initial cluster resources: {ray.cluster_resources()}')
+    
+    # GPU task that requires worker creation
+    @ray.remote(num_gpus=0.5)
+    def test_gpu_worker():
+        import os
+        import sys
+        
+        print('🎯 Running on GPU worker...')
+        print(f'📍 Worker hostname: {os.uname().nodename}')
+        print(f'📍 Worker IP: {ray.util.get_node_ip_address()}')
+        
+        # Check /fast directory
+        if os.path.exists('/fast'):
+            print('✅ /fast directory accessible on GPU worker')
+            os.system('ls -la /fast/')
+            
+            # Test dependencies
+            sys.path.insert(0, '/fast/ray-pip-cache/lib/python3.11/site-packages')
+            try:
+                import torch
+                print(f'✅ PyTorch {torch.__version__} loaded from /fast!')
+                print(f'🖥️ CUDA available: {torch.cuda.is_available()}')
+                if torch.cuda.is_available():
+                    for i in range(torch.cuda.device_count()):
+                        print(f'   GPU {i}: {torch.cuda.get_device_name(i)}')
+                    # Simple GPU test
+                    x = torch.randn(1000, 1000).cuda()
+                    y = torch.randn(1000, 1000).cuda()
+                    z = torch.matmul(x, y)
+                    print(f'✅ GPU computation successful: {z.shape}')
+            except Exception as e:
+                print(f'❌ Error: {e}')
+        else:
+            print('❌ /fast directory NOT accessible on GPU worker')
+        
+        return 'GPU worker test complete'
+    
+    # Submit GPU task
+    print('\\n📤 Submitting GPU task (will trigger autoscaling)...')
+    future = test_gpu_worker.remote()
+    
+    # Monitor autoscaling
+    print('⏳ Waiting for GPU worker creation...')
+    start_time = time.time()
+    while True:
+        resources = ray.cluster_resources()
+        if 'GPU' in resources and resources['GPU'] > 0:
+            print(f'✅ GPU worker created! GPUs available: {resources[\"GPU\"]}')
+            break
+        if time.time() - start_time > 120:
+            print('⏰ Timeout waiting for GPU worker')
+            break
+        time.sleep(5)
+        print(f'   Still waiting... Current resources: {resources}')
+    
+    # Get result
+    result = ray.get(future)
+    print(f'\\n📊 Result: {result}')
+    print(f'📊 Final cluster resources: {ray.cluster_resources()}')
+    
+    ray.shutdown()
+    "
+  
+  shutdownAfterJobFinishes: true
+  ttlSecondsAfterFinished: 600

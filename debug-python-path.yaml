@@ -1,0 +1,69 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: debug-python-path
+  namespace: ray-cluster
+spec:
+  clusterSelector:
+    ray.io/cluster: sedd-ray-cluster
+  
+  # Debug Python path and torch installation
+  entrypoint: |
+    export PYTHONUSERBASE=/fast/ray-pip-cache
+    export PIP_CACHE_DIR=/fast/ray-pip-cache/pip
+    export PATH=/fast/ray-pip-cache/bin:$PATH
+    export PYTHONPATH=/fast/ray-pip-cache/lib/python3.11/site-packages:$PYTHONPATH
+    
+    cat << 'EOF' > /tmp/debug_torch.py
+    import sys
+    print("🔍 Python Path Debug:")
+    print(f"   Python executable: {sys.executable}")
+    print(f"   Python version: {sys.version}")
+    print(f"   Python path:")
+    for i, path in enumerate(sys.path):
+        print(f"      {i}: {path}")
+    
+    print("\n🔍 Environment Variables:")
+    import os
+    env_vars = ['PYTHONPATH', 'PYTHONUSERBASE', 'PATH', 'PIP_CACHE_DIR']
+    for var in env_vars:
+        print(f"   {var}: {os.environ.get(var, 'NOT SET')}")
+    
+    print("\n🔍 Torch Installation Check:")
+    
+    # Check if torch directory exists
+    import os
+    torch_path = '/fast/ray-pip-cache/lib/python3.11/site-packages/torch'
+    if os.path.exists(torch_path):
+        print(f"   ✅ Torch directory exists: {torch_path}")
+        torch_files = os.listdir(torch_path)[:10]  # First 10 files
+        print(f"   Files in torch dir: {torch_files}")
+    else:
+        print(f"   ❌ Torch directory not found: {torch_path}")
+    
+    # Try importing torch with explicit path manipulation
+    sys.path.insert(0, '/fast/ray-pip-cache/lib/python3.11/site-packages')
+    
+    try:
+        import torch
+        print(f"   ✅ PyTorch imported successfully!")
+        print(f"   PyTorch version: {torch.__version__}")
+        print(f"   CUDA available: {torch.cuda.is_available()}")
+    except ImportError as e:
+        print(f"   ❌ Failed to import PyTorch: {e}")
+    
+    print("\n🔍 Ray Integration Check:")
+    try:
+        import ray
+        ray.init()
+        print(f"   ✅ Ray initialized: {ray.is_initialized()}")
+        print(f"   Cluster resources: {ray.cluster_resources()}")
+    except Exception as e:
+        print(f"   ❌ Ray initialization failed: {e}")
+    EOF
+    
+    python /tmp/debug_torch.py
+  
+  shutdownAfterJobFinishes: true
+  ttlSecondsAfterFinished: 1800
+  activeDeadlineSeconds: 600  # 10 minutes

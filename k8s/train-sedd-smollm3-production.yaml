@@ -1,0 +1,167 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: train-sedd-smollm3-production
+  namespace: ray-cluster
+  labels:
+    app: sedd-training
+    dataset: smollm3
+    type: production
+spec:
+  clusterSelector:
+    ray.io/cluster: sedd-ray-cluster-deps
+  submissionMode: K8sJobMode
+  entrypoint: |
+    echo "🚀 SEDD SmolLM3 Production Training" && \
+    echo "Time: $(date)" && \
+    echo "" && \
+    echo "📊 Dataset Status:" && \
+    ls -la /fast/datasets/smollm3/ && \
+    echo "" && \
+    echo "🔧 Environment Setup..." && \
+    export HF_TOKEN="<HF_TOKEN>" && \
+    export HF_HOME=/fast/huggingface && \
+    export HF_DATASETS_CACHE=/fast/hf_cache && \
+    export TRANSFORMERS_CACHE=/fast/transformers_cache && \
+    export PYTHONPATH=/home/ray:$PYTHONPATH && \
+    export CUDA_VISIBLE_DEVICES=0 && \
+    echo "" && \
+    echo "📦 Creating training script..." && \
+    cat > /tmp/train_smollm3.py << 'EOF'
+import os
+import torch
+from datasets import load_from_disk, load_dataset
+from transformers import AutoTokenizer, AutoModelForCausalLM, TrainingArguments, Trainer
+import random
+from torch.utils.data import IterableDataset
+import logging
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+class SmolLM3Dataset(IterableDataset):
+    def __init__(self, tokenizer, max_length=256):
+        self.tokenizer = tokenizer
+        self.max_length = max_length
+        
+        # Load cached datasets
+        logger.info("Loading cached datasets...")
+        self.fineweb = load_from_disk('/fast/datasets/smollm3/fineweb-edu')
+        self.cosmopedia = load_from_disk('/fast/datasets/smollm3/cosmopedia-v2')
+        
+        logger.info(f"Loaded: fineweb-edu ({len(self.fineweb)} samples)")
+        logger.info(f"Loaded: cosmopedia-v2 ({len(self.cosmopedia)} samples)")
+        
+        # Dataset weights (85% web, 15% code+math - we only have web for now)
+        self.datasets = [
+            (self.fineweb, 0.5),
+            (self.cosmopedia, 0.5)
+        ]
+        
+    def __iter__(self):
+        while True:
+            # Weighted random selection
+            r = random.random()
+            if r < 0.5:
+                dataset = self.fineweb
+                idx = random.randint(0, len(dataset) - 1)
+            else:
+                dataset = self.cosmopedia
+                idx = random.randint(0, len(dataset) - 1)
+            
+            # Get text
+            example = dataset[idx]
+            text = example.get('text', example.get('content', str(example)))
+            
+            # Tokenize
+            tokens = self.tokenizer(
+                text,
+                truncation=True,
+                max_length=self.max_length,
+                padding='max_length',
+                return_tensors='pt'
+            )
+            
+            yield {
+                'input_ids': tokens['input_ids'].squeeze(),
+                'attention_mask': tokens['attention_mask'].squeeze(),
+                'labels': tokens['input_ids'].squeeze()
+            }
+
+def main():
+    logger.info("🚀 Starting SEDD-SmolLM3 Training")
+    
+    # Initialize tokenizer
+    tokenizer = AutoTokenizer.from_pretrained('gpt2')
+    tokenizer.pad_token = tokenizer.eos_token
+    
+    # Initialize model (small for testing)
+    logger.info("Initializing model...")
+    model = AutoModelForCausalLM.from_pretrained(
+        'gpt2',
+        torch_dtype=torch.float16
+    )
+    
+    # Create dataset
+    logger.info("Creating dataset...")
+    train_dataset = SmolLM3Dataset(tokenizer)
+    
+    # Training arguments
+    training_args = TrainingArguments(
+        output_dir='/fast/checkpoints/sedd-smollm3',
+        num_train_epochs=1,
+        per_device_train_batch_size=8,
+        gradient_accumulation_steps=4,
+        warmup_steps=100,
+        max_steps=1000,  # Quick test
+        logging_steps=10,
+        save_steps=500,
+        eval_steps=500,
+        fp16=True,
+        dataloader_num_workers=4,
+        report_to=['mlflow'],
+        run_name='sedd-smollm3-production',
+        load_best_model_at_end=False,
+        metric_for_best_model='loss',
+        greater_is_better=False,
+    )
+    
+    # Create trainer
+    trainer = Trainer(
+        model=model,
+        args=training_args,
+        train_dataset=train_dataset,
+        tokenizer=tokenizer,
+    )
+    
+    # Start training
+    logger.info("🎯 Starting training...")
+    trainer.train()
+    
+    # Save final model
+    logger.info("💾 Saving model...")
+    trainer.save_model('/fast/checkpoints/sedd-smollm3/final')
+    
+    logger.info("✅ Training complete!")
+
+if __name__ == '__main__':
+    main()
+EOF
+    echo "" && \
+    echo "🎯 Launching Training..." && \
+    cd /tmp && \
+    python train_smollm3.py && \
+    echo "" && \
+    echo "📊 Training Results:" && \
+    ls -la /fast/checkpoints/sedd-smollm3/ || echo "No checkpoints yet" && \
+    echo "✅ SEDD-SmolLM3 Training Complete!"
+  runtimeEnvYAML: |
+    env_vars:
+      HF_TOKEN: "<HF_TOKEN>"
+      HF_HOME: "/fast/huggingface"
+      HF_DATASETS_CACHE: "/fast/hf_cache"
+      TRANSFORMERS_CACHE: "/fast/transformers_cache"
+      CUDA_VISIBLE_DEVICES: "0"
+      MLFLOW_TRACKING_URI: "http://mlflow-server.mlflow.svc.cluster.local:5000"
+      MLFLOW_EXPERIMENT_NAME: "sedd-smollm3-production"
+  ttlSecondsAfterFinished: 86400

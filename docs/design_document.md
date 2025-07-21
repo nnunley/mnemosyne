@@ -68,6 +68,17 @@ L_DSE = E[∑_y w_xy * (s_θ(x)_y - p(y|x_0)/p(x|x_0) * log(s_θ(x)_y))]
 3. **Multi-GPU Inference**: Distribute generation across available GPUs
 4. **Production Pipeline**: Ray Serve for model deployment
 
+### Phase 5+: Test-Time Learning Integration (Future Enhancement)
+**TTRL Integration**: Comprehensive test-time reinforcement learning system that unifies all test-time behaviors under a single learning framework. See `docs/implementation/TTRL_Integration_Strategy.md` for detailed implementation strategy.
+
+**Key Components**:
+- **Mercury Enhancement**: Multi-candidate parallel generation with consensus-based learning
+- **SEDD Optimization**: Adaptive Tweedie parameter tuning based on generation quality
+- **Unified Learning**: Cross-component RL updates using majority voting rewards
+- **Expected Benefits**: 30-50% quality improvement, 50-100% reasoning gains, continuous self-improvement
+
+**Implementation Timeline**: 13-18 weeks across 3 phases (Mercury-TTRL → SEDD Integration → Full Multi-Component)
+
 ## Technical Specifications
 
 ### Model Architecture

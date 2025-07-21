@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: test-sedd-image
+  namespace: ray-cluster
+spec:
+  containers:
+  - name: test
+    image: as6604t-b9cb.local:5100/mercury-diffusion/ray-sedd:stage1-v3
+    command: ["/bin/bash", "-c"]
+    args:
+    - |
+      echo "🧪 Testing SEDD image..."
+      echo "🐍 Python version: $(python --version)"
+      echo "🔥 PyTorch version: $(python -c 'import torch; print(torch.__version__)')"
+      echo "🤖 Transformers version: $(python -c 'import transformers; print(transformers.__version__)')"
+      echo "📊 MLflow version: $(python -c 'import mlflow; print(mlflow.__version__)')"
+      echo "⚡ Ray version: $(python -c 'import ray; print(ray.__version__)')"
+      echo "📦 SEDD package: $(python -c 'import src.models.discrete_diffusion; print(\"✅ SEDD package imported successfully\")')"
+      echo "🎯 CUDA available: $(python -c 'import torch; print(torch.cuda.is_available())')"
+      echo "✅ Image test complete!"
+      sleep 30
+  restartPolicy: Never

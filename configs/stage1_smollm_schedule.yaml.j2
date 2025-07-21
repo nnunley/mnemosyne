@@ -1,0 +1,373 @@
+# Stage 1 Configuration with SmolLM3 Training Schedule
+# Implements SmolLM3's 3-stage approach with ByteDance model merging
+
+experiment:
+  name: "{{ experiment_name | default('stage1_smollm_schedule') }}"
+  description: "Stage 1 training following SmolLM3 multi-stage schedule with ByteDance merging"
+  tags:
+    - "sedd"
+    - "stage1"
+    - "smollm3-schedule"
+    - "bytedance-merging"
+    - "{{ environment | default('development') }}"
+
+# SmolLM3-style Multi-Stage Training Configuration
+training_stages:
+  # Stage 1: Foundation (85% Web, 12% Code, 3% Math)
+  stage1_foundation:
+    name: "foundation"
+    description: "Basic pretraining on diverse data"
+    duration_tokens: {{ stage1_tokens | default(100_000_000_000) }}  # 100B tokens
+    data_sources:
+      # Web content (85%)
+      - name: "HuggingFaceFW/fineweb-edu"
+        weight: 0.40
+        type: "web"
+      - name: "HuggingFaceFW/fineweb2"
+        weight: 0.20
+        type: "web"
+      - name: "mlfoundations/dclm-baseline-1.0"
+        weight: 0.15
+        type: "web"
+      - name: "uonlp/CulturaX"
+        weight: 0.10
+        type: "multilingual"
+      # Code (12%)
+      - name: "bigcode/the-stack-v2"
+        weight: 0.08
+        type: "code"
+      - name: "bigcode/starcoderdata"
+        weight: 0.04
+        type: "code"
+      # Math (3%)
+      - name: "HuggingFaceTB/finemath"
+        weight: 0.02
+        type: "math"
+      - name: "HuggingFaceTB/finewebmath"
+        weight: 0.01
+        type: "math"
+
+    # Stage 1 specific settings
+    context_length: {{ stage1_context | default(2048) }}
+    batch_size: {{ stage1_batch_size | default(16) }}
+    learning_rate: {{ stage1_lr | default(5e-4) }}
+    warmup_steps: {{ stage1_warmup | default(2000) }}
+
+  # Stage 2: Refinement (75% Web, 15% Code, 10% Math)
+  stage2_refinement:
+    name: "refinement"
+    description: "Introduce higher quality data"
+    duration_tokens: {{ stage2_tokens | default(50_000_000_000) }}  # 50B tokens
+    data_sources:
+      # Web content (75%)
+      - name: "HuggingFaceFW/fineweb-edu"
+        weight: 0.30
+        type: "web"
+      - name: "HuggingFaceFW/fineweb2"
+        weight: 0.25
+        type: "web"
+      - name: "mlfoundations/dclm-baseline-1.0"
+        weight: 0.10
+        type: "web"
+      - name: "uonlp/CulturaX"
+        weight: 0.09
+        type: "multilingual"
+      # Code (15%)
+      - name: "bigcode/the-stack-v2"
+        weight: 0.08
+        type: "code"
+      - name: "bigcode/stack-edu"
+        weight: 0.05
+        type: "code"
+      - name: "github/issues"
+        weight: 0.02
+        type: "code"
+      # Math (10%)
+      - name: "HuggingFaceTB/finemath"
+        weight: 0.04
+        type: "math"
+      - name: "HuggingFaceTB/finewebmath"
+        weight: 0.03
+        type: "math"
+      - name: "deepmind/mathematics_dataset"
+        weight: 0.03
+        type: "math"
+      # Custom dataset
+      - name: "exercism"
+        weight: 0.01
+        type: "code"
+
+    # Stage 2: Extend context length
+    context_length: {{ stage2_context | default(4096) }}
+    batch_size: {{ stage2_batch_size | default(8) }}
+    learning_rate: {{ stage2_lr | default(4e-4) }}
+
+  # Stage 3: Specialization (63% Web, 24% Code, 13% Math/Reasoning)
+  stage3_specialization:
+    name: "specialization"
+    description: "High-quality synthetic data and task-specific fine-tuning"
+    duration_tokens: {{ stage3_tokens | default(20_000_000_000) }}  # 20B tokens
+    data_sources:
+      # Web content (63%)
+      - name: "HuggingFaceFW/fineweb-edu"
+        weight: 0.25
+        type: "web"
+      - name: "HuggingFaceFW/fineweb2"
+        weight: 0.20
+        type: "web"
+      - name: "uonlp/CulturaX"
+        weight: 0.08
+        type: "multilingual"
+      # Code (24%)
+      - name: "bigcode/the-stack-v2"
+        weight: 0.12
+        type: "code"
+      - name: "bigcode/stack-edu"
+        weight: 0.08
+        type: "code"
+      - name: "codeparrot/github-code"
+        weight: 0.04
+        type: "code"
+      # Reasoning & Math (13%)
+      - name: "nvidia/OpenMathInstruct-2"
+        weight: 0.05
+        type: "reasoning"
+      - name: "openthoughts/v1"
+        weight: 0.04
+        type: "reasoning"
+      - name: "nvidia/llama-nemotron"
+        weight: 0.04
+        type: "reasoning"
+      # Diffusion-specific synthetic data
+      - name: "synthetic_diffusion"
+        weight: 0.06
+        type: "synthetic"
+      - name: "curated_examples"
+        weight: 0.03
+        type: "curated"
+      - name: "exercism"
+        weight: 0.01
+        type: "code"
+
+    # Stage 3: Final context extension
+    context_length: {{ stage3_context | default(8192) }}
+    batch_size: {{ stage3_batch_size | default(4) }}
+    learning_rate: {{ stage3_lr | default(1e-4) }}
+
+# ByteDance Model Merging Configuration
+model_merging:
+  enabled: {{ enable_merging | default(true) }}
+  strategy: "bytedance_pma"  # Pre-trained Model Averaging
+
+  # Constant learning rate periods for merging
+  constant_lr_periods:
+    - start_step: 10000
+      end_step: 20000
+      lr: {{ merge_lr1 | default(5e-4) }}
+    - start_step: 30000
+      end_step: 40000
+      lr: {{ merge_lr2 | default(4e-4) }}
+    - start_step: 50000
+      end_step: 60000
+      lr: {{ merge_lr3 | default(3e-4) }}
+
+  # Merging schedule
+  merge_schedule:
+    - merge_at_step: 20000
+      merge_weights: [0.5, 0.5]  # Equal weight
+    - merge_at_step: 40000
+      merge_weights: [0.6, 0.4]  # Favor recent
+    - merge_at_step: 60000
+      merge_weights: [0.7, 0.3]  # Strong favor recent
+
+  # EMA (Exponential Moving Average) for stability
+  ema_decay: {{ ema_decay | default(0.9999) }}
+
+  # Recovery mechanism
+  recovery:
+    enabled: true
+    loss_spike_threshold: 2.0  # 2x normal loss
+    recovery_method: "merge_with_best"
+
+# Learning Rate Schedule (SmolLM3-inspired)
+learning_rate_schedule:
+  type: "smollm3_wsd"  # Warmup-Stable-Decay
+  base_lr: {{ base_lr | default(5e-4) }}
+  min_lr: {{ min_lr | default(1e-6) }}
+  warmup_steps: {{ warmup_steps | default(2000) }}
+  stable_ratio: 0.5  # 50% of training at stable LR
+  decay_ratio: 0.3   # 30% for decay
+  final_ratio: 0.2   # 20% at min LR
+
+# Model Configuration
+model:
+  type: "sedd"
+  vocab_size: {{ vocab_size | default(50257) }}
+  hidden_size: {{ hidden_size | default(1024) }}
+  num_layers: {{ num_layers | default(24) }}
+  num_heads: {{ num_heads | default(16) }}
+  intermediate_size: {{ intermediate_size | default(4096) }}
+  dropout: {{ dropout | default(0.1) }}
+
+  # SmolLM3 architectural features
+  use_grouped_query_attention: {{ use_gqa | default(true) }}
+  num_kv_heads: {{ num_kv_heads | default(4) }}  # GQA for memory efficiency
+  intra_document_masking: {{ intra_doc_mask | default(true) }}
+
+  # SEDD-specific
+  graph_type: "uniform"
+  schedule_type: "cosine"
+  num_timesteps: {{ num_timesteps | default(1000) }}
+
+  # Memory features (Titans-inspired)
+  max_seq_len: {{ max_seq_len | default(8192) }}
+  use_memory_preconditioning: {{ use_memory | default(false) }}
+
+  # Stage 3: Enable Mercury parallel generation
+  use_parallel_generation: {{ use_parallel_generation | default(false) }}
+  mercury_config:
+    parallel_decode_steps: {{ mercury_parallel_steps | default(8) }}
+    coarse_to_fine_levels: {{ mercury_levels | default(3) }}
+    use_kv_cache: {{ mercury_cache | default(true) }}
+    cache_compression_ratio: {{ mercury_compression | default(0.5) }}
+    batch_parallel: {{ mercury_batch_parallel | default(true) }}
+    speculative_tokens: {{ mercury_speculative | default(4) }}
+
+# Diffusion configuration (required by training_config.py)
+diffusion:
+  timesteps: {{ diffusion_timesteps | default(1000) }}
+  schedule_type: "{{ diffusion_schedule | default('cosine') }}"
+  parameterization: "{{ diffusion_param | default('x0') }}"
+
+# SEDD configuration (required by training_config.py)
+sedd:
+  loss_type: "score_entropy"
+  parameterization: "ratio"
+  score_network:
+    time_embed_dim: {{ time_embed_dim | default(128) }}
+    use_positional_encoding: true
+  enhanced_features:
+    use_log_space: true
+    temperature: {{ temperature | default(1.0) }}
+    weight_scheme: "{{ weight_scheme | default('adaptive') }}"
+  sampling:
+    method: "{{ sampling_method | default('tweedie') }}"
+    tau_leaping: true
+    predictor_steps: {{ predictor_steps | default(10) }}
+    schedule: "{{ sampling_schedule | default('cosine') }}"
+
+# Dataset Configuration
+dataset:
+  type: "smollm3_mixer"  # Custom mixer for SmolLM3 datasets
+  tokenizer: "{{ tokenizer | default('gpt2') }}"
+  vocab_size: {{ vocab_size | default(50257) }}
+  cache_dir: "{{ cache_dir | default('./data/smollm3_cache') }}"
+  num_workers: {{ data_workers | default(8) }}
+  streaming: true  # Stream large datasets
+
+  # Dynamic batching for variable sequence lengths
+  dynamic_batching:
+    enabled: true
+    min_length: 128
+    max_length: 8192
+    length_bucket_step: 128
+
+# Training Configuration
+training:
+  # Total training tokens across all stages
+  total_tokens: {{ total_tokens | default(170_000_000_000) }}  # 170B total
+
+  # Gradient accumulation for effective batch size
+  gradient_accumulation_steps: {{ grad_accum | default(8) }}
+  gradient_clip: {{ gradient_clip | default(1.0) }}
+  weight_decay: {{ weight_decay | default(0.1) }}
+
+  # Optimizer (following SmolLM3)
+  optimizer: "adamw"
+  adam_beta1: {{ adam_beta1 | default(0.9) }}
+  adam_beta2: {{ adam_beta2 | default(0.95) }}
+  adam_epsilon: {{ adam_epsilon | default(1e-8) }}
+
+  # Mixed precision
+  fp16: {{ use_fp16 | default(true) }}
+  gradient_checkpointing: {{ gradient_checkpointing | default(true) }}
+
+  # Logging
+  log_every: {{ log_every | default(100) }}
+  eval_every: {{ eval_every | default(1000) }}
+  save_every: {{ save_every | default(5000) }}
+
+# Distributed Training
+distributed:
+  strategy: "{{ distributed_strategy | default('ray') }}"
+  num_workers: {{ num_workers | default(2) }}
+  use_gpu: {{ use_gpu | default(true) }}
+  resources_per_worker:
+    CPU: {{ cpu_per_worker | default(7) }}
+    GPU: {{ gpu_per_worker | default(1) }}
+
+# Ray Configuration
+ray:
+  address: "{{ ray_address | default('auto') }}"
+  runtime_env:
+    working_dir: "{{ working_dir | default('.') }}"
+    pip:
+      - torch>=2.0.0
+      - transformers>=4.30.0
+      - datasets>=2.14.0
+      - numpy
+      - tqdm
+      - mlflow
+      - einops
+      - jinja2
+
+# Logging & Monitoring
+logging:
+  mlflow:
+    tracking_uri: "{{ mlflow_uri | default('http://<gpu-host>:30500') }}"
+    experiment_name: "{{ mlflow_experiment | default('stage1_smollm_schedule') }}"
+  aim:
+    repo: "{{ aim_repo | default('aim://<gpu-host>:30480') }}"
+    experiment: "{{ aim_experiment | default('stage1_smollm_schedule') }}"
+  wandb:
+    project: "{{ wandb_project | default('stage1-smollm') }}"
+    entity: {{ wandb_entity | default('null') }}
+
+# Checkpointing
+checkpoint:
+  save_dir: "{{ checkpoint_dir | default('./checkpoints/stage1_smollm') }}"
+  s3_bucket: "{{ s3_bucket | default('sedd-checkpoints') }}"
+  s3_endpoint: "{{ s3_endpoint | default('http://<gpu-host>:30833') }}"
+  keep_last_n: {{ keep_checkpoints | default(5) }}
+
+  # Stage-specific checkpoints
+  save_stage_checkpoints: true
+  merge_checkpoints: true  # For ByteDance merging
+
+  # Resume training
+  resume_from: {{ resume_checkpoint | default('null') }}
+
+# Evaluation
+evaluation:
+  compute_perplexity: true
+  compute_bleu: false
+  compute_mauve: true
+  infilling_test: true
+  generation_samples: {{ generation_samples | default(5) }}
+  temperature: {{ eval_temperature | default(0.8) }}
+  top_p: {{ eval_top_p | default(0.95) }}
+
+  # Stage-specific metrics
+  track_stage_metrics: true
+  compare_stages: true
+
+# Notes
+notes:
+  - "Implements SmolLM3's proven 3-stage training schedule"
+  - "Uses ByteDance constant learning rate periods for model merging"
+  - "Includes Grouped Query Attention (GQA) for memory efficiency"
+  - "Progressive context length extension: 2K → 4K → 8K"
+  - "Data mixture follows SmolLM3 proportions exactly"
+  - "EMA-based recovery mechanism for training stability"
+  - "Environment: {{ environment | default('development') }}"
+  - "Deployed at: {{ timestamp | default('unknown') }}"

@@ -1,0 +1,32 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: ray-cluster
+
+resources:
+- raycluster.yaml
+
+# Using base Ray image with init containers for dependencies
+# images:
+# - name: rayproject/ray
+#   newName: ray-ml-sedd
+#   newTag: latest
+
+# Common labels (disabled to avoid selector conflicts with KubeRay)
+# commonLabels:
+#   app.kubernetes.io/name: ray-cluster
+#   app.kubernetes.io/part-of: sedd-training
+#   app.kubernetes.io/managed-by: kustomize
+
+# Using base Ray image with init containers for dependencies
+# patches:
+# - target:
+#     kind: RayCluster
+#     name: sedd-ray-cluster
+#   patch: |-
+#     - op: replace
+#       path: /spec/headGroupSpec/template/spec/containers/0/image
+#       value: ray-ml-sedd:latest
+#     - op: replace
+#       path: /spec/workerGroupSpecs/0/template/spec/containers/0/image
+#       value: ray-ml-sedd:latest

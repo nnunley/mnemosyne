@@ -1,0 +1,76 @@
+{
+  "id": null,
+  "title": "Ray Cluster Monitoring",
+  "description": "Basic Ray cluster health and performance monitoring",
+  "tags": ["ray", "cluster", "monitoring"],
+  "timezone": "browser",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Ray Cluster Status",
+      "type": "stat",
+      "targets": [
+        {
+          "expr": "up{job=\"ray-head\"}",
+          "legendFormat": "Ray Head",
+          "refId": "A"
+        },
+        {
+          "expr": "up{job=\"ray-workers\"}",
+          "legendFormat": "Ray Workers",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "options": {
+                "0": {
+                  "color": "red",
+                  "index": 0,
+                  "text": "DOWN"
+                },
+                "1": {
+                  "color": "green",
+                  "index": 1,
+                  "text": "UP"
+                }
+              },
+              "type": "value"
+            }
+          ],
+          "thresholds": {
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      }
+    }
+  ],
+  "time": {
+    "from": "now-5m",
+    "to": "now"
+  },
+  "refresh": "5s",
+  "schemaVersion": 27,
+  "version": 0
+}
+EOF < /dev/null

@@ -1,0 +1,19 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: test-simple-TIMESTAMP
+  namespace: ray-cluster
+  labels:
+    app: sedd-training
+    experiment: test-simple
+spec:
+  clusterSelector:
+    ray.io/cluster: sedd-ray-cluster-deps
+  entrypoint: |
+    echo "Testing simple execution"
+    cd /home/ray
+    ls -la
+    pwd
+    python --version
+  shutdownAfterJobFinishes: false
+  ttlSecondsAfterFinished: 1800

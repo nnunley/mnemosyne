@@ -1,0 +1,184 @@
+apiVersion: ray.io/v1alpha1
+kind: RayCluster
+metadata:
+  name: sedd-ray-cluster
+  namespace: ray-cluster
+spec:
+  rayVersion: '2.47.1'
+  enableInTreeAutoscaling: true
+  autoscalerOptions:
+    upscalingMode: Default
+    idleTimeoutSeconds: 300
+    imagePullPolicy: IfNotPresent
+    resources:
+      limits:
+        cpu: "1000m"
+        memory: "1Gi"
+      requests:
+        cpu: "500m"
+        memory: "500Mi"
+  headGroupSpec:
+    rayStartParams:
+      dashboard-host: '0.0.0.0'
+      metrics-export-port: '8080'
+      num-gpus: '0'
+    template:
+      metadata:
+        annotations:
+          prometheus.io/scrape: "true"
+          prometheus.io/port: "8080"
+          prometheus.io/path: "/metrics"
+      spec:
+        containers:
+        - name: ray-head
+          image: rayproject/ray:2.47.1-py311-gpu
+          imagePullPolicy: Always
+          env:
+          - name: RAY_DISABLE_IMPORT_WARNING
+            value: "1"
+          - name: PYTHONUNBUFFERED
+            value: "1"
+          - name: RAY_LOG_TO_STDERR
+            value: "1"
+          - name: PYTHONUSERBASE
+            value: "/fast/ray-pip-cache"
+          - name: PIP_CACHE_DIR
+            value: "/fast/ray-pip-cache/pip"
+          - name: PATH
+            value: "/fast/ray-pip-cache/bin:/home/ray/anaconda3/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+          resources:
+            limits:
+              cpu: 4
+              memory: 8Gi
+            requests:
+              cpu: 2
+              memory: 4Gi
+          ports:
+          - containerPort: 6379
+            name: gcs-server
+          - containerPort: 8265
+            name: dashboard
+          - containerPort: 10001
+            name: client
+          - containerPort: 8080
+            name: metrics
+          volumeMounts:
+          - mountPath: /tmp/ray
+            name: ray-logs
+          - mountPath: /fast
+            name: fast-storage
+        volumes:
+        - name: ray-logs
+          emptyDir: {}
+        - name: fast-storage
+          hostPath:
+            path: /fast
+            type: Directory
+  workerGroupSpecs:
+  # GPU workers with proper configuration
+  - groupName: gpu-workers
+    replicas: 1
+    minReplicas: 0
+    maxReplicas: 2
+    rayStartParams:
+      metrics-export-port: '8080'
+      num-gpus: '1'  # IMPORTANT: Specify GPU in rayStartParams
+    template:
+      metadata:
+        annotations:
+          prometheus.io/scrape: "true"
+          prometheus.io/port: "8080"
+          prometheus.io/path: "/metrics"
+        labels:
+          app: ray
+          component: worker
+          worker-type: gpu
+      spec:
+        runtimeClassName: nvidia  # CRITICAL: Enable NVIDIA runtime
+        # GPU node selector to ensure pods land on GPU nodes
+        nodeSelector:
+          nvidia.com/gpu: "true"
+        # Tolerations for GPU nodes if they have taints
+        tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+        containers:
+        - name: ray-worker
+          image: rayproject/ray:2.47.1-py311-gpu  # GPU-enabled image
+          imagePullPolicy: Always
+          env:
+          - name: RAY_DISABLE_IMPORT_WARNING
+            value: "1"
+          - name: PYTHONUNBUFFERED
+            value: "1"
+          # GPU-specific environment variables
+          - name: NVIDIA_VISIBLE_DEVICES
+            value: "all"
+          - name: NVIDIA_DRIVER_CAPABILITIES
+            value: "compute,utility"
+          - name: CUDA_VISIBLE_DEVICES
+            value: "0"
+          - name: PYTORCH_CUDA_ALLOC_CONF
+            value: "max_split_size_mb:512"
+          # Python and pip paths for shared cache
+          - name: PYTHONUSERBASE
+            value: "/fast/ray-pip-cache"
+          - name: PIP_CACHE_DIR
+            value: "/fast/ray-pip-cache/pip"
+          - name: PATH
+            value: "/fast/ray-pip-cache/bin:/home/ray/anaconda3/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+          resources:
+            limits:
+              cpu: 8
+              memory: 32Gi
+              nvidia.com/gpu: 1  # Request 1 GPU
+            requests:
+              cpu: 4
+              memory: 16Gi
+              nvidia.com/gpu: 1  # Request 1 GPU
+          ports:
+          - containerPort: 8080
+            name: metrics
+          volumeMounts:
+          - mountPath: /tmp/ray
+            name: ray-logs
+          - mountPath: /fast
+            name: fast-storage
+          # Shared memory for GPU operations
+          - mountPath: /dev/shm
+            name: shared-mem
+        volumes:
+        - name: ray-logs
+          emptyDir: {}
+        - name: fast-storage
+          hostPath:
+            path: /fast
+            type: Directory
+        - name: shared-mem
+          emptyDir:
+            medium: Memory
+            sizeLimit: "16Gi"  # Increased shared memory for GPU operations
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ray-head-service
+  namespace: ray-cluster
+spec:
+  selector:
+    ray.io/cluster: sedd-ray-cluster
+    ray.io/node-type: head
+  ports:
+  - name: client
+    port: 10001
+    targetPort: 10001
+    nodePort: 31010
+  - name: dashboard
+    port: 8265
+    targetPort: 8265
+    nodePort: 31011
+  - name: metrics
+    port: 8080
+    targetPort: 8080
+  type: NodePort

@@ -1,0 +1,117 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: long-mlflow-test
+  namespace: ray-cluster
+  labels:
+    app: long-mlflow-test
+spec:
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      containers:
+      - name: long-test
+        image: python:3.11-slim
+        command:
+        - /bin/bash
+        - -c
+        - |
+          pip install mlflow torch
+          python /app/long-mlflow-test.py
+        env:
+        - name: MLFLOW_TRACKING_URI
+          value: "http://mlflow-server.mlflow.svc.cluster.local:5000"
+        volumeMounts:
+        - name: test-script
+          mountPath: /app/long-mlflow-test.py
+          subPath: long-mlflow-test.py
+        resources:
+          limits:
+            cpu: 1
+            memory: 1Gi
+          requests:
+            cpu: 500m
+            memory: 512Mi
+      volumes:
+      - name: test-script
+        configMap:
+          name: long-mlflow-script
+          defaultMode: 0755
+      restartPolicy: Never
+  backoffLimit: 3
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: long-mlflow-script
+  namespace: ray-cluster
+data:
+  long-mlflow-test.py: |
+    #!/usr/bin/env python3
+    """
+    Long-running MLflow test for demonstrating live metrics
+    """
+    import mlflow
+    import mlflow.pytorch
+    import torch
+    import time
+    import math
+    import random
+    import os
+    
+    # Set MLflow tracking URI
+    MLFLOW_URI = os.getenv("MLFLOW_TRACKING_URI", "http://mlflow-server.mlflow.svc.cluster.local:5000")
+    mlflow.set_tracking_uri(MLFLOW_URI)
+    
+    # Set experiment name
+    EXPERIMENT_NAME = "sedd-simple-training"
+    mlflow.set_experiment(EXPERIMENT_NAME)
+    
+    def simulate_long_training():
+        """Simulate long training with realistic metrics"""
+        
+        print(f"Starting long MLflow test training...")
+        print(f"MLflow URI: {MLFLOW_URI}")
+        print(f"Experiment: {EXPERIMENT_NAME}")
+        
+        with mlflow.start_run(run_name="long-test-training-metrics"):
+            print("Started MLflow run")
+            
+            # Simulate training for 50 steps over 25 minutes
+            for step in range(50):
+                # Simulate realistic training metrics with gradual improvement
+                base_loss = 4.0
+                train_loss = base_loss * math.exp(-step * 0.05) + random.uniform(-0.1, 0.1)
+                ce_loss = train_loss * 0.8 + random.uniform(-0.05, 0.05)
+                entropy_loss = train_loss * 0.2 + random.uniform(-0.02, 0.02)
+                perplexity = math.exp(train_loss)
+                
+                # Learning rate with warmup and decay
+                if step < 5:
+                    learning_rate = 1e-4 * (step + 1) / 5  # Warmup
+                else:
+                    learning_rate = 5e-4 * (0.98 ** (step - 5))  # Decay
+                
+                # GPU memory simulation with some fluctuation
+                gpu_memory_used = 8.0 + math.sin(step * 0.1) * 1.5 + random.uniform(-0.3, 0.3)
+                gpu_memory_reserved = 12.0 + random.uniform(-0.2, 0.2)
+                
+                # Log metrics
+                mlflow.log_metric("train_loss", train_loss, step=step)
+                mlflow.log_metric("ce_loss", ce_loss, step=step)
+                mlflow.log_metric("entropy_loss", entropy_loss, step=step)
+                mlflow.log_metric("perplexity", perplexity, step=step)
+                mlflow.log_metric("learning_rate", learning_rate, step=step)
+                mlflow.log_metric("gpu_memory_used", gpu_memory_used, step=step)
+                mlflow.log_metric("gpu_memory_reserved", gpu_memory_reserved, step=step)
+                mlflow.log_metric("step", step, step=step)
+                
+                print(f"Step {step}: loss={train_loss:.4f}, perplexity={perplexity:.2f}, lr={learning_rate:.2e}")
+                
+                # Wait 30 seconds between steps for bridge to collect
+                time.sleep(30)
+            
+            print("Long training completed!")
+    
+    if __name__ == "__main__":
+        simulate_long_training()

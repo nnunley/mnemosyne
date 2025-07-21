@@ -1,0 +1,32 @@
+apiVersion: ray.io/v1
+kind: RayCluster
+metadata:
+  name: sedd-ray-cluster
+spec:
+  headGroupSpec:
+    template:
+      spec:
+        containers:
+        - name: ray-head
+          resources:
+            limits:
+              cpu: "2"
+              memory: "8Gi"
+            requests:
+              cpu: "2"
+              memory: "8Gi"
+  workerGroupSpecs:
+  - groupName: gpu-workers
+    template:
+      spec:
+        containers:
+        - name: ray-worker
+          resources:
+            limits:
+              nvidia.com/gpu: 1
+              cpu: "4"
+              memory: "16Gi"
+            requests:
+              nvidia.com/gpu: 1
+              cpu: "4"
+              memory: "16Gi"

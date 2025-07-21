@@ -1,0 +1,173 @@
+# Stage 1 Minimal Configuration Template
+# Uses existing implementations with minimal changes
+# Environment variables are filled in by train.py
+
+experiment:
+  name: "{{ experiment_name | default('stage1_sedd_foundation') }}"
+  tags:
+    - "sedd"
+    - "stage1"
+    - "foundation"
+    - "{{ environment | default('development') }}"
+
+# Ray configuration
+ray:
+  address: "{{ ray_address | default('auto') }}"  # Will auto-detect when running in Ray cluster
+  runtime_env:
+    working_dir: "{{ working_dir | default('.') }}"
+    pip:
+      - torch>=2.0.0
+      - transformers>=4.30.0
+      - datasets>=2.14.0
+      - numpy
+      - tqdm
+      - mlflow
+      - einops
+
+# Dataset - Using SmolLM as requested by user
+dataset:
+  name: "{{ dataset_name | default('smollm') }}"  # Prioritizing SmolLM over Exercism
+  {% if dataset_name == 'smollm' %}
+  # SmolLM dataset configuration
+  dataset_path: "HuggingFaceFW/fineweb-edu"
+  split: "train"
+  streaming: true
+  max_samples: {{ max_samples | default(1000000) }}
+  {% else %}
+  # Exercism dataset configuration
+  programming_languages: {{ programming_languages | default(['python', 'javascript', 'rust', 'go', 'java']) }}
+  natural_languages: {{ natural_languages | default(['en']) }}
+  paradigms: null
+  {% endif %}
+  max_length: {{ max_length | default(2048) }}
+  min_length: {{ min_length | default(20) }}
+  tokenizer: "{{ tokenizer | default('gpt2') }}"
+  vocab_size: {{ vocab_size | default(50257) }}
+  cache_dir: "{{ cache_dir | default('./data/cache') }}"
+  num_workers: {{ data_workers | default(8) }}
+
+# Model - Using existing SEDDModel implementation
+model:
+  type: "sedd"
+  vocab_size: {{ vocab_size | default(50257) }}  # GPT-2 vocab
+  hidden_size: {{ hidden_size | default(1024) }}  # Medium size for our GPUs
+  num_layers: {{ num_layers | default(24) }}
+  num_heads: {{ num_heads | default(16) }}
+  intermediate_size: {{ intermediate_size | default(4096) }}
+  dropout: {{ dropout | default(0.1) }}
+
+  # SEDD-specific config
+  graph_type: "{{ graph_type | default('uniform') }}"  # Start with uniform transitions
+  schedule_type: "{{ schedule_type | default('cosine') }}"
+  num_timesteps: {{ num_timesteps | default(1000) }}
+
+  # Memory features (Titans-inspired, but using existing code)
+  max_seq_len: {{ max_seq_len | default(8192) }}  # Can handle long contexts
+  use_memory_preconditioning: {{ use_memory | default(false) }}  # Enable in Stage 2
+
+# Diffusion configuration
+diffusion:
+  timesteps: {{ diffusion_timesteps | default(1000) }}
+  schedule_type: "{{ diffusion_schedule | default('cosine') }}"
+  beta_start: {{ beta_start | default(0.0001) }}
+  beta_end: {{ beta_end | default(0.02) }}
+
+# SEDD configuration
+sedd:
+  loss_type: "score_entropy"
+  parameterization: "ratio"
+  score_network:
+    time_embed_dim: {{ time_embed_dim | default(128) }}
+    use_concrete_score: true
+  enhanced_features:
+    use_log_space: true
+    temperature: {{ temperature | default(1.0) }}
+    weight_scheme: "{{ weight_scheme | default('adaptive') }}"
+  sampling:
+    method: "{{ sampling_method | default('tweedie') }}"
+    tau_leaping: true
+    predictor_steps: {{ predictor_steps | default(10) }}
+    corrector_steps: {{ corrector_steps | default(0) }}
+    schedule: "{{ sampling_schedule | default('cosine') }}"
+
+# Training configuration
+training:
+  # Basic settings
+  batch_size: {{ batch_size | default(8) }}  # Per GPU
+  gradient_accumulation_steps: {{ grad_accum | default(4) }}  # Effective batch = 32
+  learning_rate: {{ learning_rate | default(5e-4) }}
+  warmup_steps: {{ warmup_steps | default(2000) }}
+  max_steps: {{ max_steps | default(50000) }}  # ~50K steps for Stage 1
+  gradient_clip: {{ gradient_clip | default(1.0) }}
+  weight_decay: {{ weight_decay | default(0.1) }}
+
+  # Optimizer
+  optimizer: "{{ optimizer | default('adamw') }}"
+  adam_beta1: {{ adam_beta1 | default(0.9) }}
+  adam_beta2: {{ adam_beta2 | default(0.95) }}
+  adam_epsilon: {{ adam_epsilon | default(1e-8) }}
+
+  # Mixed precision
+  fp16: {{ use_fp16 | default(true) }}
+  gradient_checkpointing: {{ gradient_checkpointing | default(true) }}
+
+  # Logging
+  log_every: {{ log_every | default(100) }}
+  eval_every: {{ eval_every | default(1000) }}
+  save_every: {{ save_every | default(5000) }}
+
+  # Scheduler
+  lr_scheduler_type: "{{ lr_scheduler | default('cosine') }}"
+  lr_min: {{ lr_min | default(1e-6) }}
+
+# Distributed training
+distributed:
+  strategy: "{{ distributed_strategy | default('ray') }}"
+  num_workers: {{ num_workers | default(2) }}  # Use both GPUs
+  use_gpu: {{ use_gpu | default(true) }}
+  resources_per_worker:
+    CPU: {{ cpu_per_worker | default(8) }}
+    GPU: {{ gpu_per_worker | default(1) }}
+
+# Logging
+logging:
+  mlflow:
+    tracking_uri: "{{ mlflow_uri | default('http://<gpu-host>:30500') }}"
+    experiment_name: "{{ mlflow_experiment | default('stage1_sedd_foundation') }}"
+  aim:
+    repo: "{{ aim_repo | default('aim://<gpu-host>:30480') }}"
+    experiment: "{{ aim_experiment | default('stage1_sedd_foundation') }}"
+  wandb:
+    project: "{{ wandb_project | default('stage1-sedd') }}"
+    entity: {{ wandb_entity | default('null') }}
+
+# Checkpointing
+checkpoint:
+  save_dir: "{{ checkpoint_dir | default('s3://sedd-checkpoints/stage1') }}"
+  s3_bucket: "{{ s3_bucket | default('sedd-checkpoints') }}"
+  s3_endpoint: "{{ s3_endpoint | default('http://<gpu-host>:30333') }}"
+  keep_last_n: {{ keep_checkpoints | default(3) }}
+
+  # Resume training
+  resume_from: {{ resume_checkpoint | default('null') }}
+
+# Evaluation
+evaluation:
+  compute_perplexity: {{ compute_perplexity | default(true) }}
+  compute_bleu: {{ compute_bleu | default(false) }}  # Skip for Stage 1
+  compute_mauve: {{ compute_mauve | default(true) }}
+  infilling_test: {{ infilling_test | default(true) }}  # SEDD excels at this
+  generation_samples: {{ generation_samples | default(5) }}
+  temperature: {{ eval_temperature | default(0.8) }}
+  top_p: {{ eval_top_p | default(0.95) }}
+
+# Stage 1 specific notes
+notes:
+  - "Stage 1 uses existing SEDD implementation from src/models/sedd_model.py"
+  - "Mercury parallel generation is already implemented in src/models/mercury.py"
+  - "Titans memory exists in src/models/mnemosyne_memory_integrated.py"
+  - "This config focuses on getting foundation training running with what we have"
+  - "Stage 2 will enable memory modules and more advanced features"
+  - "Stage 3 will add instruction tuning and alignment"
+  - "Environment: {{ environment | default('development') }}"
+  - "Deployed at: {{ timestamp | default('unknown') }}"

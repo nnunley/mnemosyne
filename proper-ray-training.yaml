@@ -1,0 +1,308 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: proper-ray-training
+  namespace: ray-cluster
+spec:
+  clusterSelector:
+    ray.io/cluster: sedd-ray-cluster
+  
+  # Proper Ray Train distributed training following official patterns
+  entrypoint: |
+    export PYTHONUSERBASE=/fast/ray-pip-cache
+    export PIP_CACHE_DIR=/fast/ray-pip-cache/pip
+    export PATH=/fast/ray-pip-cache/bin:$PATH
+    
+    python -c "
+    import sys
+    sys.path.insert(0, '/fast/ray-pip-cache/lib/python3.11/site-packages')
+    
+    import ray
+    import torch
+    from torch import nn
+    from torch.utils.data import DataLoader, TensorDataset
+    import ray.train
+    from ray.train import ScalingConfig
+    from ray.train.torch import TorchTrainer
+    from datetime import datetime
+    import numpy as np
+    
+    print('🚀 Proper Ray Train: Distributed SEDD Training')
+    print(f'📅 Started: {datetime.now()}')
+    
+    # PROPER PATTERN: Call ray.init() in Ray Job
+    ray.init()
+    print('✅ Ray initialized successfully')
+    print(f'📊 Cluster resources: {ray.cluster_resources()}')
+    
+    # === SEDD MODEL DEFINITION ===
+    class SEDDModel(nn.Module):
+        '''Simplified SEDD (Score Entropy Discrete Diffusion) Model'''
+        def __init__(self, vocab_size=50257, hidden_size=512, num_layers=6, num_heads=8):
+            super(SEDDModel, self).__init__()
+            
+            # Token embedding
+            self.embedding = nn.Embedding(vocab_size, hidden_size)
+            
+            # Transformer encoder for denoising
+            encoder_layer = nn.TransformerEncoderLayer(
+                d_model=hidden_size,
+                nhead=num_heads,
+                dim_feedforward=hidden_size * 4,
+                dropout=0.1,
+                batch_first=True
+            )
+            self.transformer = nn.TransformerEncoder(encoder_layer, num_layers=num_layers)
+            
+            # Output projection back to vocab
+            self.output_projection = nn.Linear(hidden_size, vocab_size)
+            
+            # Diffusion timestep embedding
+            self.timestep_embedding = nn.Embedding(1000, hidden_size)
+            
+        def forward(self, input_ids, timesteps):
+            # Get token embeddings
+            token_embeds = self.embedding(input_ids)
+            
+            # Add timestep information
+            timestep_embeds = self.timestep_embedding(timesteps).unsqueeze(1)
+            x = token_embeds + timestep_embeds
+            
+            # Transformer processing
+            x = self.transformer(x)
+            
+            # Project to vocabulary logits
+            logits = self.output_projection(x)
+            
+            return logits
+    
+    # === DATA GENERATION ===
+    def create_synthetic_data(num_samples=1000, seq_length=128, vocab_size=50257):
+        '''Create synthetic training data'''
+        print(f'📊 Generating {num_samples} synthetic sequences...')
+        
+        # Generate random token sequences
+        input_ids = torch.randint(0, vocab_size, (num_samples, seq_length))
+        
+        # Generate random timesteps for diffusion
+        timesteps = torch.randint(0, 1000, (num_samples,))
+        
+        # For SEDD, targets are denoised versions (simplified: same as input for now)
+        targets = input_ids.clone()
+        
+        return input_ids, timesteps, targets
+    
+    def get_dataloaders(batch_size=8):
+        '''Create training and validation data loaders'''
+        print(f'🔧 Creating data loaders with batch_size={batch_size}')
+        
+        # Generate synthetic data
+        train_inputs, train_timesteps, train_targets = create_synthetic_data(800, 128)
+        val_inputs, val_timesteps, val_targets = create_synthetic_data(200, 128)
+        
+        # Create datasets
+        train_dataset = TensorDataset(train_inputs, train_timesteps, train_targets)
+        val_dataset = TensorDataset(val_inputs, val_timesteps, val_targets)
+        
+        # Create data loaders
+        train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True)
+        val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False)
+        
+        return train_loader, val_loader
+    
+    # === TRAINING FUNCTION FOR EACH WORKER ===
+    def train_func_per_worker(config):
+        '''PROPER RAY TRAIN PATTERN: Training function executed on each worker'''
+        print(f'🎯 Worker started with config: {config}')
+        
+        # Extract config
+        batch_size = config['batch_size']
+        lr = config['lr']
+        epochs = config['epochs']
+        
+        print(f'   Batch size: {batch_size}')
+        print(f'   Learning rate: {lr}')
+        print(f'   Epochs: {epochs}')
+        
+        # Get data loaders
+        train_loader, val_loader = get_dataloaders(batch_size)
+        
+        # PROPER PATTERN: Prepare data loaders for distributed training
+        train_loader = ray.train.torch.prepare_data_loader(train_loader)
+        val_loader = ray.train.torch.prepare_data_loader(val_loader)
+        
+        print('✅ Data loaders prepared for distributed training')
+        
+        # Create model
+        model = SEDDModel(vocab_size=50257, hidden_size=512, num_layers=6, num_heads=8)
+        
+        # PROPER PATTERN: Prepare model for distributed training
+        model = ray.train.torch.prepare_model(model)
+        
+        print('✅ Model prepared for distributed training')
+        print(f'   Model parameters: {sum(p.numel() for p in model.parameters()):,}')
+        
+        # Loss function and optimizer
+        criterion = nn.CrossEntropyLoss()
+        optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.01)
+        
+        print('✅ Optimizer and loss function initialized')
+        
+        # === TRAINING LOOP ===
+        for epoch in range(epochs):
+            model.train()
+            total_loss = 0
+            num_batches = 0
+            
+            print(f'\\\\n📚 Epoch {epoch + 1}/{epochs}')
+            
+            for batch_idx, (input_ids, timesteps, targets) in enumerate(train_loader):
+                # Forward pass
+                logits = model(input_ids, timesteps)
+                
+                # Reshape for loss calculation
+                batch_size, seq_len, vocab_size = logits.shape
+                logits_flat = logits.view(-1, vocab_size)
+                targets_flat = targets.view(-1)
+                
+                # Calculate loss
+                loss = criterion(logits_flat, targets_flat)
+                
+                # Backward pass
+                optimizer.zero_grad()
+                loss.backward()
+                
+                # Gradient clipping for stability
+                torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+                
+                # Update parameters
+                optimizer.step()
+                
+                total_loss += loss.item()
+                num_batches += 1
+                
+                # Progress logging
+                if batch_idx % 20 == 0:
+                    print(f'   Batch {batch_idx}: Loss = {loss.item():.4f}')
+            
+            avg_train_loss = total_loss / num_batches
+            
+            # === VALIDATION ===
+            model.eval()
+            val_loss = 0
+            val_batches = 0
+            correct_predictions = 0
+            total_predictions = 0
+            
+            with torch.no_grad():
+                for input_ids, timesteps, targets in val_loader:
+                    logits = model(input_ids, timesteps)
+                    
+                    # Calculate validation loss
+                    batch_size, seq_len, vocab_size = logits.shape
+                    logits_flat = logits.view(-1, vocab_size)
+                    targets_flat = targets.view(-1)
+                    
+                    loss = criterion(logits_flat, targets_flat)
+                    val_loss += loss.item()
+                    val_batches += 1
+                    
+                    # Calculate accuracy
+                    predictions = torch.argmax(logits_flat, dim=-1)
+                    correct_predictions += (predictions == targets_flat).sum().item()
+                    total_predictions += targets_flat.numel()
+            
+            avg_val_loss = val_loss / val_batches
+            accuracy = correct_predictions / total_predictions
+            
+            # PROPER PATTERN: Report metrics using ray.train.report()
+            metrics = {
+                'epoch': epoch + 1,
+                'train_loss': avg_train_loss,
+                'val_loss': avg_val_loss,
+                'accuracy': accuracy,
+                'learning_rate': lr
+            }
+            
+            ray.train.report(metrics=metrics)
+            
+            print(f'   📊 Epoch {epoch + 1} Results:')
+            print(f'      Train Loss: {avg_train_loss:.4f}')
+            print(f'      Val Loss: {avg_val_loss:.4f}')
+            print(f'      Accuracy: {accuracy:.4f}')
+        
+        print('✅ Training completed on worker')
+    
+    # === MAIN DISTRIBUTED TRAINING ===
+    def run_distributed_sedd_training():
+        '''Main function to run distributed SEDD training'''
+        print('\\\\n🏗️ Setting up distributed SEDD training...')
+        
+        # Training configuration
+        train_config = {
+            'lr': 1e-4,
+            'epochs': 5,
+            'batch_size': 4,  # Small batch size for GPU memory
+        }
+        
+        # PROPER PATTERN: Scaling configuration for distributed training
+        scaling_config = ScalingConfig(
+            num_workers=2,  # Use 2 workers (should trigger GPU autoscaling)
+            use_gpu=True,   # Request GPU resources
+        )
+        
+        print(f'📊 Training Configuration:')
+        print(f'   Workers: {scaling_config.num_workers}')
+        print(f'   Use GPU: {scaling_config.use_gpu}')
+        print(f'   Learning Rate: {train_config[\\\"lr\\\"]}')
+        print(f'   Epochs: {train_config[\\\"epochs\\\"]}')
+        print(f'   Batch Size: {train_config[\\\"batch_size\\\"]}')
+        
+        # PROPER PATTERN: Create TorchTrainer
+        trainer = TorchTrainer(
+            train_loop_per_worker=train_func_per_worker,
+            train_loop_config=train_config,
+            scaling_config=scaling_config,
+        )
+        
+        print('✅ TorchTrainer created')
+        print('🚀 Starting distributed training...')
+        
+        # Start training
+        result = trainer.fit()
+        
+        print('\\\\n📊 Training Results:')
+        print(f'   Final metrics: {result.metrics}')
+        
+        return result
+    
+    # === EXECUTE TRAINING ===
+    try:
+        result = run_distributed_sedd_training()
+        
+        print('\\\\n🎉 Distributed SEDD Training Completed Successfully!')
+        print(f'   Final result: {result}')
+        
+        # Check final cluster state
+        final_resources = ray.cluster_resources()
+        print(f'\\\\n📊 Final cluster resources: {final_resources}')
+        
+        if 'GPU' in final_resources and final_resources['GPU'] > 0:
+            print('✅ SUCCESS: GPU workers were created and used!')
+        else:
+            print('⚠️ No GPU resources detected in final state')
+            
+    except Exception as e:
+        print(f'❌ Training failed with error: {e}')
+        import traceback
+        traceback.print_exc()
+    
+    finally:
+        # Cleanup
+        ray.shutdown()
+        print(f'\\\\n🎯 Ray shutdown completed: {datetime.now()}')
+    "
+  
+  shutdownAfterJobFinishes: true
+  ttlSecondsAfterFinished: 3600
+  activeDeadlineSeconds: 3600  # 1 hour max

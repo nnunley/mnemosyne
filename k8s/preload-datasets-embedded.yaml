@@ -1,0 +1,137 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: preload-datasets-embedded
+  namespace: ray-cluster
+  labels:
+    app: sedd-training
+    task: dataset-preloading
+spec:
+  clusterSelector:
+    ray.io/cluster: sedd-ray-cluster-deps
+  submissionMode: K8sJobMode
+  entrypoint: |
+    cd /home/ray
+    
+    echo "🚀 SmolLM3 Dataset Preloading"
+    echo "Target: /fast/datasets/smollm3"
+    echo "Time: $(date)"
+    
+    # Set environment
+    export HF_TOKEN="${HF_TOKEN:-<HF_TOKEN>}"
+    export HF_HOME=/fast/huggingface
+    export HF_DATASETS_CACHE=/fast/hf_cache
+    export PYTHONPATH=/home/ray:/home/ray/src:$PYTHONPATH
+    
+    # Create a simple download script
+    python -c "
+import os
+import sys
+from pathlib import Path
+import logging
+from datasets import load_dataset
+from huggingface_hub import login
+
+# Setup logging
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(message)s')
+logger = logging.getLogger(__name__)
+
+# Login to HuggingFace
+HF_TOKEN = os.environ.get('HF_TOKEN')
+if HF_TOKEN:
+    try:
+        login(token=HF_TOKEN)
+        logger.info('✅ Logged in to HuggingFace')
+    except Exception as e:
+        logger.error(f'❌ HF login failed: {e}')
+        sys.exit(1)
+else:
+    logger.error('❌ No HF_TOKEN found')
+    sys.exit(1)
+
+# Base directory
+base_dir = Path('/fast/datasets/smollm3')
+base_dir.mkdir(parents=True, exist_ok=True)
+
+# Datasets to download (simplified list)
+datasets = [
+    {
+        'name': 'fineweb-edu-sample',
+        'path': 'HuggingFaceFW/fineweb-edu',
+        'subset': 'sample-10BT',
+        'samples': 10000
+    },
+    {
+        'name': 'cosmopedia-v2-sample',
+        'path': 'HuggingFaceTB/cosmopedia-v2',
+        'subset': None,
+        'samples': 5000
+    }
+]
+
+logger.info(f'📥 Downloading {len(datasets)} datasets to {base_dir}')
+
+# Download each dataset
+for ds_info in datasets:
+    name = ds_info['name']
+    logger.info(f'\\n📊 Downloading {name}...')
+    
+    try:
+        # Create dataset directory
+        ds_dir = base_dir / name
+        ds_dir.mkdir(exist_ok=True)
+        
+        # Load dataset
+        if ds_info['subset']:
+            dataset = load_dataset(
+                ds_info['path'],
+                ds_info['subset'],
+                split=f\"train[:{ds_info['samples']}]\",
+                token=HF_TOKEN
+            )
+        else:
+            dataset = load_dataset(
+                ds_info['path'],
+                split=f\"train[:{ds_info['samples']}]\",
+                token=HF_TOKEN
+            )
+        
+        # Save to disk
+        save_path = ds_dir / 'data'
+        dataset.save_to_disk(str(save_path))
+        
+        logger.info(f'✅ {name}: {len(dataset)} samples saved to {save_path}')
+        
+        # Show sample
+        if len(dataset) > 0:
+            sample = dataset[0]
+            text_key = 'text' if 'text' in sample else list(sample.keys())[0]
+            preview = str(sample[text_key])[:100]
+            logger.info(f'   Preview: {preview}...')
+            
+    except Exception as e:
+        logger.error(f'❌ Failed to download {name}: {e}')
+        continue
+
+# List final results
+logger.info('\\n📁 Final dataset directory:')
+import subprocess
+subprocess.run(['ls', '-la', str(base_dir)])
+
+logger.info('\\n✅ Dataset preloading complete!')
+"
+    
+    echo ""
+    echo "📊 Checking results:"
+    ls -la /fast/datasets/smollm3/
+    
+    echo ""
+    echo "✅ Dataset preloading job finished!"
+  runtimeEnvYAML: |
+    env_vars:
+      PYTHONPATH: "/home/ray:/home/ray/src"
+      HF_TOKEN: "<HF_TOKEN>"
+      HF_HOME: "/fast/huggingface"
+      HF_DATASETS_CACHE: "/fast/hf_cache"
+      TRANSFORMERS_CACHE: "/fast/transformers_cache"
+  ttlSecondsAfterFinished: 86400

@@ -1,0 +1,81 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: test-smollm3-dataset-20250721-025000
+  namespace: ray-cluster
+  labels:
+    app: sedd-training
+    experiment: test-dataset
+spec:
+  # Use the existing Ray cluster with dependencies
+  clusterSelector:
+    ray.io/cluster: sedd-ray-cluster-deps
+    
+  # Submission mode
+  submissionMode: K8sJobMode
+        
+  # Simple test to verify SmolLM3 dataset access
+  entrypoint: |
+    cd /home/ray
+    export PYTHONPATH=/home/ray:/home/ray/src:$PYTHONPATH
+    export HF_DATASETS_CACHE=/fast/hf_cache
+    export TRANSFORMERS_CACHE=/fast/transformers_cache
+    
+    echo "🔍 Testing SmolLM3 Dataset Access"
+    echo "================================="
+    echo "📅 $(date)"
+    echo ""
+    
+    cat > /tmp/test_dataset.py << 'EOF'
+import os
+import sys
+sys.path.insert(0, '/home/ray')
+
+print('🐍 Python path:', sys.path[:3])
+print()
+
+# Test dataset library
+try:
+    from datasets import load_dataset
+    print('✅ datasets library imported')
+    
+    # Test loading a small sample
+    print('📊 Testing fineweb-edu dataset access...')
+    dataset = load_dataset(
+        'HuggingFaceFW/fineweb-edu', 
+        split='train',
+        streaming=True
+    )
+    print('✅ Dataset loaded in streaming mode')
+    
+    # Get first sample
+    first_sample = next(iter(dataset))
+    print(f'📝 Sample keys: {list(first_sample.keys())}')
+    print(f'📏 Text length: {len(first_sample.get("text", ""))} chars')
+    print('✅ SmolLM3 datasets are accessible!')
+    
+except Exception as e:
+    print(f'❌ Dataset test failed: {e}')
+    import traceback
+    traceback.print_exc()
+
+print()
+print('💾 Disk space:')
+os.system('df -h /fast')
+EOF
+    
+    python /tmp/test_dataset.py
+    
+    echo ""
+    echo "✅ Test complete!"
+      
+  # Runtime environment
+  runtimeEnvYAML: |
+    env_vars:
+      PYTHONPATH: "/home/ray:/home/ray/src:$PYTHONPATH"
+      HF_DATASETS_CACHE: "/fast/hf_cache"
+      TRANSFORMERS_CACHE: "/fast/transformers_cache"
+      
+  # Job configuration
+  ttlSecondsAfterFinished: 3600  # Keep logs for 1 hour
+  shutdownAfterJobFinishes: false  # Keep cluster running

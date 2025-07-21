@@ -1,14 +1,14 @@
 #!/bin/bash
 set -e
 
-# Deploy Ray Cluster to Kubernetes
-# This script deploys Ray as part of the Titans infrastructure
+# Deploy Ray Cluster with KubeRay Operator
+# This script installs KubeRay operator and deploys Ray cluster with custom ML image
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 
-echo "🚀 Deploying Ray Cluster to Kubernetes"
-echo "=================================="
+echo "🚀 Deploying Ray Cluster with KubeRay Operator"
+echo "=============================================="
 
 # Set Kubernetes context
 export KUBECONFIG=~/.kube/k3s-workstation-config
@@ -22,17 +22,74 @@ fi
 
 echo "✅ Connected to Kubernetes cluster"
 
-# Deploy storage first (required for Ray package cache)
-echo "📦 Deploying Ray package cache storage..."
-kubectl apply -f k8s/ray-package-cache.yaml
+# Step 1: Install KubeRay operator if not present
+echo ""
+echo "📦 Checking KubeRay operator..."
+if kubectl get namespace kuberay-system &> /dev/null; then
+    if kubectl get deployment kuberay-operator -n kuberay-system &> /dev/null; then
+        echo "✅ KubeRay operator already installed"
+    else
+        echo "Installing KubeRay operator..."
+        kubectl apply -k $PROJECT_ROOT/k8s/kustomize/base/kuberay-operator
+    fi
+else
+    echo "Creating kuberay-system namespace and installing operator..."
+    kubectl create namespace kuberay-system
+    kubectl apply -k $PROJECT_ROOT/k8s/kustomize/base/kuberay-operator
 
-# Create directory on host for local storage
-echo "📁 Creating package cache directory on host..."
-ssh <user>@<gpu-host> "sudo mkdir -p /opt/ray-packages && sudo chmod 755 /opt/ray-packages"
+    echo "⏳ Waiting for KubeRay operator to be ready..."
+    kubectl wait --for=condition=available --timeout=300s deployment/kuberay-operator -n kuberay-system
+fi
+
+# Step 2: Check if custom image is available
+echo ""
+echo "🐳 Checking for custom Ray ML image..."
+CUSTOM_IMAGE_READY=false
+
+# Check if image exists in local registry or needs to be built
+if [ -f "$PROJECT_ROOT/docker/ray-ml/Dockerfile" ]; then
+    echo "Found Dockerfile for custom ML image"
+
+    # For now, assume we'll use the official image with runtime pip installs
+    # In production, you would build and push the custom image first
+    echo "⚠️  Using official Ray image with runtime dependency installation"
+    echo "   For production, build custom image with: $PROJECT_ROOT/scripts/build-ray-ml-image.sh"
+    CUSTOM_IMAGE_READY=false
+fi
+
+# Step 3: Create ray-cluster namespace if needed
+if ! kubectl get namespace ray-cluster &> /dev/null; then
+    echo ""
+    echo "📁 Creating ray-cluster namespace..."
+    kubectl create namespace ray-cluster
+fi
+
+# Deploy storage first (required for Ray package cache)
+echo ""
+echo "📦 Deploying Ray package cache storage..."
+if [ -f "k8s/ray-package-cache.yaml" ]; then
+    kubectl apply -f k8s/ray-package-cache.yaml
+
+    # Create directory on host for local storage
+    echo "📁 Creating package cache directory on host..."
+    ssh <user>@<gpu-host> "sudo mkdir -p /opt/ray-packages && sudo chmod 755 /opt/ray-packages" || true
+fi
 
 # Deploy Ray cluster
-echo "📦 Deploying Ray cluster with optimized GPU allocation..."
-kubectl apply -f k8s/raycluster-gpu.yaml
+echo ""
+echo "🚀 Deploying Ray cluster..."
+
+# Use Kustomize if available, otherwise fall back to direct YAML
+if [ -d "$PROJECT_ROOT/k8s/kustomize/overlays/production" ] && [ "$CUSTOM_IMAGE_READY" = "true" ]; then
+    echo "Using Kustomize with custom image..."
+    kubectl apply -k $PROJECT_ROOT/k8s/kustomize/overlays/production
+elif [ -f "k8s/raycluster-gpu.yaml" ]; then
+    echo "Using existing Ray cluster configuration..."
+    kubectl apply -f k8s/raycluster-gpu.yaml
+else
+    echo "❌ No Ray cluster configuration found!"
+    exit 1
+fi
 
 echo "⏳ Waiting for Ray cluster to be ready..."
 kubectl wait --namespace=ray-cluster \

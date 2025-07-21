@@ -381,6 +381,27 @@ class DiscreteForwardProcess(nn.Module):
             alphas_cumprod = alphas_cumprod / alphas_cumprod[0]
             betas = 1 - (alphas_cumprod[1:] / alphas_cumprod[:-1])
             betas = torch.clamp(betas, 0, 0.999)
+        elif schedule_type == "exponential":
+            # Exponential schedule: beta(t) = beta_start * exp(t * log(beta_end/beta_start))
+            t = torch.linspace(0, 1, num_timesteps)
+            betas = beta_start * torch.exp(t * math.log(beta_end / beta_start))
+            betas = torch.clamp(betas, 0, 0.999)
+        elif schedule_type == "adaptive":
+            # Adaptive schedule: starts slow, accelerates in middle, slows at end
+            # This is a custom schedule that adapts to the diffusion process
+            t = torch.linspace(0, 1, num_timesteps)
+            # Use a sigmoid-like function for smooth acceleration/deceleration
+            scale = 10.0  # Controls steepness of the transition
+            mid_point = 0.5  # Where the acceleration peaks
+            weight = (
+                torch.sigmoid(scale * (t - mid_point))
+                * torch.sigmoid(scale * (mid_point - t))
+                * 4.0
+            )
+            weight = weight / weight.max()  # Normalize to [0, 1]
+            # Interpolate between beta_start and beta_end with the weight
+            betas = beta_start + (beta_end - beta_start) * weight
+            betas = torch.clamp(betas, beta_start, beta_end)
         else:
             raise ValueError(f"Unknown schedule type: {schedule_type}")
 

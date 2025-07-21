@@ -1,0 +1,101 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: production-smollm3-streaming-20250721-030000
+  namespace: ray-cluster
+  labels:
+    app: sedd-training
+    experiment: production-smollm3
+    type: streaming-datasets
+spec:
+  # Use the existing Ray cluster with dependencies
+  clusterSelector:
+    ray.io/cluster: sedd-ray-cluster-deps
+    
+  # Submission mode
+  submissionMode: K8sJobMode
+        
+  # Production training with HF token and streaming datasets
+  entrypoint: |
+    cd /home/ray
+    
+    echo "=============================================="
+    echo "🚀 Production SmolLM3 Training (Streaming)"
+    echo "=============================================="
+    echo "📅 Timestamp: $(date)"
+    echo "🎯 Mode: Multi-stage with streaming datasets"
+    echo "🔑 Using HuggingFace authentication"
+    echo "=============================================="
+    
+    # Set environment variables with HF token
+    export PYTHONPATH=/home/ray:/home/ray/src:$PYTHONPATH
+    export CUDA_VISIBLE_DEVICES=0
+    export MLFLOW_TRACKING_URI=http://<gpu-host>:30500
+    export HF_TOKEN="<HF_TOKEN>"
+    export HF_HOME=/fast/huggingface
+    export HF_DATASETS_CACHE=/fast/hf_cache
+    export TRANSFORMERS_CACHE=/fast/transformers_cache
+    export TOKENIZERS_PARALLELISM=false
+    export RAY_ADDRESS=auto
+    
+    # Create necessary directories
+    mkdir -p /fast/hf_cache
+    mkdir -p /fast/transformers_cache
+    mkdir -p /fast/huggingface
+    mkdir -p /fast/checkpoints/stage_training
+    
+    # Login to HuggingFace
+    echo "🔑 Setting up HuggingFace authentication..."
+    python -c "from huggingface_hub import login; login(token='$HF_TOKEN')"
+    
+    # Verify authentication
+    python -c "from huggingface_hub import HfApi; api = HfApi(); print(f'✅ Logged in as: {api.whoami()[\"name\"]}')"
+    
+    # Check dependencies
+    echo ""
+    echo "🔍 Checking dependencies..."
+    python -c "import torch; print(f'✅ PyTorch {torch.__version__}')"
+    python -c "import transformers; print(f'✅ Transformers {transformers.__version__}')"
+    python -c "import datasets; print(f'✅ Datasets {datasets.__version__}')"
+    python -c "import mlflow; print(f'✅ MLflow {mlflow.__version__}')"
+    python -c "import ray; print(f'✅ Ray {ray.__version__}')"
+    python -c "import torch; print(f'🖥️ CUDA available: {torch.cuda.is_available()}')"
+    
+    # Show available resources
+    echo ""
+    echo "💾 Available resources:"
+    df -h /fast | grep -v Filesystem
+    nvidia-smi 2>/dev/null || echo "⚠️ nvidia-smi not available"
+    
+    # Run training with authenticated streaming
+    echo ""
+    echo "🎯 Starting multi-stage training..."
+    echo "📝 Config: configs/stage1_smollm_schedule.yaml.j2"
+    echo "🔢 Environment: production"
+    echo "📊 Steps: 5000 (medium test run)"
+    echo "🌊 Datasets will stream with authentication"
+    echo ""
+    
+    # Note: The training script will use the HF_TOKEN from environment
+    python train.py --mode=ray --config=configs/stage1_smollm_schedule.yaml.j2 --environment=production --steps=5000
+    
+    echo ""
+    echo "✅ Training job completed!"
+    echo "📊 Check results at MLflow: http://<gpu-host>:30500"
+      
+  # Runtime environment with HF token
+  runtimeEnvYAML: |
+    env_vars:
+      PYTHONPATH: "/home/ray:/home/ray/src:/home/ray/anaconda3/lib/python3.11/site-packages"
+      MLFLOW_TRACKING_URI: "http://<gpu-host>:30500"
+      HF_TOKEN: "<HF_TOKEN>"
+      HF_HOME: "/fast/huggingface"
+      HF_DATASETS_CACHE: "/fast/hf_cache"
+      TRANSFORMERS_CACHE: "/fast/transformers_cache"
+      TOKENIZERS_PARALLELISM: "false"
+      CUDA_VISIBLE_DEVICES: "0"
+      RAY_ADDRESS: "auto"
+      
+  # Job configuration
+  ttlSecondsAfterFinished: 86400  # Keep logs for 24 hours
+  shutdownAfterJobFinishes: false  # Keep cluster running

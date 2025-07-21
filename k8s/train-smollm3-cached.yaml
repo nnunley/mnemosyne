@@ -1,0 +1,47 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: train-smollm3-cached
+  namespace: ray-cluster
+  labels:
+    app: sedd-training
+    dataset: smollm3-cached
+spec:
+  clusterSelector:
+    ray.io/cluster: sedd-ray-cluster-deps
+  submissionMode: K8sJobMode
+  entrypoint: |
+    cd /home/ray && \
+    echo "🚀 Starting SmolLM3 Cached Training" && \
+    echo "📊 Available datasets:" && \
+    ls -la /fast/datasets/smollm3/ && \
+    echo "" && \
+    echo "🔧 Setting up environment..." && \
+    export HF_TOKEN="<HF_TOKEN>" && \
+    export HF_HOME=/fast/huggingface && \
+    export HF_DATASETS_CACHE=/fast/hf_cache && \
+    export TRANSFORMERS_CACHE=/fast/transformers_cache && \
+    export PYTHONPATH=/home/ray:/home/ray/src:$PYTHONPATH && \
+    echo "" && \
+    echo "📦 Testing dataset loading..." && \
+    python3 -c "import sys; sys.path.insert(0,'/home/ray'); from datasets import load_from_disk; ds1=load_from_disk('/fast/datasets/smollm3/fineweb-edu'); ds2=load_from_disk('/fast/datasets/smollm3/cosmopedia-v2'); print(f'✅ fineweb-edu: {len(ds1)} samples'); print(f'✅ cosmopedia-v2: {len(ds2)} samples'); print('✅ Datasets ready!')" && \
+    echo "" && \
+    echo "🎯 Launching training..." && \
+    python3 train.py --config configs/sedd_smollm3_cached.yaml \
+      --num_gpus 1 \
+      --batch_size 8 \
+      --max_steps 1000 \
+      --eval_every 100 \
+      --save_every 500 \
+      --output_dir /fast/checkpoints/sedd_smollm3_cached \
+      --experiment_name "sedd-smollm3-cached-test" && \
+    echo "✅ Training complete!"
+  runtimeEnvYAML: |
+    env_vars:
+      HF_TOKEN: "<HF_TOKEN>"
+      PYTHONPATH: "/home/ray:/home/ray/src"
+      HF_HOME: "/fast/huggingface"
+      HF_DATASETS_CACHE: "/fast/hf_cache" 
+      TRANSFORMERS_CACHE: "/fast/transformers_cache"
+      CUDA_VISIBLE_DEVICES: "0"
+  ttlSecondsAfterFinished: 7200

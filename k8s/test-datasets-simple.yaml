@@ -1,0 +1,19 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: test-datasets-simple
+  namespace: ray-cluster
+spec:
+  clusterSelector:
+    ray.io/cluster: sedd-ray-cluster-deps
+  submissionMode: K8sJobMode
+  entrypoint: |
+    echo "🚀 Testing SmolLM3 Datasets" && \
+    ls -la /fast/datasets/smollm3/ && \
+    export HF_TOKEN="<HF_TOKEN>" && \
+    python3 -c "from datasets import load_from_disk; ds1=load_from_disk('/fast/datasets/smollm3/fineweb-edu'); ds2=load_from_disk('/fast/datasets/smollm3/cosmopedia-v2'); print(f'✅ Loaded {len(ds1)} + {len(ds2)} = {len(ds1)+len(ds2)} samples'); print(f'Sample: {ds1[0][\"text\"][:100]}...')" && \
+    echo "✅ Datasets work! Ready for training."
+  runtimeEnvYAML: |
+    env_vars:
+      HF_TOKEN: "<HF_TOKEN>"
+  ttlSecondsAfterFinished: 1800
