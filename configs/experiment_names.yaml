@@ -1,0 +1,42 @@
+# Stable Experiment Name Configuration
+# This file defines consistent experiment names for MLflow/Aim tracking
+
+# Production experiments (stable names for long-running experiments)
+production:
+  # Main SEDD experiments
+  sedd_mercury_production: "sedd-mercury-prod"
+  sedd_bytedance_pma: "sedd-bytedance-pma"
+  sedd_smollm3_staged: "sedd-smollm3-staged"
+
+  # Model configurations
+  sedd_135m: "sedd-135m-base"
+  sedd_360m: "sedd-360m-base"
+  sedd_1b: "sedd-1b-base"
+
+  # Dataset-specific
+  sedd_exercism: "sedd-exercism-base"
+  sedd_fineweb: "sedd-fineweb-base"
+  sedd_stack_v2: "sedd-stack-v2-base"
+
+# Development experiments (for testing and iteration)
+development:
+  sedd_dev: "sedd-dev"
+  sedd_test: "sedd-test"
+  sedd_debug: "sedd-debug"
+
+# Experiment naming convention:
+# {model}_{dataset}_{technique}_{scale}
+# Examples:
+#   - sedd_fineweb_pma_135m
+#   - sedd_exercism_vanilla_360m
+#   - sedd_stack_mercury_1b
+
+# Default experiment name if none specified
+default: "sedd-dev"
+
+# Experiment name mapping for backward compatibility
+aliases:
+  "stage1_sedd_development": "sedd-dev"
+  "staged_training_production": "sedd-smollm3-staged"
+  "sedd_smollm3_cached_v1": "sedd-smollm3-staged"
+  "bytedance_pma_sedd": "sedd-bytedance-pma"

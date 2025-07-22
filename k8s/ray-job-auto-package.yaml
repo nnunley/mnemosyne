@@ -1,0 +1,102 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: sedd-training-auto-package
+  namespace: ray-cluster
+spec:
+  # Ray will automatically package the working directory
+  entrypoint: python train.py --mode=ray --config=configs/stage1_minimal.yaml --environment=cluster
+
+  # Runtime environment with automatic source packaging
+  runtimeEnvYAML: |
+    working_dir: "."  # Ray packages current directory automatically
+    pip:
+      - torch>=2.0.0
+      - transformers>=4.30.0
+      - datasets>=2.14.0
+      - mlflow
+      - aim
+      - pyyaml
+      - jinja2
+      - einops
+      - torchmetrics
+      - accelerate
+      - tokenizers
+      - numpy
+      - scipy
+    env_vars:
+      PYTHONPATH: "."
+      MLFLOW_TRACKING_URI: "http://mlflow-server.mlflow.svc.cluster.local:5000"
+      HF_HOME: "/tmp/huggingface"
+      TORCH_HOME: "/tmp/torch"
+
+  # Reference the existing Ray cluster
+  rayClusterSpec:
+    rayVersion: '2.47.1'
+    headGroupSpec:
+      serviceType: NodePort
+      rayStartParams:
+        dashboard-host: '0.0.0.0'
+      template:
+        spec:
+          containers:
+          - name: ray-head
+            image: rayproject/ray:2.47.1-py311-gpu
+            resources:
+              requests:
+                cpu: 4
+                memory: 8Gi
+              limits:
+                cpu: 4
+                memory: 8Gi
+            ports:
+            - containerPort: 6379
+              name: gcs-server
+            - containerPort: 8265
+              name: dashboard
+            - containerPort: 10001
+              name: client
+
+    workerGroupSpecs:
+    - replicas: 1
+      minReplicas: 0
+      maxReplicas: 2
+      groupName: gpu-workers
+      rayStartParams: {}
+      template:
+        spec:
+          containers:
+          - name: ray-worker
+            image: rayproject/ray:2.47.1-py311-gpu
+            resources:
+              requests:
+                cpu: 8
+                memory: 32Gi
+                nvidia.com/gpu: 1
+              limits:
+                cpu: 8
+                memory: 32Gi
+                nvidia.com/gpu: 1
+          runtimeClassName: nvidia
+
+  # Job configuration
+  ttlSecondsAfterFinished: 600
+  activeDeadlineSeconds: 86400  # 24 hours
+  shutdownAfterJobFinishes: false  # Keep cluster running
+
+  # Submission configuration
+  submitterPodTemplate:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: ray-job-submitter
+        image: rayproject/ray:2.47.1-py311-gpu
+        # The submitter needs access to local files to package them
+        volumeMounts:
+        - name: code-volume
+          mountPath: /home/ray/diffusion_model
+      volumes:
+      - name: code-volume
+        hostPath:
+          path: /home/ndn/development/diffusion_model
+          type: Directory

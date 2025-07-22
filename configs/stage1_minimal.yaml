@@ -3,7 +3,7 @@
 # Environment variables are filled in by train.py
 
 experiment:
-  name: "stage1_sedd_cluster"
+  name: "sedd-dev"  # Stable experiment name for development
   tags:
     - "sedd"
     - "stage1"

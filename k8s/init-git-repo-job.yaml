@@ -1,0 +1,70 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: init-git-repo
+  namespace: default
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: init-repo
+        image: alpine/git:latest
+        command: ["/bin/sh", "-c"]
+        args:
+        - |
+          set -e
+          echo "🚀 Initializing Git repository..."
+
+          # Install openssh for SSH access
+          apk add --no-cache openssh
+
+          # Clean up any existing repo
+          rm -rf /git/repos/diffusion_model.git
+
+          # Create bare repository
+          mkdir -p /git/repos
+          cd /git/repos
+          git init --bare diffusion_model.git
+          cd diffusion_model.git
+
+          # Configure for anonymous access
+          git config receive.denyCurrentBranch ignore
+          git config http.receivepack true
+          touch git-daemon-export-ok
+
+          # Clone from SSH remote
+          cd /tmp
+          git clone ssh://<user>@host-machine/~/git/diffusion_model.git temp_repo || {
+            echo "⚠️ Could not clone from SSH, creating empty repo"
+            exit 0
+          }
+
+          # Push to our bare repo
+          cd temp_repo
+          git remote add local /git/repos/diffusion_model.git
+          git push local main || echo "⚠️ No main branch to push"
+
+          echo "✅ Repository initialized successfully"
+        volumeMounts:
+        - name: git-repos
+          mountPath: /git/repos
+        - name: ssh-key
+          mountPath: /root/.ssh
+          readOnly: true
+      volumes:
+      - name: git-repos
+        hostPath:
+          path: /tmp/git-daemon-repos
+          type: DirectoryOrCreate
+      - name: ssh-key
+        hostPath:
+          path: /home/ndn/.ssh
+          type: Directory
+      nodeSelector:
+        kubernetes.io/hostname: ndn-master
+      hostNetwork: true
+      hostAliases:
+      - ip: "<gpu-host>"
+        hostnames:
+        - "host-machine"
