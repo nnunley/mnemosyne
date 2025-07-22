@@ -1,0 +1,108 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: mnemosyne-dataparallel-
+  namespace: ray-cluster
+  labels:
+    job: mnemosyne-training
+    experiment: mnemosyne-dataparallel
+    framework: pytorch-dataparallel
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      runtimeClassName: nvidia
+      containers:
+      - name: training
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          set -e
+          echo "🧠 Starting Mnemosyne DataParallel Training Job"
+          echo "📅 Start time: $(date)"
+          echo "🖥️  Node: $(hostname)"
+          echo "🐍 Python version: $(python --version)"
+          echo "💾 Available disk space:"
+          df -h /tmp /fast
+          echo "📦 Existing pip cache:"
+          ls -la /fast/ray-pip-cache/ || echo "No existing cache"
+          echo "🔥 GPU status:"
+          nvidia-smi
+          echo ""
+
+          # Setup environment with /fast cache and dual GPU support
+          export APP_DIR="/home/ray/app"
+          export HF_HOME="/fast/hf_cache"
+          export TRANSFORMERS_CACHE="/fast/transformers_cache"
+          export PIP_CACHE_DIR="/fast/ray-pip-cache/pip"
+          export PYTHONUSERBASE="/fast/ray-pip-cache"
+          export PATH="/fast/ray-pip-cache/bin:$PATH"
+          export PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True"
+          export MLFLOW_TRACKING_URI="http://mlflow-server.mlflow.svc.cluster.local:5000"
+          export MLFLOW_EXPERIMENT_NAME="mnemosyne-dataparallel-training"
+
+          # Enable both GPUs
+          export CUDA_VISIBLE_DEVICES="0,1"
+          export NVIDIA_VISIBLE_DEVICES="all"
+          export NVIDIA_DRIVER_CAPABILITIES="compute,utility"
+
+          # Create app directory
+          mkdir -p $APP_DIR
+          cd $APP_DIR
+
+          # Install dependencies if not cached
+          echo "📦 Installing ML dependencies..."
+          pip install --user --cache-dir=$PIP_CACHE_DIR \
+            torch>=2.0.0 \
+            transformers>=4.30.0 \
+            datasets>=2.14.0 \
+            accelerate>=0.20.0 \
+            mlflow>=2.5.0 \
+            numpy>=1.24.0 \
+            scipy>=1.10.0 \
+            pyyaml>=6.0 \
+            tqdm>=4.65.0 \
+            psutil>=5.9.0
+
+          echo "✅ Dependencies installed!"
+
+          # Copy the Python training script from the shared volume
+          cp /fast/mnemosyne_dataparallel_training.py /home/ray/app/mnemosyne_dataparallel_training.py || {
+            echo "❌ Failed to copy training script from /fast. Please ensure it exists."
+            exit 1
+          }
+
+          # Run the training script
+          echo "🧠 Starting Mnemosyne DataParallel training script..."
+          python /home/ray/app/mnemosyne_dataparallel_training.py
+
+          echo "✅ Mnemosyne DataParallel training job completed!"
+          echo "📅 End time: $(date)"
+
+        env:
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        resources:
+          requests:
+            cpu: "4"
+            memory: "16Gi"
+            nvidia.com/gpu: "2"
+          limits:
+            cpu: "8"
+            memory: "32Gi"
+            nvidia.com/gpu: "2"
+        volumeMounts:
+        - name: fast-cache
+          mountPath: /fast
+        - name: shared-mem
+          mountPath: /dev/shm
+      volumes:
+      - name: fast-cache
+        hostPath:
+          path: /fast
+          type: DirectoryOrCreate
+      - name: shared-mem
+        emptyDir:
+          medium: Memory
+          sizeLimit: "8Gi"

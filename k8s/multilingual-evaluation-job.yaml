@@ -1,0 +1,117 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: multilingual-evaluation
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: multilingual-eval
+        image: rayproject/ray:2.47.1-py311-gpu
+        imagePullPolicy: Always
+        resources:
+          requests:
+            cpu: "2"
+            memory: "8Gi"
+          limits:
+            cpu: "4"
+            memory: "16Gi"
+            nvidia.com/gpu: "1"
+        env:
+        - name: MLFLOW_TRACKING_URI
+          value: "http://mlflow-server.mlflow.svc.cluster.local:5000"
+        - name: CUDA_VISIBLE_DEVICES
+          value: "0"
+        - name: PYTHONPATH
+          value: "/app"
+        volumeMounts:
+        - name: source-code
+          mountPath: /app
+        - name: model-cache
+          mountPath: /fast
+        - name: temp-storage
+          mountPath: /tmp
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          set -e
+
+          echo "🌐 Starting Multilingual Evaluation Job"
+          echo "========================================"
+
+          cd /app
+
+          # Install additional dependencies for multilingual evaluation
+          echo "📦 Installing multilingual dependencies..."
+          pip install --quiet --no-cache-dir \
+              transformers[torch] \
+              torch \
+              nltk \
+              datasets \
+              PyYAML \
+              mlflow \
+              numpy \
+              scipy
+
+          # Download NLTK data
+          python -c "
+          import nltk
+          nltk.download('punkt', quiet=True)
+          nltk.download('stopwords', quiet=True)
+          nltk.download('vader_lexicon', quiet=True)
+          print('📚 NLTK data downloaded')
+          "
+
+          # Check for trained model
+          echo "🔍 Checking for trained model checkpoints..."
+          MODEL_PATH=""
+          for path in "/fast/model_checkpoints/final_model" "/fast/model_checkpoints/latest_checkpoint" "/tmp/model_checkpoint"; do
+            if [ -d "$path" ] || [ -f "$path" ]; then
+              MODEL_PATH="$path"
+              echo "✅ Found model checkpoint at: $path"
+              break
+            fi
+          done
+
+          if [ -z "$MODEL_PATH" ]; then
+            echo "⚠️  No trained model checkpoint found, using base GPT-2 model"
+          fi
+
+          # MLflow experiment setup
+          echo "🔬 Setting up MLflow experiment..."
+          python -c "
+          import mlflow
+          try:
+              mlflow.set_tracking_uri('http://mlflow-server.mlflow.svc.cluster.local:5000')
+              mlflow.set_experiment('multilingual_evaluation')
+              print('✅ MLflow experiment configured')
+          except Exception as e:
+              print(f'⚠️  MLflow setup warning: {e}')
+          "
+
+          # Run multilingual evaluation
+          echo "🌐 Starting comprehensive multilingual evaluation..."
+          python evaluation/multilingual_evaluation_suite.py
+
+          echo "✅ Multilingual evaluation completed successfully!"
+          echo "📊 Check MLflow dashboard for detailed results"
+          echo "🔗 MLflow UI: http://<gpu-host>:30500"
+
+      volumes:
+      - name: source-code
+        hostPath:
+          path: /home/norman/diffusion_model
+          type: Directory
+      - name: model-cache
+        hostPath:
+          path: /fast
+          type: DirectoryOrCreate
+      - name: temp-storage
+        hostPath:
+          path: /tmp/diffusion-eval
+          type: DirectoryOrCreate
+      runtimeClassName: nvidia
+      nodeSelector:
+        node-type: gpu-node

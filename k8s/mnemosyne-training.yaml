@@ -1,0 +1,714 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: mnemosyne-training
+  namespace: ray-cluster
+spec:
+  # Job configuration
+  entrypoint: python /app/mnemosyne_training.py
+
+  # Runtime environment with all dependencies
+  runtimeEnvYAML: |
+    pip:
+      - torch>=2.0.0
+      - transformers>=4.30.0
+      - datasets>=2.14.0
+      - accelerate>=0.20.0
+      - mlflow>=2.5.0
+      - numpy>=1.24.0
+      - scipy>=1.10.0
+      - pyyaml>=6.0
+      - tqdm>=4.65.0
+      - psutil>=5.9.0
+    env_vars:
+      HF_HOME: "/fast/hf_cache"
+      TRANSFORMERS_CACHE: "/fast/transformers_cache"
+      PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+      MLFLOW_TRACKING_URI: "http://mlflow-server.mlflow.svc.cluster.local:5000"
+      MLFLOW_EXPERIMENT_NAME: "mnemosyne-distributed-training"
+
+  # Suspend job after completion
+  shutdownAfterJobFinishes: true
+
+  # TTL for completed job cleanup
+  ttlSecondsAfterFinished: 3600
+
+  # Resource requirements for the job submitter
+  submitterPodTemplate:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: ray-job-submitter
+        image: rayproject/ray:2.47.1-py311-gpu
+        imagePullPolicy: IfNotPresent
+        command: ["/bin/bash", "-c"]
+        resources:
+          requests:
+            cpu: "1"
+            memory: "2Gi"
+          limits:
+            cpu: "2"
+            memory: "4Gi"
+        volumeMounts:
+        - name: fast-cache
+          mountPath: /fast
+        args:
+        - |
+          set -e
+          echo "🚀 Mnemosyne Ray Job Submitter Starting"
+          echo "📅 Start time: $(date)"
+
+          # Dynamically discover the Ray cluster name from environment variables
+          RAY_CLUSTER_NAME=""
+          for env_var in $(env | grep "_HEAD_SVC_SERVICE_HOST" | grep -i "raycluster" | head -1); do
+            service_name=$(echo $env_var | cut -d'=' -f1 | sed 's/_SERVICE_HOST$//' | tr '[:upper:]' '[:lower:]' | tr '_' '-')
+            if [[ $service_name == *"raycluster"* ]]; then
+              RAY_CLUSTER_NAME=$(echo $service_name | sed 's/-head-svc$//')
+              break
+            fi
+          done
+
+          if [ -z "$RAY_CLUSTER_NAME" ]; then
+            echo "❌ Could not determine Ray cluster name from environment"
+            echo "Available environment variables:"
+            env | grep -i ray | head -5
+            exit 1
+          fi
+
+          # Use correct GCS port (6379) for ray status command
+          RAY_GCS_ADDRESS="${RAY_CLUSTER_NAME}-head-svc.ray-cluster.svc.cluster.local:6379"
+          echo "🔗 Discovered Ray cluster: $RAY_CLUSTER_NAME"
+          echo "🔗 Using Ray GCS address: $RAY_GCS_ADDRESS"
+
+          # Wait for Ray cluster to be ready (using correct GCS port)
+          echo "⏳ Waiting for Ray cluster to be ready..."
+          ray_ready=false
+          for i in {1..30}; do
+            if ray status --address $RAY_GCS_ADDRESS > /dev/null 2>&1; then
+              echo "✅ Ray cluster is ready!"
+              ray_ready=true
+              break
+            else
+              echo "⏳ Attempt $i/30: Ray cluster not ready, waiting 10s..."
+              sleep 10
+            fi
+          done
+
+          if [ "$ray_ready" = false ]; then
+            echo "❌ Ray cluster failed to become ready"
+            echo "🔍 Debugging info:"
+            echo "Ray cluster name: $RAY_CLUSTER_NAME"
+            echo "Ray GCS address: $RAY_GCS_ADDRESS"
+            nslookup ${RAY_CLUSTER_NAME}-head-svc.ray-cluster.svc.cluster.local || echo "DNS lookup failed"
+            exit 1
+          fi
+
+          # Show Ray cluster status
+          echo "📊 Ray Cluster Status:"
+          ray status --address $RAY_GCS_ADDRESS
+
+          # Create working directory and training script
+          mkdir -p /app
+          cd /app
+
+          # Create the Mnemosyne Ray training script
+          cat > /app/mnemosyne_training.py << 'EOF'
+          import os
+          import sys
+          import json
+          import time
+          import logging
+          from datetime import datetime
+          from typing import Dict, List, Any, Optional
+
+          import ray
+          import torch
+          import torch.nn as nn
+          from torch.cuda.amp import autocast, GradScaler
+          from torch.optim import AdamW
+          from torch.optim.lr_scheduler import CosineAnnealingLR
+          from transformers import GPT2LMHeadModel, GPT2Config, GPT2Tokenizer
+          from datasets import load_dataset
+          import mlflow
+          import numpy as np
+
+          # Setup logging
+          logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+          logger = logging.getLogger(__name__)
+
+          @ray.remote(num_gpus=1)  # 1 GPU per worker, let Ray autoscaler handle scaling
+          class MnemosyneTrainingWorker:
+              """Ray worker for Mnemosyne distributed GPU training"""
+
+              def __init__(self, worker_id: int, config: Dict[str, Any]):
+                  self.worker_id = worker_id
+                  self.config = config
+                  self.device = torch.device(f"cuda:{torch.cuda.current_device()}" if torch.cuda.is_available() else "cpu")
+                  logger.info(f"🧠 Mnemosyne Worker {worker_id} initialized on {self.device}")
+
+                  # Setup MLflow for this worker
+                  try:
+                      mlflow.set_tracking_uri(config['mlflow']['tracking_uri'])
+                      mlflow.set_experiment(config['mlflow']['experiment_name'])
+                  except Exception as e:
+                      logger.warning(f"Worker {worker_id} MLflow setup failed: {e}")
+
+              def create_model(self) -> nn.Module:
+                  """Create Mnemosyne model on this worker's GPU"""
+                  logger.info(f"🏗️ Mnemosyne Worker {self.worker_id}: Creating model on {self.device}")
+
+                  model_config = GPT2Config(**self.config['model'])
+                  model = GPT2LMHeadModel(model_config)
+                  model.gradient_checkpointing_enable()
+                  model = model.to(self.device)
+
+                  params = sum(p.numel() for p in model.parameters())
+                  logger.info(f"🧠 Mnemosyne Worker {self.worker_id}: Model created with {params/1e6:.1f}M parameters")
+
+                  return model
+
+              def load_data_shard(self, shard_id: int, total_shards: int) -> List[str]:
+                  """Load data shard for this worker"""
+                  logger.info(f"📊 Mnemosyne Worker {self.worker_id}: Loading data shard {shard_id}/{total_shards}")
+
+                  dataset_config = self.config['dataset']
+                  samples_per_shard = dataset_config['total_samples'] // total_shards
+
+                  # Load mixed dataset shard
+                  texts = []
+
+                  # OpenWebText shard
+                  openwebtext_samples = int(samples_per_shard * dataset_config['mix']['openwebtext'])
+                  texts.extend(self._load_openwebtext_shard(openwebtext_samples, shard_id, total_shards))
+
+                  # FineWeb-Edu shard
+                  fineweb_samples = int(samples_per_shard * dataset_config['mix']['fineweb_edu'])
+                  texts.extend(self._load_fineweb_shard(fineweb_samples, shard_id, total_shards))
+
+                  # Code shard
+                  code_samples = int(samples_per_shard * dataset_config['mix']['code'])
+                  texts.extend(self._load_code_shard(code_samples, shard_id, total_shards))
+
+                  logger.info(f"📊 Mnemosyne Worker {self.worker_id}: Loaded {len(texts)} samples for shard {shard_id}")
+                  return texts
+
+              def _load_openwebtext_shard(self, num_samples: int, shard_id: int, total_shards: int) -> List[str]:
+                  """Load OpenWebText shard"""
+                  try:
+                      dataset = load_dataset("Skylion007/openwebtext", split="train", streaming=True)
+                      texts = []
+                      skip_count = shard_id * num_samples
+
+                      # Skip to this shard's portion
+                      for i, example in enumerate(dataset):
+                          if i < skip_count:
+                              continue
+                          if len(texts) >= num_samples:
+                              break
+                          if example['text'] and len(example['text'].strip()) > 200:
+                              texts.append(example['text'])
+
+                      return texts
+                  except Exception as e:
+                      logger.warning(f"Mnemosyne Worker {self.worker_id}: OpenWebText failed: {e}")
+                      return self._load_wikitext_fallback(num_samples, shard_id)
+
+              def _load_fineweb_shard(self, num_samples: int, shard_id: int, total_shards: int) -> List[str]:
+                  """Load FineWeb-Edu shard"""
+                  try:
+                      dataset = load_dataset("HuggingFaceFW/fineweb-edu", split="train", streaming=True)
+                      texts = []
+                      skip_count = shard_id * num_samples
+
+                      for i, example in enumerate(dataset):
+                          if i < skip_count:
+                              continue
+                          if len(texts) >= num_samples:
+                              break
+                          if example['text'] and len(example['text'].strip()) > 200:
+                              texts.append(example['text'])
+
+                      return texts
+                  except Exception as e:
+                      logger.warning(f"Mnemosyne Worker {self.worker_id}: FineWeb-Edu failed: {e}")
+                      return self._load_wikitext_fallback(num_samples, shard_id)
+
+              def _load_code_shard(self, num_samples: int, shard_id: int, total_shards: int) -> List[str]:
+                  """Load code dataset shard with improved handling"""
+                  try:
+                      # Try BigCode's The Stack
+                      dataset = load_dataset("bigcode/the-stack-dedup", split="train", streaming=True,
+                                            data_files="data/python/train-*.jsonl.gz")
+                      texts = []
+                      skip_count = shard_id * num_samples
+
+                      for i, example in enumerate(dataset):
+                          if i < skip_count:
+                              continue
+                          if len(texts) >= num_samples:
+                              break
+
+                          content = example.get('content', example.get('code', ''))
+                          if content and len(content.strip()) > 100:
+                              texts.append(content)
+
+                      if len(texts) > 0:
+                          return texts
+
+                  except Exception as e:
+                      logger.info(f"Mnemosyne Worker {self.worker_id}: BigCode failed: {e}")
+
+                  try:
+                      # Fallback to codeparrot-clean
+                      dataset = load_dataset("codeparrot/github-code-clean", split="train", streaming=True)
+                      texts = []
+                      skip_count = shard_id * num_samples
+
+                      for i, example in enumerate(dataset):
+                          if i < skip_count:
+                              continue
+                          if len(texts) >= num_samples:
+                              break
+
+                          content = example.get('code', example.get('content', ''))
+                          if content and len(content.strip()) > 100:
+                              texts.append(content)
+
+                      return texts[:num_samples]
+
+                  except Exception as e:
+                      logger.warning(f"Mnemosyne Worker {self.worker_id}: Code dataset failed: {e}")
+                      return self._load_wikitext_fallback(num_samples, shard_id)
+
+              def _load_wikitext_fallback(self, num_samples: int, shard_id: int) -> List[str]:
+                  """Fallback to WikiText-103"""
+                  logger.info(f"Mnemosyne Worker {self.worker_id}: Using WikiText-103 fallback")
+                  dataset = load_dataset("wikitext", "wikitext-103-raw-v1", split="train", streaming=True)
+                  texts = []
+                  skip_count = shard_id * num_samples
+
+                  for i, example in enumerate(dataset):
+                      if i < skip_count:
+                          continue
+                      if len(texts) >= num_samples:
+                          break
+                      if example['text'] and len(example['text'].strip()) > 100:
+                          texts.append(example['text'])
+
+                  return texts
+
+              def prepare_batches(self, texts: List[str], tokenizer) -> List[torch.Tensor]:
+                  """Prepare training batches"""
+                  logger.info(f"⚙️ Mnemosyne Worker {self.worker_id}: Preparing {len(texts)} texts into batches")
+
+                  max_length = self.config['dataset']['max_length']
+                  batch_size = self.config['training']['batch_size']
+
+                  all_input_ids = []
+
+                  for text in texts:
+                      encoding = tokenizer(
+                          text,
+                          truncation=True,
+                          max_length=max_length,
+                          padding=False,
+                          return_tensors="pt"
+                      )
+
+                      input_ids = encoding['input_ids'].squeeze()
+                      if len(input_ids) >= 50:  # Skip very short sequences
+                          all_input_ids.append(input_ids)
+
+                  # Create batches
+                  batches = []
+                  for i in range(0, len(all_input_ids), batch_size):
+                      batch_input_ids = all_input_ids[i:i + batch_size]
+
+                      if len(batch_input_ids) < batch_size:
+                          # Pad batch if needed
+                          while len(batch_input_ids) < batch_size and all_input_ids:
+                              batch_input_ids.append(all_input_ids[i % len(all_input_ids)])
+
+                      # Pad sequences within batch
+                      max_len = max(len(seq) for seq in batch_input_ids)
+                      padded_batch = []
+
+                      for seq in batch_input_ids:
+                          if len(seq) < max_len:
+                              padded = torch.cat([seq, torch.full((max_len - len(seq),), tokenizer.pad_token_id)])
+                          else:
+                              padded = seq[:max_len]
+                          padded_batch.append(padded)
+
+                      batch_tensor = torch.stack(padded_batch).to(self.device)
+                      batches.append(batch_tensor)
+
+                  logger.info(f"🧠 Mnemosyne Worker {self.worker_id}: Created {len(batches)} batches")
+                  return batches
+
+              def train_worker(self, shard_id: int, total_shards: int, tokenizer_state: Dict) -> Dict[str, Any]:
+                  """Train on this worker's data shard"""
+                  logger.info(f"🚀 Mnemosyne Worker {self.worker_id}: Starting training for shard {shard_id}/{total_shards}")
+
+                  # Create tokenizer from state
+                  tokenizer = GPT2Tokenizer.from_pretrained('gpt2')
+                  tokenizer.pad_token = tokenizer.eos_token
+
+                  # Create model and training components
+                  model = self.create_model()
+                  optimizer = AdamW(
+                      model.parameters(),
+                      lr=self.config['training']['learning_rate'],
+                      weight_decay=self.config['training']['weight_decay']
+                  )
+                  scheduler = CosineAnnealingLR(optimizer, T_max=self.config['training']['max_steps'])
+                  scaler = GradScaler()
+
+                  # Load and prepare data
+                  texts = self.load_data_shard(shard_id, total_shards)
+                  batches = self.prepare_batches(texts, tokenizer)
+
+                  # Training metrics
+                  metrics = {
+                      'worker_id': self.worker_id,
+                      'shard_id': shard_id,
+                      'total_batches': len(batches),
+                      'steps_completed': 0,
+                      'final_loss': 0.0,
+                      'total_tokens': 0,
+                      'training_time': 0.0
+                  }
+
+                  if len(batches) == 0:
+                      logger.warning(f"🧠 Mnemosyne Worker {self.worker_id}: No batches to train on")
+                      return metrics
+
+                  # Training loop
+                  model.train()
+                  start_time = time.time()
+
+                  for step, batch in enumerate(batches[:self.config['training']['max_steps_per_worker']], 1):
+                      optimizer.zero_grad()
+
+                      with autocast():
+                          outputs = model(batch, labels=batch)
+                          loss = outputs.loss
+
+                      scaler.scale(loss).backward()
+                      scaler.step(optimizer)
+                      scaler.update()
+                      scheduler.step()
+
+                      metrics['steps_completed'] = step
+                      metrics['final_loss'] = loss.item()
+                      metrics['total_tokens'] += batch.numel()
+
+                      if step % 5 == 0:
+                          elapsed = (time.time() - start_time) / 60
+                          gpu_mem = torch.cuda.memory_allocated() / 1024**3
+                          logger.info(
+                              f"🧠 Mnemosyne Worker {self.worker_id} Step {step}: "
+                              f"Loss {loss.item():.4f}, "
+                              f"GPU {gpu_mem:.1f}GB, "
+                              f"Time {elapsed:.1f}m"
+                          )
+
+                  metrics['training_time'] = (time.time() - start_time) / 60
+                  logger.info(f"✅ Mnemosyne Worker {self.worker_id}: Training completed in {metrics['training_time']:.1f} minutes")
+
+                  return metrics
+
+          @ray.remote
+          class MnemosyneCoordinator:
+              """Coordinates Mnemosyne distributed training across GPU workers"""
+
+              def __init__(self, config: Dict[str, Any]):
+                  self.config = config
+                  logger.info("🧠 Mnemosyne training coordinator initialized")
+
+              def coordinate_training(self) -> Dict[str, Any]:
+                  """Coordinate distributed Mnemosyne training with autoscaling"""
+                  logger.info("🚀 Starting Mnemosyne Ray distributed training coordination")
+
+                  start_time = time.time()
+
+                  # Create tokenizer (will be passed to workers as state)
+                  tokenizer = GPT2Tokenizer.from_pretrained('gpt2')
+                  tokenizer.pad_token = tokenizer.eos_token
+                  tokenizer_state = {}
+
+                  # Check available resources and scale workers accordingly
+                  cluster_resources = ray.cluster_resources()
+                  available_gpus = int(cluster_resources.get('GPU', 0))
+                  max_workers = min(self.config['training']['max_gpu_workers'], available_gpus)
+
+                  logger.info(f"📊 Cluster resources: {cluster_resources}")
+                  logger.info(f"🎯 Available GPUs: {available_gpus}, Max workers: {max_workers}")
+
+                  if max_workers == 0:
+                      logger.warning("⚠️ No GPUs available! Falling back to CPU training")
+                      max_workers = min(2, int(cluster_resources.get('CPU', 1) // 2))  # Use CPU workers
+
+                  # Create Mnemosyne workers (autoscaler will handle resource allocation)
+                  logger.info(f"🧠 Creating {max_workers} Mnemosyne training workers...")
+                  workers = [MnemosyneTrainingWorker.remote(i, self.config) for i in range(max_workers)]
+
+                  # Start training on all available workers
+                  training_futures = [
+                      worker.train_worker.remote(shard_id, max_workers, tokenizer_state)
+                      for shard_id, worker in enumerate(workers)
+                  ]
+
+                  # Wait for all workers to complete and collect results
+                  logger.info(f"⏳ Waiting for {max_workers} Mnemosyne workers to complete training...")
+                  worker_results = ray.get(training_futures)
+
+                  # Aggregate results
+                  total_time = (time.time() - start_time) / 60
+
+                  aggregated_metrics = {
+                      'total_workers': max_workers,
+                      'available_gpus': available_gpus,
+                      'total_training_time_minutes': total_time,
+                      'worker_results': worker_results,
+                      'total_steps': sum(r['steps_completed'] for r in worker_results),
+                      'total_tokens': sum(r['total_tokens'] for r in worker_results),
+                      'average_final_loss': np.mean([r['final_loss'] for r in worker_results if r['final_loss'] > 0]),
+                      'average_tokens_per_second': sum(r['total_tokens'] for r in worker_results) / (total_time * 60) if total_time > 0 else 0
+                  }
+
+                  logger.info("=" * 80)
+                  logger.info("🎉 MNEMOSYNE DISTRIBUTED TRAINING COMPLETED")
+                  logger.info("=" * 80)
+                  logger.info(f"📊 Training Summary:")
+                  logger.info(f"   Available GPUs: {available_gpus}")
+                  logger.info(f"   Total workers: {aggregated_metrics['total_workers']}")
+                  logger.info(f"   Total steps: {aggregated_metrics['total_steps']}")
+                  logger.info(f"   Total tokens: {aggregated_metrics['total_tokens']:,}")
+                  logger.info(f"   Average final loss: {aggregated_metrics['average_final_loss']:.4f}")
+                  logger.info(f"   Total training time: {total_time:.1f} minutes")
+                  logger.info(f"   Average tokens/second: {aggregated_metrics['average_tokens_per_second']:.0f}")
+                  logger.info("=" * 80)
+
+                  return aggregated_metrics
+
+          def main():
+              """Main Mnemosyne Ray training function"""
+              # Initialize Ray if not already initialized
+              if not ray.is_initialized():
+                  ray.init(address="auto")
+
+              logger.info("🧠 Mnemosyne Ray Distributed Training Starting")
+              logger.info(f"📊 Ray cluster status: {ray.cluster_resources()}")
+
+              # Training configuration for Mnemosyne
+              config = {
+                  'model': {
+                      'vocab_size': 50257,
+                      'n_positions': 1024,
+                      'n_ctx': 1024,
+                      'n_embd': 1024,
+                      'n_layer': 16,
+                      'n_head': 16,
+                      'activation_function': 'gelu_new',
+                      'resid_pdrop': 0.1,
+                      'embd_pdrop': 0.1,
+                      'attn_pdrop': 0.1,
+                      'layer_norm_epsilon': 1e-5,
+                      'initializer_range': 0.02,
+                      'use_cache': True
+                  },
+                  'training': {
+                      'batch_size': 8,  # Per worker batch size
+                      'learning_rate': 5e-5,
+                      'weight_decay': 0.01,
+                      'max_steps_per_worker': 50,  # Steps per worker
+                      'max_gpu_workers': 2,  # Maximum GPU workers (autoscaler will handle scaling)
+                  },
+                  'dataset': {
+                      'max_length': 512,
+                      'total_samples': 4000,  # Total samples across all workers
+                      'mix': {
+                          'openwebtext': 0.6,
+                          'fineweb_edu': 0.25,
+                          'code': 0.15
+                      }
+                  },
+                  'mlflow': {
+                      'tracking_uri': 'http://mlflow-server.mlflow.svc.cluster.local:5000',
+                      'experiment_name': 'mnemosyne-distributed-training'
+                  }
+              }
+
+              # Setup MLflow experiment
+              try:
+                  mlflow.set_tracking_uri(config['mlflow']['tracking_uri'])
+                  mlflow.set_experiment(config['mlflow']['experiment_name'])
+
+                  with mlflow.start_run(run_name=f"mnemosyne_{datetime.now().strftime('%Y%m%d_%H%M%S')}"):
+                      # Log configuration
+                      cluster_resources = ray.cluster_resources()
+                      mlflow.log_params({
+                          'model_size': f"{config['model']['n_embd']}x{config['model']['n_layer']}",
+                          'max_gpu_workers': config['training']['max_gpu_workers'],
+                          'available_gpus': int(cluster_resources.get('GPU', 0)),
+                          'available_cpus': int(cluster_resources.get('CPU', 0)),
+                          'batch_size_per_worker': config['training']['batch_size'],
+                          'total_samples': config['dataset']['total_samples'],
+                          'learning_rate': config['training']['learning_rate'],
+                          'training_system': 'mnemosyne',
+                          'autoscaling_enabled': True
+                      })
+
+                      # Create and run Mnemosyne training coordinator
+                      coordinator = MnemosyneCoordinator.remote(config)
+                      results = ray.get(coordinator.coordinate_training.remote())
+
+                      # Log results to MLflow
+                      mlflow.log_metrics({
+                          'total_workers': results['total_workers'],
+                          'available_gpus': results['available_gpus'],
+                          'total_steps': results['total_steps'],
+                          'total_tokens': results['total_tokens'],
+                          'average_final_loss': results['average_final_loss'],
+                          'total_training_time_minutes': results['total_training_time_minutes'],
+                          'average_tokens_per_second': results['average_tokens_per_second'],
+                          'gpu_utilization_efficiency': (results['total_workers'] / max(results['available_gpus'], 1)) * 100
+                      })
+
+                      # Log detailed worker results
+                      with open('mnemosyne_results.json', 'w') as f:
+                          json.dump(results, f, indent=2)
+                      mlflow.log_artifact('mnemosyne_results.json')
+
+              except Exception as e:
+                  logger.warning(f"MLflow logging failed: {e}")
+                  # Still run training without MLflow
+                  coordinator = MnemosyneCoordinator.remote(config)
+                  results = ray.get(coordinator.coordinate_training.remote())
+
+              logger.info("✅ Mnemosyne distributed training completed successfully!")
+              return results
+
+          if __name__ == "__main__":
+              main()
+          EOF
+
+          # Submit the Mnemosyne Ray job with corrected address
+          echo "🧠 Submitting Mnemosyne Ray distributed training job..."
+          ray job submit --address $RAY_GCS_ADDRESS --working-dir /app -- python mnemosyne_training.py
+
+          echo "✅ Mnemosyne Ray job submitted successfully!"
+      volumes:
+      - name: fast-cache
+        hostPath:
+          path: /fast
+          type: DirectoryOrCreate
+      securityContext:
+        runAsUser: 0
+        runAsGroup: 0
+        fsGroup: 0
+
+  # RayCluster spec with advanced autoscaling configuration
+  rayClusterSpec:
+    rayVersion: '2.47.1'
+    enableInTreeAutoscaling: true
+    # Configure autoscaling behavior
+    autoscalerOptions:
+      upscalingMode: Default
+      idleTimeoutSeconds: 60
+      imagePullPolicy: IfNotPresent
+      env:
+      - name: RAY_GRAFANA_IFRAME_HOST
+        value: "http://<gpu-host>:30301"
+      - name: RAY_GRAFANA_HOST
+        value: "http://prometheus-server.monitoring.svc.cluster.local:80"
+      - name: RAY_PROMETHEUS_HOST
+        value: "http://prometheus-server.monitoring.svc.cluster.local:80"
+    headGroupSpec:
+      rayStartParams:
+        block: 'true'
+        dashboard-host: '0.0.0.0'
+      template:
+        spec:
+          containers:
+          - name: ray-head
+            image: rayproject/ray:2.47.1-py311-gpu
+            env:
+            - name: RAY_DISABLE_IMPORT_WARNING
+              value: "1"
+            - name: RAY_PROMETHEUS_METRICS_EXPORT_PORT
+              value: "8080"
+            resources:
+              requests:
+                cpu: "2"
+                memory: "4Gi"
+              limits:
+                cpu: "8"
+                memory: "16Gi"
+            ports:
+            - containerPort: 6379
+              name: gcs
+            - containerPort: 8265
+              name: dashboard
+            - containerPort: 10001
+              name: client
+            - containerPort: 8080
+              name: metrics
+            volumeMounts:
+            - name: fast-cache
+              mountPath: /fast
+          volumes:
+          - name: fast-cache
+            hostPath:
+              path: /fast
+              type: DirectoryOrCreate
+    workerGroupSpecs:
+    - groupName: gpu-workers
+      minReplicas: 0    # Allow scaling down to 0 when no work
+      maxReplicas: 2    # Scale up to 2 workers when needed
+      replicas: 1       # Start with 1 worker
+      rayStartParams:
+        block: 'true'
+      scaleStrategy:
+        workersToDelete: []  # Let autoscaler decide which workers to remove
+      template:
+        spec:
+          runtimeClassName: nvidia
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+            fsGroup: 0
+          containers:
+          - name: ray-worker
+            image: rayproject/ray:2.47.1-py311-gpu
+            env:
+            - name: RAY_DISABLE_IMPORT_WARNING
+              value: "1"
+            - name: NVIDIA_VISIBLE_DEVICES
+              value: "all"
+            - name: NVIDIA_DRIVER_CAPABILITIES
+              value: "compute,utility"
+            resources:
+              requests:
+                cpu: "2"
+                memory: "8Gi"
+                nvidia.com/gpu: "1"
+              limits:
+                cpu: "6"
+                memory: "20Gi"
+                nvidia.com/gpu: "1"
+            volumeMounts:
+            - name: shared-mem
+              mountPath: /dev/shm
+            - name: fast-cache
+              mountPath: /fast
+          volumes:
+          - name: shared-mem
+            emptyDir:
+              medium: Memory
+              sizeLimit: "4Gi"
+          - name: fast-cache
+            hostPath:
+              path: /fast
+              type: DirectoryOrCreate

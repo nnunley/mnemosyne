@@ -1,0 +1,673 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: bytedance-checkpoint-resume
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      runtimeClassName: nvidia
+      containers:
+      - name: training
+        image: rayproject/ray:2.47.1-py311-gpu
+        imagePullPolicy: IfNotPresent
+        env:
+        - name: CUDA_VISIBLE_DEVICES
+          value: "0,1"
+        - name: NVIDIA_VISIBLE_DEVICES
+          value: "all"
+        - name: NVIDIA_DRIVER_CAPABILITIES
+          value: "compute,utility"
+        - name: PIP_CACHE_DIR
+          value: "/fast/ray-pip-cache/pip"
+        - name: PYTHONUSERBASE
+          value: "/fast/ray-pip-cache"
+        - name: HF_DATASETS_CACHE
+          value: "/fast/hf_datasets_cache"
+        resources:
+          requests:
+            cpu: "4"
+            memory: "24Gi"
+            nvidia.com/gpu: "2"
+          limits:
+            cpu: "8"
+            memory: "48Gi"
+            nvidia.com/gpu: "2"
+        volumeMounts:
+        - name: shm
+          mountPath: /dev/shm
+        - name: fast-storage
+          mountPath: /fast
+        command: ["/bin/bash"]
+        args:
+        - -c
+        - |
+          set -e
+          echo "🔄 Starting ByteDance Checkpoint Resume Training"
+          echo "📅 Start time: $(date)"
+          echo "🖥️  Node: $(hostname)"
+          echo "🔧 Ray version: $(ray --version)"
+          echo "🐍 Python version: $(python --version)"
+          echo "🔥 GPU status:"
+          nvidia-smi
+          echo ""
+
+          # Setup environment with /fast cache and production settings
+          export APP_DIR="/home/ray/app"
+          export HF_HOME="/fast/hf_cache"
+          export TRANSFORMERS_CACHE="/fast/transformers_cache"
+          export PIP_CACHE_DIR="/fast/ray-pip-cache/pip"
+          export PYTHONUSERBASE="/fast/ray-pip-cache"
+          export PATH="/fast/ray-pip-cache/bin:$PATH"
+          export PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True"
+          export MLFLOW_TRACKING_URI="http://mlflow-server.mlflow.svc.cluster.local:5000"
+          export MLFLOW_EXPERIMENT_NAME="sedd-bytedance-pma-checkpoint-resume"
+
+          # Enable both GPUs for production training
+          export CUDA_VISIBLE_DEVICES="0,1"
+          export NVIDIA_VISIBLE_DEVICES="all"
+
+          echo "📂 Setting up working directory..."
+          mkdir -p $APP_DIR
+          cd $APP_DIR
+
+          # Install required Python packages using /fast cache
+          echo "📦 Installing ML packages with cache..."
+          pip install --user --cache-dir /fast/ray-pip-cache/pip \
+              torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121 \
+              transformers datasets accelerate \
+              mlflow wandb tensorboard \
+              numpy scipy matplotlib seaborn \
+              pyyaml tqdm psutil \
+              ray[default] \
+              --no-deps --quiet
+
+          echo "✅ Package installation completed"
+          echo "📈 Available GPU memory:"
+          nvidia-smi --query-gpu=memory.free,memory.total --format=csv
+
+          # Create checkpoint-enabled training script
+          cat > run_checkpoint_training.py << 'EOF'
+          #!/usr/bin/env python3
+          import os
+          import sys
+          import json
+          import time
+          import logging
+          import traceback
+          from pathlib import Path
+          from datetime import datetime
+          from typing import Dict, List, Any, Optional
+
+          import torch
+          import torch.nn as nn
+          from torch.cuda.amp import autocast, GradScaler
+          from torch.nn.parallel import DataParallel
+          from torch.optim import AdamW
+          from torch.optim.lr_scheduler import CosineAnnealingLR
+          from transformers import GPT2LMHeadModel, GPT2Config, GPT2Tokenizer
+          from datasets import load_dataset
+          import mlflow
+          import numpy as np
+          import psutil
+
+          # Setup logging
+          logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+          logger = logging.getLogger(__name__)
+
+          class CheckpointManager:
+              """Manages model checkpoints with resumption capability"""
+
+              def __init__(self, checkpoint_dir: str = "/fast/model_checkpoints"):
+                  self.checkpoint_dir = Path(checkpoint_dir)
+                  self.checkpoint_dir.mkdir(parents=True, exist_ok=True)
+                  self.latest_checkpoint_path = self.checkpoint_dir / "latest_checkpoint.json"
+
+              def save_checkpoint(self, model, optimizer, scheduler, step: int, loss: float, metadata: Dict[str, Any]):
+                  """Save model checkpoint with training state"""
+                  checkpoint_path = self.checkpoint_dir / f"checkpoint_step_{step}.pt"
+
+                  checkpoint = {
+                      'step': step,
+                      'loss': loss,
+                      'model_state_dict': model.state_dict() if not isinstance(model, DataParallel) else model.module.state_dict(),
+                      'optimizer_state_dict': optimizer.state_dict(),
+                      'scheduler_state_dict': scheduler.state_dict(),
+                      'timestamp': datetime.now().isoformat(),
+                      'metadata': metadata
+                  }
+
+                  # Save checkpoint
+                  torch.save(checkpoint, checkpoint_path)
+
+                  # Update latest checkpoint reference
+                  latest_info = {
+                      'latest_checkpoint': str(checkpoint_path),
+                      'step': step,
+                      'timestamp': checkpoint['timestamp']
+                  }
+
+                  with open(self.latest_checkpoint_path, 'w') as f:
+                      json.dump(latest_info, f, indent=2)
+
+                  logger.info(f"💾 Checkpoint saved: {checkpoint_path}")
+                  return checkpoint_path
+
+              def load_latest_checkpoint(self, model, optimizer, scheduler):
+                  """Load the latest checkpoint if available"""
+                  if not self.latest_checkpoint_path.exists():
+                      logger.info("🆕 No previous checkpoint found, starting fresh training")
+                      return None
+
+                  try:
+                      with open(self.latest_checkpoint_path, 'r') as f:
+                          latest_info = json.load(f)
+
+                      checkpoint_path = Path(latest_info['latest_checkpoint'])
+                      if not checkpoint_path.exists():
+                          logger.warning(f"⚠️  Checkpoint file not found: {checkpoint_path}")
+                          return None
+
+                      logger.info(f"🔄 Loading checkpoint from: {checkpoint_path}")
+                      checkpoint = torch.load(checkpoint_path, map_location='cpu')
+
+                      # Load model state
+                      if isinstance(model, DataParallel):
+                          model.module.load_state_dict(checkpoint['model_state_dict'])
+                      else:
+                          model.load_state_dict(checkpoint['model_state_dict'])
+
+                      # Load optimizer and scheduler states
+                      optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
+                      scheduler.load_state_dict(checkpoint['scheduler_state_dict'])
+
+                      logger.info(f"✅ Resumed from step {checkpoint['step']} (loss: {checkpoint['loss']:.4f})")
+                      return checkpoint
+
+                  except Exception as e:
+                      logger.error(f"❌ Error loading checkpoint: {e}")
+                      return None
+
+          class CheckpointTrainer:
+              """Enhanced trainer with checkpoint resumption"""
+
+              def __init__(self):
+                  self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+                  self.gpu_count = torch.cuda.device_count()
+
+                  logger.info(f"🖥️  Using {self.gpu_count} GPUs on device: {self.device}")
+
+                  # Setup MLflow
+                  self.mlflow_enabled = True
+                  try:
+                      mlflow.set_tracking_uri(os.getenv("MLFLOW_TRACKING_URI", "http://mlflow-server.mlflow.svc.cluster.local:5000"))
+                      mlflow.set_experiment(os.getenv("MLFLOW_EXPERIMENT_NAME", "sedd-bytedance-pma-checkpoint-resume"))
+                      logger.info("✅ MLflow configured successfully")
+                  except Exception as e:
+                      logger.warning(f"⚠️  MLflow setup failed: {e}")
+                      self.mlflow_enabled = False
+
+                  # Initialize checkpoint manager
+                  self.checkpoint_manager = CheckpointManager()
+
+                  # Training configuration
+                  self.config = {
+                      'model_config': {
+                          'vocab_size': 50257,
+                          'n_positions': 1024,
+                          'n_ctx': 1024,
+                          'n_embd': 1024,  # Larger embedding for better capacity
+                          'n_layer': 16,   # More layers for better performance
+                          'n_head': 16,
+                          'activation_function': 'gelu_new',
+                          'resid_pdrop': 0.1,
+                          'embd_pdrop': 0.1,
+                          'attn_pdrop': 0.1,
+                          'layer_norm_epsilon': 1e-5,
+                          'initializer_range': 0.02,
+                          'use_cache': True
+                      },
+                      'training_config': {
+                          'batch_size': 16,  # Per GPU batch size
+                          'gradient_accumulation_steps': 2,
+                          'learning_rate': 5e-5,
+                          'weight_decay': 0.01,
+                          'max_steps': 100,
+                          'warmup_steps': 10,
+                          'save_every': 10,  # Save checkpoint every 10 steps
+                          'log_every': 5
+                      },
+                      'dataset_config': {
+                          'max_length': 512,
+                          'num_samples': 2000,  # Total samples for training
+                          'dataset_mix': {
+                              'openwebtext': 0.6,   # 60% OpenWebText
+                              'fineweb_edu': 0.25,  # 25% FineWeb-Edu
+                              'code': 0.15          # 15% Code
+                          }
+                      }
+                  }
+
+              def create_model(self) -> nn.Module:
+                  """Create and configure the model"""
+                  logger.info("🏗️  Creating optimized GPT-2 model...")
+
+                  config = GPT2Config(**self.config['model_config'])
+                  model = GPT2LMHeadModel(config)
+
+                  # Enable gradient checkpointing for memory efficiency
+                  model.gradient_checkpointing_enable()
+
+                  # Move to GPU(s) with optimized DataParallel configuration
+                  model = model.to(self.device)
+                  if self.gpu_count > 1:
+                      # Use DataParallel with explicit device placement for better load balancing
+                      model = DataParallel(model, device_ids=list(range(self.gpu_count)))
+                      logger.info(f"🔄 Model configured for balanced usage across {self.gpu_count} GPUs: {list(range(self.gpu_count))}")
+
+                      # Set batch size to be evenly divisible by GPU count for better balance
+                      original_batch_size = self.config['training_config']['batch_size']
+                      balanced_batch_size = ((original_batch_size + self.gpu_count - 1) // self.gpu_count) * self.gpu_count
+                      if balanced_batch_size != original_batch_size:
+                          logger.info(f"📊 Adjusting batch size from {original_batch_size} to {balanced_batch_size} for GPU load balancing")
+                          self.config['training_config']['batch_size'] = balanced_batch_size
+                  else:
+                      logger.info("🔄 Single GPU mode")
+
+                  total_params = sum(p.numel() for p in model.parameters())
+                  trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
+
+                  logger.info(f"📊 Model created:")
+                  logger.info(f"   Total parameters: {total_params:,} ({total_params/1e6:.1f}M)")
+                  logger.info(f"   Trainable parameters: {trainable_params:,} ({trainable_params/1e6:.1f}M)")
+
+                  return model
+
+              def load_mixed_dataset(self) -> List[str]:
+                  """Load mixed dataset with improved code handling"""
+                  dataset_config = self.config['dataset_config']
+                  total_samples = dataset_config['num_samples']
+                  dataset_mix = dataset_config['dataset_mix']
+
+                  # Calculate samples per dataset
+                  openwebtext_samples = int(total_samples * dataset_mix['openwebtext'])
+                  fineweb_samples = int(total_samples * dataset_mix['fineweb_edu'])
+                  code_samples = int(total_samples * dataset_mix['code'])
+
+                  logger.info(f"📊 Loading mixed dataset:")
+                  logger.info(f"   OpenWebText: {openwebtext_samples} samples ({dataset_mix['openwebtext']:.0%})")
+                  logger.info(f"   FineWeb-Edu: {fineweb_samples} samples ({dataset_mix['fineweb_edu']:.0%})")
+                  logger.info(f"   Code: {code_samples} samples ({dataset_mix['code']:.0%})")
+
+                  all_texts = []
+
+                  # Load OpenWebText
+                  all_texts.extend(self._load_openwebtext(openwebtext_samples))
+
+                  # Load FineWeb-Edu
+                  all_texts.extend(self._load_fineweb_edu(fineweb_samples))
+
+                  # Load Code dataset
+                  all_texts.extend(self._load_code_dataset(code_samples))
+
+                  logger.info(f"🔀 Shuffling {len(all_texts)} mixed dataset samples...")
+                  np.random.shuffle(all_texts)
+
+                  return all_texts
+
+              def _load_openwebtext(self, num_samples):
+                  """Load OpenWebText dataset"""
+                  logger.info(f"Loading {num_samples} samples from OpenWebText...")
+                  try:
+                      dataset = load_dataset("Skylion007/openwebtext", split="train", streaming=True)
+                      texts = []
+                      for i, example in enumerate(dataset):
+                          if i >= num_samples:
+                              break
+                          if example['text'] and len(example['text'].strip()) > 200:
+                              texts.append(example['text'])
+                      logger.info(f"✅ Loaded {len(texts)} OpenWebText samples")
+                      return texts
+                  except Exception as e:
+                      logger.warning(f"OpenWebText failed: {e}, falling back to alternative")
+                      return self._load_fallback_dataset(num_samples)
+
+              def _load_fineweb_edu(self, num_samples):
+                  """Load FineWeb-Edu high quality educational content"""
+                  logger.info(f"Loading {num_samples} samples from FineWeb-Edu...")
+                  try:
+                      dataset = load_dataset("HuggingFaceFW/fineweb-edu", split="train", streaming=True)
+                      texts = []
+                      for i, example in enumerate(dataset):
+                          if i >= num_samples:
+                              break
+                          if example['text'] and len(example['text'].strip()) > 200:
+                              texts.append(example['text'])
+                      logger.info(f"✅ Loaded {len(texts)} FineWeb-Edu samples")
+                      return texts
+                  except Exception as e:
+                      logger.warning(f"FineWeb-Edu failed: {e}, falling back to alternative")
+                      return self._load_fallback_dataset(num_samples)
+
+              def _load_code_dataset(self, num_samples):
+                  """Load code dataset for programming knowledge with improved handling"""
+                  logger.info(f"Loading {num_samples} samples from code dataset...")
+                  try:
+                      # Try BigCode's The Stack first (properly handles compression)
+                      dataset = load_dataset("bigcode/the-stack-dedup", split="train", streaming=True,
+                                            data_files="data/python/train-*.jsonl.gz")
+                      texts = []
+                      for i, example in enumerate(dataset):
+                          if i >= num_samples:
+                              break
+                          if 'content' in example and example['content'] and len(example['content'].strip()) > 100:
+                              texts.append(example['content'])
+                          elif 'code' in example and example['code'] and len(example['code'].strip()) > 100:
+                              texts.append(example['code'])
+                      if len(texts) > 0:
+                          logger.info(f"✅ Loaded {len(texts)} code samples from the-stack")
+                          return texts
+                  except Exception as e1:
+                      logger.info(f"The-stack failed: {e1}, trying codeparrot...")
+                      try:
+                          # Fallback to codeparrot with better error handling
+                          dataset = load_dataset("codeparrot/github-code-clean", split="train", streaming=True)
+                          texts = []
+                          for i, example in enumerate(dataset):
+                              if i >= num_samples:
+                                  break
+                              content = example.get('code', example.get('content', ''))
+                              if content and len(content.strip()) > 100:
+                                  texts.append(content)
+                          if len(texts) > 0:
+                              logger.info(f"✅ Loaded {len(texts)} code samples from codeparrot-clean")
+                              return texts
+                      except Exception as e2:
+                          logger.warning(f"Code dataset failed: {e2}, falling back to alternative")
+                          return self._load_fallback_dataset(num_samples)
+
+              def _load_fallback_dataset(self, num_samples):
+                  """Fallback to WikiText-103 if other datasets fail"""
+                  logger.info(f"Using WikiText-103 fallback for {num_samples} samples...")
+                  dataset = load_dataset("wikitext", "wikitext-103-raw-v1", split="train", streaming=True)
+                  texts = []
+                  for example in dataset:
+                      if len(texts) >= num_samples:
+                          break
+                      if example['text'] and len(example['text'].strip()) > 100:
+                          texts.append(example['text'])
+                  logger.info(f"✅ Loaded {len(texts)} fallback samples")
+                  return texts
+
+              def prepare_data(self, texts: List[str], tokenizer) -> List[torch.Tensor]:
+                  """Prepare tokenized data batches"""
+                  logger.info("🔄 Processing texts into optimized training batches...")
+
+                  max_length = self.config['dataset_config']['max_length']
+                  batch_size = self.config['training_config']['batch_size'] * self.gpu_count
+
+                  all_input_ids = []
+                  processed_tokens = 0
+                  target_tokens = 2_000_000  # 2M token target
+
+                  for i, text in enumerate(texts):
+                      if processed_tokens >= target_tokens:
+                          break
+
+                      # Tokenize text
+                      encoding = tokenizer(
+                          text,
+                          truncation=True,
+                          max_length=max_length,
+                          padding=False,
+                          return_tensors="pt"
+                      )
+
+                      input_ids = encoding['input_ids'].squeeze()
+                      if len(input_ids) < 50:  # Skip very short sequences
+                          continue
+
+                      all_input_ids.append(input_ids)
+                      processed_tokens += len(input_ids)
+
+                      # Progress logging
+                      if (i + 1) % 20 == 0:
+                          logger.info(f"   📊 Prepared {i+1} texts, {processed_tokens:,} tokens ({processed_tokens/target_tokens:.1%})")
+
+                  # Create batches
+                  batches = []
+                  for i in range(0, len(all_input_ids), batch_size):
+                      batch_input_ids = all_input_ids[i:i + batch_size]
+
+                      if len(batch_input_ids) < batch_size:
+                          # Pad last batch if needed
+                          while len(batch_input_ids) < batch_size and all_input_ids:
+                              batch_input_ids.append(all_input_ids[i % len(all_input_ids)])
+
+                      # Pad sequences to same length within batch
+                      max_len = max(len(seq) for seq in batch_input_ids)
+                      padded_batch = []
+
+                      for seq in batch_input_ids:
+                          if len(seq) < max_len:
+                              padded = torch.cat([seq, torch.full((max_len - len(seq),), tokenizer.pad_token_id)])
+                          else:
+                              padded = seq[:max_len]
+                          padded_batch.append(padded)
+
+                      batch_tensor = torch.stack(padded_batch).to(self.device)
+                      batches.append(batch_tensor)
+
+                  logger.info(f"✅ Optimized data ready: {len(batches)} batches with {processed_tokens:,} tokens from {len(all_input_ids)} examples")
+                  return batches
+
+              def train(self):
+                  """Main training loop with checkpoint resumption"""
+                  logger.info("🚀 Starting checkpoint-enabled training...")
+
+                  start_time = time.time()
+
+                  # Initialize tokenizer
+                  tokenizer = GPT2Tokenizer.from_pretrained('gpt2')
+                  tokenizer.pad_token = tokenizer.eos_token
+
+                  # Create model
+                  model = self.create_model()
+
+                  # Setup optimizer and scheduler
+                  optimizer = AdamW(
+                      model.parameters(),
+                      lr=self.config['training_config']['learning_rate'],
+                      weight_decay=self.config['training_config']['weight_decay'],
+                      betas=(0.9, 0.95)
+                  )
+
+                  scheduler = CosineAnnealingLR(
+                      optimizer,
+                      T_max=self.config['training_config']['max_steps'],
+                      eta_min=1e-6
+                  )
+
+                  # Initialize mixed precision scaler
+                  scaler = GradScaler()
+
+                  # Try to load checkpoint
+                  start_step = 1
+                  checkpoint = self.checkpoint_manager.load_latest_checkpoint(model, optimizer, scheduler)
+                  if checkpoint:
+                      start_step = checkpoint['step'] + 1
+                      logger.info(f"🔄 Resuming training from step {start_step}")
+
+                  # Load and prepare data
+                  texts = self.load_mixed_dataset()
+                  batches = self.prepare_data(texts, tokenizer)
+
+                  if self.mlflow_enabled:
+                      mlflow.start_run(run_name=f"checkpoint_resume_{datetime.now().strftime('%Y%m%d_%H%M%S')}")
+                      mlflow.log_params({
+                          'model_size': f"{sum(p.numel() for p in model.parameters())/1e6:.1f}M",
+                          'batch_size': self.config['training_config']['batch_size'],
+                          'learning_rate': self.config['training_config']['learning_rate'],
+                          'max_steps': self.config['training_config']['max_steps'],
+                          'resume_from_step': start_step if checkpoint else 1,
+                          'num_batches': len(batches),
+                          'gpu_count': self.gpu_count
+                      })
+
+                  logger.info(f"🎯 Starting training loop from step {start_step} with {len(batches)} batches...")
+
+                  model.train()
+                  total_tokens = 0
+
+                  # Training loop
+                  for step in range(start_step, min(start_step + len(batches), self.config['training_config']['max_steps'] + 1)):
+                      batch_idx = (step - 1) % len(batches)
+                      batch = batches[batch_idx]
+
+                      step_start_time = time.time()
+
+                      optimizer.zero_grad()
+
+                      # Forward pass with mixed precision
+                      with autocast():
+                          outputs = model(batch, labels=batch)
+                          loss = outputs.loss
+
+                          # Scale loss for gradient accumulation
+                          loss = loss / self.config['training_config']['gradient_accumulation_steps']
+
+                      # Backward pass
+                      scaler.scale(loss).backward()
+
+                      if step % self.config['training_config']['gradient_accumulation_steps'] == 0:
+                          scaler.step(optimizer)
+                          scaler.update()
+                          scheduler.step()
+                          optimizer.zero_grad()
+
+                      # Calculate metrics
+                      step_time = time.time() - step_start_time
+                      tokens_in_batch = batch.numel()
+                      total_tokens += tokens_in_batch
+                      tokens_per_second = tokens_in_batch / step_time if step_time > 0 else 0
+
+                      perplexity = torch.exp(loss * self.config['training_config']['gradient_accumulation_steps']).item()
+
+                      # GPU memory tracking for all available GPUs
+                      gpu_memories = []
+                      if torch.cuda.is_available():
+                          for gpu_id in range(self.gpu_count):
+                              mem_allocated = torch.cuda.memory_allocated(gpu_id) / 1024**3
+                              gpu_memories.append(mem_allocated)
+
+                      gpu0_mem = gpu_memories[0] if len(gpu_memories) > 0 else 0
+                      gpu1_mem = gpu_memories[1] if len(gpu_memories) > 1 else 0
+
+                      # Logging
+                      if step % self.config['training_config']['log_every'] == 0:
+                          elapsed_time = (time.time() - start_time) / 60
+
+                          logger.info(
+                              f"   Step {step} | "
+                              f"Loss: {loss.item() * self.config['training_config']['gradient_accumulation_steps']:.4f} | "
+                              f"PPL: {perplexity:.2f} | "
+                              f"{tokens_per_second:.0f} tok/s | "
+                              f"GPU0: {gpu0_mem:.1f}GB GPU1: {gpu1_mem:.1f}GB | "
+                              f"Time: {elapsed_time:.1f}m"
+                          )
+
+                          if self.mlflow_enabled:
+                              mlflow.log_metrics({
+                                  "train_loss": loss.item() * self.config['training_config']['gradient_accumulation_steps'],
+                                  "perplexity": perplexity,
+                                  "learning_rate": scheduler.get_last_lr()[0],
+                                  "tokens_per_second": tokens_per_second,
+                                  "gpu0_memory_gb": gpu0_mem,
+                                  "gpu1_memory_gb": gpu1_mem,
+                                  "total_tokens": total_tokens
+                              }, step=step)
+
+                      # Save checkpoint
+                      if step % self.config['training_config']['save_every'] == 0:
+                          metadata = {
+                              'total_tokens': total_tokens,
+                              'perplexity': perplexity,
+                              'tokens_per_second': tokens_per_second,
+                              'gpu_memory': {'gpu0': gpu0_mem, 'gpu1': gpu1_mem}
+                          }
+                          self.checkpoint_manager.save_checkpoint(
+                              model, optimizer, scheduler, step,
+                              loss.item() * self.config['training_config']['gradient_accumulation_steps'],
+                              metadata
+                          )
+
+                  # Final checkpoint and summary
+                  final_step = min(start_step + len(batches) - 1, self.config['training_config']['max_steps'])
+                  if final_step % self.config['training_config']['save_every'] != 0:
+                      metadata = {'total_tokens': total_tokens, 'perplexity': perplexity}
+                      self.checkpoint_manager.save_checkpoint(
+                          model, optimizer, scheduler, final_step,
+                          loss.item() * self.config['training_config']['gradient_accumulation_steps'],
+                          metadata
+                      )
+
+                  overall_elapsed = (time.time() - start_time) / 60
+
+                  logger.info("=" * 80)
+                  logger.info("🎉 CHECKPOINT TRAINING COMPLETED")
+                  logger.info("=" * 80)
+                  logger.info(f"📊 Training Summary:")
+                  logger.info(f"   Steps completed: {final_step}")
+                  logger.info(f"   Final loss: {loss.item() * self.config['training_config']['gradient_accumulation_steps']:.4f}")
+                  logger.info(f"   Final perplexity: {perplexity:.2f}")
+                  logger.info(f"   Total training time: {overall_elapsed:.1f} minutes")
+                  logger.info(f"   Total tokens processed: {total_tokens:,}")
+                  logger.info(f"   Average tokens/second: {total_tokens/overall_elapsed/60:.0f}")
+                  logger.info("=" * 80)
+
+                  if self.mlflow_enabled:
+                      mlflow.log_metrics({
+                          "training_completed": 1.0,
+                          "final_loss": loss.item() * self.config['training_config']['gradient_accumulation_steps'],
+                          "final_perplexity": perplexity,
+                          "total_time_minutes": overall_elapsed,
+                          "total_tokens": total_tokens,
+                          "final_step": final_step
+                      })
+                      mlflow.end_run()
+
+          def main():
+              logger.info("🔄 Initializing Checkpoint Resume Training...")
+              trainer = CheckpointTrainer()
+              trainer.train()
+
+          if __name__ == "__main__":
+              try:
+                  main()
+              except Exception as e:
+                  logger.error(f"Training failed: {e}")
+                  traceback.print_exc()
+                  sys.exit(1)
+          EOF
+
+          # Run the checkpoint-enabled training
+          echo "🔄 Starting checkpoint resume training execution..."
+          echo "💾 This version will save checkpoints every 10 steps and can resume from interruptions"
+          python run_checkpoint_training.py
+
+          echo "✅ Checkpoint resume training completed at $(date)"
+      volumes:
+      - name: shm
+        emptyDir:
+          medium: Memory
+          sizeLimit: "2Gi"
+      - name: fast-storage
+        hostPath:
+          path: /fast
+          type: Directory
+      securityContext:
+        runAsUser: 0
+        runAsGroup: 0
+        fsGroup: 0
+        fsGroupChangePolicy: "OnRootMismatch"
