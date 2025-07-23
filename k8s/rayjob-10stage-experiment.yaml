@@ -1,0 +1,60 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: rayjob-10stage-experiment
+  namespace: ray-cluster
+spec:
+  # Ray cluster to submit to
+  rayClusterSpec:
+    headGroupSpec:
+      serviceType: ClusterIP
+      rayStartParams:
+        dashboard-host: '0.0.0.0'
+      template:
+        spec:
+          containers:
+          - name: ray-head
+            image: rayproject/ray:2.47.1-py311-gpu
+    workerGroupSpecs: []
+
+  # Or use existing cluster
+  clusterSelector:
+    matchLabels:
+      rayCluster: sedd-ray-cluster
+
+  # Job configuration
+  entrypoint: |
+    python scripts/train_clean_end_to_end_stages_1_10.py
+
+  runtimeEnvYAML: |
+    pip:
+      - torch
+      - transformers
+      - mlflow
+      - numpy
+      - tqdm
+      - pyyaml
+    env_vars:
+      MLFLOW_TRACKING_URI: "http://mlflow-server.mlflow.svc.cluster.local:5000"
+      MLFLOW_EXPERIMENT_NAME: "clean-10stage-full-run"
+      MLFLOW_RUN_NAME: "10stage_rayjob_pma"
+      PMA_ENABLED: "true"
+      PERPLEXITY_THRESHOLD: "15.0"
+      AWS_ACCESS_KEY_ID: "any"
+      AWS_SECRET_ACCESS_KEY: "any"
+    working_dir: "https://github.com/yourusername/diffusion_model/archive/main.zip"
+
+  # Job configuration
+  submitterPodTemplate:
+    metadata:
+      labels:
+        app: rayjob-10stage
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: submitter
+        image: rayproject/ray:2.47.1-py311-gpu
+        resources:
+          limits:
+            cpu: "1"
+            memory: "2Gi"

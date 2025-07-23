@@ -10,11 +10,20 @@ spec:
     rayStartParams:
       dashboard-host: '0.0.0.0'
       block: 'true'
+      num-cpus: '4'
+      memory: '8589934592'  # 8GB in bytes
     template:
       spec:
         containers:
         - name: ray-head
           image: rayproject/ray:2.47.1-py311
+          resources:
+            requests:
+              cpu: '4'
+              memory: '8Gi'
+            limits:
+              cpu: '4'
+              memory: '8Gi'
           ports:
           - containerPort: 6379
             name: gcs
@@ -29,6 +38,16 @@ spec:
             value: "1"
           - name: RAY_PROMETHEUS_METRICS_EXPORT_PORT
             value: "8080"
+          - name: PYTHONPATH
+            value: "/fast/ray-pip-cache/lib/python3.11/site-packages"
+          volumeMounts:
+          - name: fast-cache
+            mountPath: /fast
+        volumes:
+        - name: fast-cache
+          hostPath:
+            path: /fast
+            type: Directory
   workerGroupSpecs:
   - groupName: gpu-workers
     replicas: 1
@@ -36,12 +55,24 @@ spec:
     maxReplicas: 4
     rayStartParams:
       block: 'true'
+      num-cpus: '4'
+      num-gpus: '1'
+      memory: '17179869184'  # 16GB in bytes
     template:
       spec:
         runtimeClassName: nvidia
         containers:
         - name: ray-worker
           image: rayproject/ray:2.47.1-py311-gpu
+          resources:
+            requests:
+              cpu: '4'
+              memory: '16Gi'
+              nvidia.com/gpu: '1'
+            limits:
+              cpu: '4'
+              memory: '16Gi'
+              nvidia.com/gpu: '1'
           env:
           - name: RAY_DISABLE_IMPORT_WARNING
             value: "1"
@@ -51,10 +82,18 @@ spec:
             value: "compute,utility"
           - name: RAY_PROMETHEUS_METRICS_EXPORT_PORT
             value: "8080"
+          - name: PYTHONPATH
+            value: "/fast/ray-pip-cache/lib/python3.11/site-packages"
           volumeMounts:
           - name: shared-mem
             mountPath: /dev/shm
+          - name: fast-cache
+            mountPath: /fast
         volumes:
         - name: shared-mem
           emptyDir:
             medium: Memory
+        - name: fast-cache
+          hostPath:
+            path: /fast
+            type: Directory

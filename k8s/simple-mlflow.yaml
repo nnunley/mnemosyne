@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: simple-mlflow
+  namespace: mlflow
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: simple-mlflow
+  template:
+    metadata:
+      labels:
+        app: simple-mlflow
+    spec:
+      containers:
+      - name: mlflow
+        image: python:3.11-slim
+        ports:
+        - containerPort: 5000
+        env:
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        command:
+        - /bin/bash
+        - -c
+        - |
+          echo "🚀 Starting Simple MLflow Server"
+          pip install --no-cache-dir mlflow==2.16.0 psycopg2-binary==2.9.9
+          echo "✅ Dependencies installed"
+          
+          export MLFLOW_BACKEND_STORE_URI="postgresql://mlflow_user:mlflow_password@postgres-cluster-rw.infrastructure.svc.cluster.local:5432/mlflow_db"
+          export MLFLOW_DEFAULT_ARTIFACT_ROOT="file:///tmp/mlflow-artifacts"
+          
+          echo "🎯 Starting MLflow server on port 5000"
+          mlflow server \
+            --backend-store-uri "$MLFLOW_BACKEND_STORE_URI" \
+            --default-artifact-root "$MLFLOW_DEFAULT_ARTIFACT_ROOT" \
+            --host 0.0.0.0 \
+            --port 5000 \
+            --serve-artifacts
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "0.5"
+          limits:
+            memory: "1Gi"
+            cpu: "1"
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 5000
+          initialDelaySeconds: 60
+          periodSeconds: 10
+          timeoutSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 5000
+          initialDelaySeconds: 120
+          periodSeconds: 30
+          timeoutSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: simple-mlflow-service
+  namespace: mlflow
+spec:
+  type: NodePort
+  ports:
+  - port: 5000
+    targetPort: 5000
+    nodePort: 30500
+  selector:
+    app: simple-mlflow

@@ -1,0 +1,175 @@
+# Integrated Training Pipeline Configuration
+# Full infrastructure integration: MLflow, Prometheus, ArgoCD, Ray Tune
+
+# Model configurations
+sedd_config:
+  vocab_size: 50257
+  hidden_size: 768
+  num_layers: 12
+  num_heads: 12
+  max_position_embeddings: 2048
+
+neurosymbolic_config:
+  integration_mode: "adaptive"  # parallel, serial, adaptive
+  reasoning_injection_layers: [4, 8, 11]  # Strategic layer placement
+  use_reasoning_timesteps: true
+  reasoning_schedule: "inverse_sqrt"  # more reasoning at early steps
+  adaptive_reasoning: true
+
+memory_config:
+  memory_capacity: 1500000  # 1.5M tokens (realistic target)
+  use_hierarchical_memory: true
+  use_advanced_compression: true
+  enable_test_time_learning: true
+
+mercury_config:
+  target_speed: 200  # Realistic 200 tokens/sec (vs 1000 ideal)
+  use_mla_compression: true
+  use_speculative_decoding: true
+  use_cuda_graphs: true
+
+ttrl_config:
+  ensemble_size: 3
+  voting_method: "confidence_weighted"
+  target_improvement: 2.11  # 211% improvement
+  adaptation_steps: 100
+
+# Training settings
+batch_size: 8
+learning_rate: 5e-5
+num_epochs: 3
+max_steps: 5000  # Increased for production training
+warmup_steps: 500
+
+# Temperature scheduling (SEDD requirement: 0.8-1.0)
+initial_temperature: 1.0
+final_temperature: 0.8
+temperature_schedule: "cosine"  # cosine, linear, adaptive
+
+# Integration settings
+integration_mode: "adaptive"  # parallel, serial, adaptive
+reasoning_capabilities:
+  - "latent_reasoning"
+  - "symbolic_computation" 
+  - "chain_of_thought"
+  - "concept_learning"
+enable_memory: true
+enable_mercury_optimization: true
+enable_ttrl: true
+
+# Performance targets (from papers)
+target_perplexity_reduction: 0.5  # 50% (25-75% range)
+target_loss_reduction: 0.886  # 88.6% from neurosymbolic paper
+target_problem_solving_ratio: 15.4  # 15.4× from neurosymbolic paper
+target_tokens_per_sec: 200  # Mercury realistic target
+target_context_length: 1500000  # 1.5M tokens (Titans/Mnemosyne)
+target_ttrl_improvement: 2.11  # 211% from TTRL paper
+
+# Hardware settings
+distributed: false  # Enable via --distributed flag
+num_gpus: 1
+mixed_precision: true
+gradient_checkpointing: true
+
+# Data settings
+dataset_name: "exercism"
+max_sequence_length: 1024
+data_workers: 4
+
+# Checkpointing
+save_steps: 500  # More frequent saves
+checkpoint_dir: "checkpoints/integrated"
+use_seaweedfs: true
+
+# Monitoring and Infrastructure Integration
+log_steps: 50  # More frequent logging
+eval_steps: 250  # More frequent evaluation
+track_memory_usage: true
+track_generation_speed: true
+
+# MLflow Configuration
+mlflow_experiment_name: "integrated-training-production"
+mlflow_tracking_uri: "http://<gpu-host>:30500"  # Kubernetes MLflow
+auto_log_parameters: true
+auto_log_metrics: true
+
+# Prometheus Configuration  
+prometheus_gateway: "<gpu-host>:30090"  # Kubernetes Prometheus
+prometheus_job_name: "integrated-training"
+export_metrics_interval: 30  # seconds
+
+# ArgoCD GitOps
+argocd_app_name: "diffusion-model-training"
+auto_deploy_checkpoints: false  # Enable for production
+
+# Hyperparameter Optimization (Ray Tune)
+hyperopt_enabled: false  # Enable via --hyperopt flag
+hyperopt_config:
+  # Parameter search spaces
+  learning_rate:
+    type: "loguniform"
+    lower: 1e-5
+    upper: 1e-3
+  batch_size:
+    type: "choice" 
+    values: [4, 8, 16]
+  temperature_schedule:
+    type: "choice"
+    values: ["cosine", "linear", "adaptive"]
+  integration_mode:
+    type: "choice"
+    values: ["parallel", "serial", "adaptive"]
+  
+  # Optimization settings
+  num_samples: 10  # Number of hyperparameter combinations
+  max_epochs_per_trial: 1  # Early stopping per trial
+  metric: "perplexity"
+  mode: "min"
+
+# Production Deployment Settings
+production:
+  model_registry_name: "integrated-diffusion-model"
+  staging_threshold:
+    perplexity_reduction: 0.25  # Minimum 25% improvement
+    generation_speed: 100  # Minimum 100 tokens/sec
+    memory_efficiency: 0.8  # Maximum 80% memory usage
+  
+  monitoring:
+    alert_thresholds:
+      perplexity_increase: 0.1  # 10% degradation
+      memory_usage: 0.9  # 90% memory usage
+      latency_p99: 100  # 100ms P99 latency
+      error_rate: 0.01  # 1% error rate
+
+# Infrastructure Health Checks
+health_checks:
+  mlflow_connection_timeout: 10  # seconds
+  prometheus_export_timeout: 5   # seconds
+  seaweedfs_upload_timeout: 30   # seconds
+  ray_cluster_heartbeat: 60      # seconds
+
+# Experiment Metadata
+experiment:
+  name: "Integrated AI Pipeline v1.0"
+  description: "Complete integration of SEDD, Neurosymbolic, Mercury, TTRL, and Mnemosyne with full infrastructure stack"
+  papers_implemented:
+    - "Mercury: Ultra-Fast Language Models Based on Diffusion"
+    - "Discrete Diffusion Modeling by Estimating the Ratios of the Data Distribution"
+    - "Improving Rule-based Reasoning in LLMs using Neurosymbolic Representations"  
+    - "Titans: Learning to Memorize at Test Time"
+    - "Test-Time Reinforcement Learning"
+    - "ByteDance Pre-trained Model Averaging"
+    - "SmolLM3 Multi-Stage Training"
+  
+  expected_outcomes:
+    perplexity_reduction: "25-75%"
+    generation_speed: "100-500 tokens/sec"
+    context_length: "500K-1.5M tokens"
+    reasoning_improvement: "15.4x problem solving"
+    ttrl_performance: "211% improvement"
+    
+  success_criteria:
+    - "4/5 paper targets achieved"
+    - "Production-ready model deployment"
+    - "Full monitoring stack operational"
+    - "Automated GitOps deployment ready"

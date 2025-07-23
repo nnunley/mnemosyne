@@ -1,0 +1,40 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: rayjob-1b-tokens-simple
+  namespace: ray-cluster
+spec:
+  clusterSelector:
+    ray.io/cluster: sedd-ray-cluster
+  
+  entrypoint: |
+    echo "" | base64 -d > /tmp/train_1b.py &&     chmod +x /tmp/train_1b.py &&     python /tmp/train_1b.py
+  
+  runtimeEnvYAML: |
+    pip:
+      - torch==2.1.0
+      - transformers==4.35.0
+      - mlflow==2.8.0
+      - numpy
+      - scipy
+      - tqdm
+      - pyyaml
+      - prometheus-client
+      - datasets
+      - accelerate
+      - einops
+    env_vars:
+      PYTHONPATH: "/fast/diffusion_model:/home/ray"
+      MLFLOW_TRACKING_URI: "http://mlflow-server.mlflow.svc.cluster.local:5000"
+      MLFLOW_S3_ENDPOINT_URL: "http://seaweedfs-s3.seaweedfs.svc.cluster.local:8333"
+      MLFLOW_EXPERIMENT_NAME: "1B-tokens-ttrl-poc"
+      MLFLOW_RUN_NAME: "1B_tokens_run"
+      AWS_ACCESS_KEY_ID: "any"
+      AWS_SECRET_ACCESS_KEY: "any"
+      PYTORCH_CUDA_ALLOC_CONF: "max_split_size_mb:512"
+      CUDA_VISIBLE_DEVICES: "0"
+  
+  submissionMode: K8sJobMode
+  activeDeadlineSeconds: 604800
+  ttlSecondsAfterFinished: 7200
+  backoffLimit: 2

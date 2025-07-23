@@ -1,0 +1,17 @@
+apiVersion: v2
+name: clean-training
+description: Clean End-to-End Training Pipeline for Diffusion Model
+type: application
+version: 1.0.0
+appVersion: "1.2.0"
+keywords:
+  - diffusion-model
+  - training
+  - machine-learning
+  - ray
+  - mlflow
+maintainers:
+  - name: AI Training Team
+home: https://github.com/your-org/diffusion-model
+sources:
+  - https://github.com/your-org/diffusion-model

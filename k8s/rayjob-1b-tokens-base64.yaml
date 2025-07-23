@@ -1,0 +1,40 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: rayjob-1b-tokens-base64
+  namespace: ray-cluster
+spec:
+  clusterSelector:
+    ray.io/cluster: sedd-ray-cluster
+  
+  entrypoint: |
+    echo "IyEvdXNyL2Jpbi9lbnYgcHl0aG9uMwppbXBvcnQgb3MKaW1wb3J0IHN5cwppbXBvcnQgc3VicHJvY2VzcwoKcHJpbnQoIvCfmoAgMUIgVG9rZW4gVHJhaW5pbmcgd2l0aCBUVFJMIC0gUHJvZHVjdGlvbiBQb0MiKQpwcmludCgiPT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PSIpCnByaW50KCLwn5OKIENvbmZpZ3VyYXRpb246IikKcHJpbnQoIiAgLSBUb3RhbCB0b2tlbnM6IDEgYmlsbGlvbiIpCnByaW50KCIgIC0gMTAgc3RhZ2VzIHdpdGggcHJvZ3Jlc3NpdmUgZGlmZmljdWx0eSIpCnByaW50KCIgIC0gVFRSTCBldmFsdWF0aW9uIGF0IHN0YWdlcyA1LCA4LCAxMCIpCnByaW50KCIgIC0gVGFyZ2V0IGltcHJvdmVtZW50OiAyLjExeCIpCnByaW50KCIgIC0gRXN0aW1hdGVkIHRpbWU6IH42IGRheXMiKQpwcmludCgiIikKCiMgU2V0IGVudmlyb25tZW50Cm9zLmVudmlyb25bJ1RSQUlOSU5HX0NPTkZJRyddID0gJzFCX3Rva2Vuc193aXRoX3R0cmwnCm9zLmVudmlyb25bJ1RPVEFMX1RPS0VOUyddID0gJzEwMDAwMDAwMDAnCm9zLmVudmlyb25bJ0VOQUJMRV9UVFJMJ10gPSAndHJ1ZScKb3MuZW52aXJvblsnVFRSTF9TVEFHRVMnXSA9ICc1LDgsMTAnCgojIENoYW5nZSB0byBjb3JyZWN0IGRpcmVjdG9yeQpvcy5jaGRpcignL2Zhc3QvZGlmZnVzaW9uX21vZGVsJykKCiMgUnVuIHRoZSB0cmFpbmluZyB3aXRoIG1vZGlmaWVkIHBhcmFtZXRlcnMKY21kID0gWwogICAgJ3B5dGhvbicsICdzY3JpcHRzL3RyYWluX2NsZWFuX2VuZF90b19lbmRfc3RhZ2VzXzFfMTAucHknLAogICAgJy0tYmF0Y2hlcy1wZXItc3RhZ2UnLCAnODAwJywKICAgICctLWJhdGNoLXNpemUnLCAnMTYnLAogICAgJy0tZ3JhZGllbnQtYWNjdW11bGF0aW9uJywgJzE2JwpdCgpwcmludCgi8J+OryBTdGFydGluZyB0cmFpbmluZyB3aXRoIGNvbW1hbmQ6IikKcHJpbnQoIiAiLmpvaW4oY21kKSkKCiMgRXhlY3V0ZQpzdWJwcm9jZXNzLnJ1bihjbWQpCg==" | base64 -d > /tmp/train_1b.py &&     chmod +x /tmp/train_1b.py &&     python /tmp/train_1b.py
+  
+  runtimeEnvYAML: |
+    pip:
+      - torch==2.1.0
+      - transformers==4.35.0
+      - mlflow==2.8.0
+      - numpy
+      - scipy
+      - tqdm
+      - pyyaml
+      - prometheus-client
+      - datasets
+      - accelerate
+      - einops
+    env_vars:
+      PYTHONPATH: "/fast/diffusion_model:/home/ray"
+      MLFLOW_TRACKING_URI: "http://mlflow-server.mlflow.svc.cluster.local:5000"
+      MLFLOW_S3_ENDPOINT_URL: "http://seaweedfs-s3.seaweedfs.svc.cluster.local:8333"
+      MLFLOW_EXPERIMENT_NAME: "1B-tokens-ttrl-poc"
+      MLFLOW_RUN_NAME: "1B_tokens_run"
+      AWS_ACCESS_KEY_ID: "any"
+      AWS_SECRET_ACCESS_KEY: "any"
+      PYTORCH_CUDA_ALLOC_CONF: "max_split_size_mb:512"
+      CUDA_VISIBLE_DEVICES: "0"
+  
+  submissionMode: K8sJobMode
+  activeDeadlineSeconds: 604800
+  ttlSecondsAfterFinished: 7200
+  backoffLimit: 2

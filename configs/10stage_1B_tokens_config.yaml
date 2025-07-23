@@ -1,0 +1,229 @@
+# 1B Token Configuration for 10-Stage Training PoC
+# ================================================
+# Optimized for single GPU with 1 billion tokens target
+
+# Model configuration
+model:
+  vocab_size: 50257
+  hidden_size: 768
+  num_layers: 12
+  num_heads: 12
+  max_length: 1024  # Balanced for memory
+
+# Training parameters
+training:
+  learning_rate: 5.0e-4
+  batch_size: 16  # Balanced for single GPU
+  gradient_accumulation_steps: 16  # Higher accumulation for larger effective batch
+  effective_batch_size: 256  # 16 × 16
+  max_grad_norm: 1.0
+  weight_decay: 0.01
+  warmup_steps: 2000
+  
+  # Mixed precision for faster training
+  mixed_precision: true
+  fp16: true
+  
+# Stage progression for 1B tokens
+stage_config:
+  # Calculate batches needed for 1B tokens
+  # 1B tokens / 10 stages = 100M tokens per stage
+  # 100M tokens / 512 avg tokens per sample = ~195K samples per stage
+  # 195K samples / 256 batch size = ~762 batches per stage
+  
+  batches_per_stage: 800  # Round up for safety
+  evaluation_frequency: 50
+  save_frequency: 100
+  
+  # Progressive difficulty - more batches in later stages
+  stage_specific_batches:
+    stage_1: 600   # Warm-up stage
+    stage_2: 700
+    stage_3: 800
+    stage_4: 800
+    stage_5: 900
+    stage_6: 900
+    stage_7: 1000
+    stage_8: 1000
+    stage_9: 1100
+    stage_10: 1200  # Most complex stage
+  
+  # Total: 9000 batches × 256 effective batch × 512 avg tokens ≈ 1.18B tokens
+
+# Progressive sequence lengths (optimized for memory and learning)
+sequence_progression:
+  stage_1: 256   # Start small
+  stage_2: 384
+  stage_3: 512
+  stage_4: 512
+  stage_5: 640
+  stage_6: 640
+  stage_7: 768
+  stage_8: 768
+  stage_9: 896
+  stage_10: 1024  # Full context
+
+# Data configuration - streaming to handle 1B tokens
+data:
+  use_streaming: true
+  buffer_size: 10000
+  
+  # High-quality datasets
+  datasets:
+    # Stage 1-3: High-quality web text
+    early_stages:
+      - name: "HuggingFaceFW/fineweb-edu"
+        weight: 0.6
+      - name: "wikipedia"
+        weight: 0.4
+    
+    # Stage 4-6: Add code
+    mid_stages:
+      - name: "HuggingFaceFW/fineweb-edu"
+        weight: 0.4
+      - name: "bigcode/the-stack-v2"
+        weight: 0.4
+        languages: ["python", "javascript", "java", "cpp"]
+      - name: "wikipedia"
+        weight: 0.2
+    
+    # Stage 7-10: Diverse high-quality mix
+    late_stages:
+      - name: "HuggingFaceFW/fineweb-edu"
+        weight: 0.3
+      - name: "bigcode/the-stack-v2"
+        weight: 0.3
+      - name: "wikipedia"
+        weight: 0.2
+      - name: "arxiv"
+        weight: 0.1
+      - name: "gutenberg"
+        weight: 0.1
+
+# Perplexity monitoring
+perplexity:
+  window_size: 20  # Larger window for stability
+  patience: 10     # More patience with 1B tokens
+  threshold_percent: 15.0
+  
+  # Stage-specific targets
+  target_perplexities:
+    stage_1: 80.0
+    stage_2: 60.0
+    stage_3: 45.0
+    stage_4: 35.0
+    stage_5: 28.0
+    stage_6: 23.0
+    stage_7: 19.0
+    stage_8: 16.0
+    stage_9: 14.0
+    stage_10: 12.0  # Target: GPT-2 level
+
+# ByteDance PMA configuration
+pma:
+  enabled: true
+  ema_decay: 0.999
+  checkpoint_interval: 100
+  checkpoint_dir: "/fast/pma_checkpoints_1B"
+  
+  # Adaptive PMA for different stages
+  stage_specific_decay:
+    early: 0.995   # Stages 1-3: Faster adaptation
+    mid: 0.999     # Stages 4-7: Standard
+    late: 0.9995   # Stages 8-10: Slow, careful updates
+  
+  # Model merging at stage boundaries
+  merge_at_stage_end: true
+  merge_top_k: 3  # Merge top 3 checkpoints
+
+# Memory optimization for single GPU
+memory:
+  gradient_checkpointing: true
+  activation_checkpointing: true
+  empty_cache_frequency: 50
+  max_memory_gb: 22  # Leave 2GB headroom on 24GB GPU
+  
+  # Dynamic batch size adjustment
+  reduce_batch_on_oom: true
+  min_batch_size: 8
+
+# Infrastructure
+infrastructure:
+  mlflow_uri: "http://<gpu-host>:30500"
+  experiment_name: "10stage-1B-tokens-poc"
+  use_ray: true
+  num_workers: 1  # Single GPU
+  
+  # Monitoring
+  log_every_n_steps: 10
+  profile_memory: true
+  track_gpu_stats: true
+
+# Optimization tricks for single GPU
+optimization:
+  # Efficient attention
+  use_flash_attention_2: true
+  use_xformers: false  # Disable if not installed
+  
+  # Data loading
+  num_dataloader_workers: 4
+  pin_memory: true
+  prefetch_factor: 2
+  
+  # Compilation (PyTorch 2.0+)
+  compile_model: true
+  compile_mode: "reduce-overhead"
+
+# Time estimates
+time_estimates:
+  # With optimizations on single GPU (RTX 4070 Ti/3090)
+  ms_per_token: 0.5  # With flash attention
+  tokens_per_second: 2000
+  hours_total: 140  # ~6 days
+  
+  # Breakdown
+  stage_1: 8.3    # hours
+  stage_2: 9.7
+  stage_3: 11.1
+  stage_4: 11.1
+  stage_5: 15.6
+  stage_6: 15.6
+  stage_7: 17.3
+  stage_8: 17.3
+  stage_9: 19.1
+  stage_10: 20.8
+
+# Checkpointing strategy
+checkpointing:
+  save_every_n_steps: 100
+  save_every_n_hours: 2
+  keep_last_n_checkpoints: 5
+  keep_best_n_checkpoints: 10
+  
+  # S3 backup to SeaweedFS
+  backup_to_s3: true
+  s3_bucket: "diffusion-checkpoints"
+  s3_prefix: "1B-poc"
+
+# Recovery and fault tolerance
+recovery:
+  auto_resume: true
+  max_retries: 3
+  retry_on_oom: true
+  
+  # Heartbeat monitoring
+  heartbeat_interval: 60  # seconds
+  dead_job_timeout: 600   # 10 minutes
+
+# Validation during training
+validation:
+  # Run benchmarks every N stages
+  benchmark_stages: [3, 6, 10]
+  benchmarks:
+    - humaneval
+    - mbpp
+    - gsm8k
+  
+  # Quick validation
+  quick_eval_samples: 100
+  full_eval_samples: 1000

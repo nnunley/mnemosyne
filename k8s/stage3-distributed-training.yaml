@@ -1,0 +1,68 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: stage3-distributed-training
+  namespace: ray-cluster
+  labels:
+    app: sedd-mercury
+    experiment: stage3-distributed-training
+    stage: "3"
+spec:
+  template:
+    spec:
+      serviceAccountName: default
+      restartPolicy: Never
+      volumes:
+      - name: training-script
+        configMap:
+          name: stage3-training-script
+      - name: fast-cache
+        hostPath:
+          path: /fast
+          type: Directory
+      containers:
+      - name: stage3-trainer
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: ["sh", "-c"]
+        args:
+        - |
+          echo "🚀 STAGE 3: DISTRIBUTED RAY TRAINING"
+          echo "=" * 70
+          
+          # Wait for Ray cluster to be ready
+          echo "Waiting for Ray cluster..."
+          sleep 30
+          
+          # Install dependencies
+          echo "Installing dependencies..."
+          pip install -q torch==2.0.1 numpy==1.24.3 psutil
+          
+          # Copy training script
+          cp /scripts/stage3_training.py /tmp/stage3_training.py
+          
+          # Submit job to Ray cluster
+          echo "Submitting job to Ray cluster..."
+          ray job submit \
+            --address ray://ray-head-service.ray-cluster.svc.cluster.local:10001 \
+            --working-dir /tmp \
+            --runtime-env-json '{"pip": ["torch==2.0.1", "numpy==1.24.3", "psutil"]}' \
+            -- python stage3_training.py
+        env:
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        - name: RAY_ADDRESS
+          value: "ray://ray-head-service.ray-cluster.svc.cluster.local:10001"
+        volumeMounts:
+        - name: training-script
+          mountPath: /scripts
+        - name: fast-cache
+          mountPath: /fast
+        resources:
+          requests:
+            memory: "1Gi"
+            cpu: "0.5"
+          limits:
+            memory: "2Gi"
+            cpu: "1"
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 3600

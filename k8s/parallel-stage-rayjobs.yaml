@@ -1,0 +1,83 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: parallel-experiments-config
+  namespace: ray-cluster
+data:
+  experiments.json: |
+    [
+      {
+        "name": "stage-1-threshold-10",
+        "stage": 1,
+        "threshold": 10,
+        "gpu": 1,
+        "priority": 1
+      },
+      {
+        "name": "stage-1-threshold-20", 
+        "stage": 1,
+        "threshold": 20,
+        "gpu": 1,
+        "priority": 1
+      },
+      {
+        "name": "stage-4-mercury-test",
+        "stage": 4,
+        "threshold": 15,
+        "gpu": 1,
+        "priority": 2
+      },
+      {
+        "name": "stage-7-perplexity-fix",
+        "stage": 7,
+        "threshold": 12,
+        "gpu": 1,
+        "priority": 3
+      }
+    ]
+
+---
+# Submit each experiment as a separate RayJob
+apiVersion: ray.io/v1alpha1
+kind: RayJob
+metadata:
+  name: stage-1-threshold-10
+  namespace: ray-cluster
+  labels:
+    experiment: parallel-stages
+    stage: "1"
+    threshold: "10"
+spec:
+  clusterSelector:
+    ray.io/cluster: sedd-ray-cluster
+  
+  # Each job gets exactly 1 GPU
+  rayClusterSpec:
+    workerGroupSpecs:
+    - groupName: single-gpu-worker
+      replicas: 1
+      minReplicas: 0
+      maxReplicas: 1
+      rayStartParams:
+        resources: '{"GPU": 1}'
+  
+  submissionMode: "K8sJobMode"
+  shutdownAfterJobFinishes: false
+  
+  entrypoint: |
+    python /scripts/train_clean_end_to_end_stages_1_10.py \
+      --start-stage 1 \
+      --end-stage 1 \
+      --perplexity-threshold 10 \
+      --num-gpus 1 \
+      --experiment-name "stage-1-threshold-10"
+  
+  runtimeEnvYAML: |
+    env_vars:
+      CUDA_VISIBLE_DEVICES: "0"
+      MLFLOW_TRACKING_URI: "http://<gpu-host>:30500"
+      MLFLOW_EXPERIMENT_NAME: "stage-1-threshold-10"
+
+---
+# Repeat for each experiment...
+# Or use the Python submitter for dynamic generation

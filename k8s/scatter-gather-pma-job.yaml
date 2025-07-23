@@ -1,0 +1,107 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: scatter-gather-pma-training
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      serviceAccountName: sedd-ray-cluster-ray-operator-serviceaccount
+      containers:
+      - name: ray-client
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: ["python"]
+        args: 
+        - "-c"
+        - |
+          import ray
+          import sys
+          import os
+          import subprocess
+          import time
+          
+          # Install dependencies
+          print("Installing dependencies...")
+          subprocess.run([sys.executable, "-m", "pip", "install", "-q",
+                         "torch", "transformers", "mlflow", "numpy", "psutil"])
+          
+          # Connect to Ray cluster
+          print("Connecting to Ray cluster...")
+          ray.init(address='ray://ray-head-service.ray-cluster.svc.cluster.local:10001')
+          print(f"Connected! Nodes: {len(ray.nodes())}")
+          
+          # Submit the scatter/gather job
+          @ray.remote
+          def run_scatter_gather_training():
+              # Import here after dependencies are installed
+              import sys
+              sys.path.append('/app/scripts')
+              
+              from scatter_gather_pma import ScatterGatherConfig, ScatterGatherOrchestrator
+              
+              config = ScatterGatherConfig(
+                  num_workers=4,
+                  steps_per_checkpoint=25,
+                  num_generations=12,  # 300 total steps
+                  gpu_per_worker=0.5,  # Use both GPUs
+                  mlflow_uri="http://mlflow-server.mlflow.svc.cluster.local:5000",
+                  experiment_name="scatter-gather-pma-production"
+              )
+              
+              print("Starting scatter/gather PMA training...")
+              orchestrator = ScatterGatherOrchestrator(config)
+              results = orchestrator.train()
+              
+              print(f"\n🎉 Training Complete!")
+              print(f"Final perplexity: {results['final_perplexity']:.2f}")
+              print(f"Total time: {results['total_time']:.1f}s")
+              print(f"Worker efficiency: {results['worker_efficiency']:.1%}")
+              
+              return results
+          
+          # Run the training
+          print("Submitting scatter/gather job to Ray cluster...")
+          start_time = time.time()
+          
+          try:
+              result = ray.get(run_scatter_gather_training.remote())
+              print(f"\n✅ Job completed successfully in {time.time() - start_time:.1f}s")
+              print(f"Results: {result}")
+          except Exception as e:
+              print(f"\n❌ Job failed: {e}")
+              raise
+          
+          ray.shutdown()
+          
+        volumeMounts:
+        - name: scripts
+          mountPath: /app/scripts
+        resources:
+          requests:
+            memory: "2Gi"
+            cpu: "1"
+          limits:
+            memory: "4Gi"
+            cpu: "2"
+      volumes:
+      - name: scripts
+        configMap:
+          name: scatter-gather-scripts
+      restartPolicy: Never
+  backoffLimit: 1
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: scatter-gather-scripts
+  namespace: ray-cluster
+data:
+  scatter_gather_pma.py: |
+    # The full scatter_gather_pma.py content would go here
+    # For brevity, using a placeholder - in real deployment, 
+    # include the full file content or mount from a volume
+    
+  focused_roadmap_implementation.py: |
+    # The focused_roadmap_implementation.py content for model definition
+    # Would include FocusedModel and RealisticTokenizer classes

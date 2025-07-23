@@ -1,0 +1,222 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: parallel-10stage-experiments
+  namespace: ray-cluster
+spec:
+  parallelism: 2  # Run 2 experiments in parallel
+  completions: 2  # Total experiments to complete
+  template:
+    metadata:
+      labels:
+        app: parallel-10stage-experiments
+        experiment: full-suite
+    spec:
+      restartPolicy: Never
+      
+      # Each pod gets its own GPU
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchExpressions:
+              - key: app
+                operator: In
+                values:
+                - parallel-10stage-experiments
+            topologyKey: kubernetes.io/hostname
+      
+      containers:
+      - name: experiment
+        image: rayproject/ray:2.47.1-py311-gpu
+        
+        # Use index-based configuration
+        env:
+        - name: JOB_COMPLETION_INDEX
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.annotations['batch.kubernetes.io/job-completion-index']
+        
+        # Experiment-specific configuration for 10-stage runs
+        - name: EXPERIMENT_CONFIG
+          value: |
+            experiments:
+              "0":
+                name: "10stage_pma_thresh15"
+                script: "scripts/train_clean_end_to_end_stages_1_10.py"
+                overrides:
+                  perplexity_threshold: "15.0"
+                  pma_enabled: "true"
+                  experiment_name: "10stage_pma_thresh15"
+                  batches_per_stage: "500"
+              "1":
+                name: "10stage_pma_thresh20"
+                script: "scripts/train_clean_end_to_end_stages_1_10.py"
+                overrides:
+                  perplexity_threshold: "20.0"
+                  pma_enabled: "true"
+                  experiment_name: "10stage_pma_thresh20"
+                  batches_per_stage: "500"
+        
+        # MLflow configuration
+        - name: MLFLOW_TRACKING_URI
+          value: "http://mlflow-server.mlflow.svc.cluster.local:5000"
+        - name: MLFLOW_S3_ENDPOINT_URL
+          value: "http://seaweedfs-s3.seaweedfs.svc.cluster.local:8333"
+        - name: AWS_ACCESS_KEY_ID
+          value: "any"
+        - name: AWS_SECRET_ACCESS_KEY
+          value: "any"
+        
+        # Memory management
+        - name: PYTORCH_CUDA_ALLOC_CONF
+          value: "max_split_size_mb:512"
+        
+        # ByteDance PMA settings
+        - name: PMA_ENABLED
+          value: "true"
+        - name: PMA_CHECKPOINT_DIR
+          value: "/tmp/pma_checkpoints"
+        
+        command:
+        - /bin/bash
+        - -c
+        - |
+          set -e
+          
+          # Install dependencies
+          echo "📦 Installing dependencies..."
+          pip install torch transformers mlflow numpy tqdm pyyaml
+          
+          # Clone repo (or mount via volume)
+          echo "📂 Setting up code..."
+          cd /workspace
+          git clone https://github.com/yourusername/diffusion_model.git || true
+          cd diffusion_model
+          
+          # Get experiment config based on job index
+          INDEX=${JOB_COMPLETION_INDEX:-0}
+          echo "🎯 Running 10-stage experiment index: $INDEX"
+          
+          # Parse experiment config
+          EXPERIMENT_NAME=$(echo "$EXPERIMENT_CONFIG" | python3 -c "
+          import yaml, sys, os
+          config = yaml.safe_load(sys.stdin.read())
+          idx = os.environ.get('JOB_COMPLETION_INDEX', '0')
+          exp = config['experiments'][idx]
+          print(exp['name'])
+          ")
+          
+          SCRIPT_PATH=$(echo "$EXPERIMENT_CONFIG" | python3 -c "
+          import yaml, sys, os
+          config = yaml.safe_load(sys.stdin.read())
+          idx = os.environ.get('JOB_COMPLETION_INDEX', '0')
+          exp = config['experiments'][idx]
+          print(exp['script'])
+          ")
+          
+          # Set environment overrides
+          eval $(echo "$EXPERIMENT_CONFIG" | python3 -c "
+          import yaml, sys, os
+          config = yaml.safe_load(sys.stdin.read())
+          idx = os.environ.get('JOB_COMPLETION_INDEX', '0')
+          exp = config['experiments'][idx]
+          for k, v in exp.get('overrides', {}).items():
+              print(f'export {k.upper()}=\"{v}\"')
+          ")
+          
+          # Set MLflow run name
+          export MLFLOW_RUN_NAME="${EXPERIMENT_NAME}_gpu${INDEX}"
+          
+          # Run the 10-stage training
+          echo "🚀 Starting 10-stage experiment: $EXPERIMENT_NAME"
+          echo "   Script: $SCRIPT_PATH"
+          echo "   Perplexity threshold: $PERPLEXITY_THRESHOLD"
+          echo "   PMA enabled: $PMA_ENABLED"
+          echo "   Batches per stage: $BATCHES_PER_STAGE"
+          
+          python $SCRIPT_PATH
+          
+          echo "✅ 10-stage experiment completed: $EXPERIMENT_NAME"
+        
+        resources:
+          requests:
+            memory: "48Gi"  # More memory for 10 stages
+            cpu: "8"
+            nvidia.com/gpu: "1"
+          limits:
+            memory: "48Gi"
+            cpu: "8"
+            nvidia.com/gpu: "1"
+        
+        volumeMounts:
+        - name: dshm
+          mountPath: /dev/shm
+        - name: workspace
+          mountPath: /workspace
+        - name: pma-checkpoints
+          mountPath: /tmp/pma_checkpoints
+      
+      volumes:
+      - name: dshm
+        emptyDir:
+          medium: Memory
+          sizeLimit: 24Gi  # Larger shared memory
+      - name: workspace
+        emptyDir: {}
+      - name: pma-checkpoints
+        emptyDir: {}
+
+---
+# ConfigMap for more complex 10-stage experiments
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: parallel-10stage-config
+  namespace: ray-cluster
+data:
+  experiments.yaml: |
+    # Full 10-Stage Experiment Variations
+    experiments:
+      - name: "10stage_baseline"
+        gpu_id: 0
+        script: "scripts/train_clean_end_to_end_stages_1_10.py"
+        config_overrides:
+          pma_enabled: false
+          perplexity_threshold: 15.0
+          batches_per_stage: 500
+          experiment_name: "10stage_baseline_no_pma"
+      
+      - name: "10stage_pma_standard"
+        gpu_id: 1
+        script: "scripts/train_clean_end_to_end_stages_1_10.py"
+        config_overrides:
+          pma_enabled: true
+          pma_ema_decay: 0.9999
+          pma_checkpoint_interval: 100
+          perplexity_threshold: 15.0
+          batches_per_stage: 500
+          experiment_name: "10stage_pma_standard"
+      
+      - name: "10stage_pma_aggressive"
+        gpu_id: 2
+        script: "scripts/train_clean_end_to_end_stages_1_10.py"
+        config_overrides:
+          pma_enabled: true
+          pma_ema_decay: 0.999
+          pma_checkpoint_interval: 50
+          perplexity_threshold: 20.0
+          batches_per_stage: 500
+          experiment_name: "10stage_pma_aggressive"
+      
+      - name: "10stage_pma_bytescale"
+        gpu_id: 3
+        script: "scripts/train_clean_end_to_end_stages_1_10.py"
+        config_overrides:
+          pma_enabled: true
+          pma_ema_decay: 0.9999
+          bytescale_enabled: true
+          sequence_aware_partitioning: true
+          perplexity_threshold: 15.0
+          batches_per_stage: 500
+          experiment_name: "10stage_pma_bytescale"

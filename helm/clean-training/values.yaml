@@ -1,0 +1,75 @@
+# Default values for clean-training
+# This is a YAML-formatted file.
+
+image:
+  repository: rayproject/ray
+  tag: 2.47.1-py311-gpu
+  pullPolicy: IfNotPresent
+
+training:
+  # Perplexity monitoring configuration
+  perplexityMonitoring:
+    enabled: true
+    windowSize: 10
+    patience: 5
+    thresholdPercent: 15.0  # Percentage increase to trigger exit
+  
+  # Model configuration
+  model:
+    vocabSize: 50257
+    hiddenSize: 768
+    numLayers: 12
+    numHeads: 12
+    maxLength: 1024
+  
+  # Training parameters
+  batchSize: 8
+  batchesPerStage: 500
+  learningRate: 0.0005
+  weightDecay: 0.01
+  gradientAccumulationSteps: 4
+  maxGradNorm: 1.0
+  
+  # Infrastructure
+  mlflow:
+    uri: "http://<gpu-host>:30500"
+    experimentName: "clean-end-to-end-stages-1-10"
+  
+  ray:
+    enabled: true
+    address: "ray://sedd-ray-cluster-head.ray-cluster.svc.cluster.local:10001"
+  
+  # Script path
+  scriptPath: "/home/user/development/diffusion_model/scripts"
+
+resources:
+  requests:
+    memory: "16Gi"
+    cpu: "4"
+    nvidia.com/gpu: "1"
+  limits:
+    memory: "64Gi"
+    cpu: "8"
+    nvidia.com/gpu: "2"
+
+nodeSelector:
+  kubernetes.io/hostname: "ndn-master"
+
+tolerations:
+- key: "nvidia.com/gpu"
+  operator: "Exists"
+  effect: "NoSchedule"
+
+volumes:
+  fastCache:
+    hostPath: "/fast"
+  
+service:
+  enabled: true
+  type: ClusterIP
+  port: 8080
+
+job:
+  backoffLimit: 1
+  ttlSecondsAfterFinished: 7200
+  restartPolicy: Never

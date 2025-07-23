@@ -1,0 +1,222 @@
+# 1B Token Configuration with MoE and TTRL
+# =========================================
+# Includes Mixture of Experts in Stage 8 as per the 10-stage plan
+
+# Model configuration with MoE
+model:
+  vocab_size: 50257
+  hidden_size: 768
+  num_layers: 12
+  num_heads: 12
+  max_length: 1024
+  
+  # MoE configuration (activated in Stage 8)
+  moe:
+    enabled_from_stage: 8
+    num_experts: 8  # 8 experts
+    expert_capacity: 128  # Tokens per expert
+    num_experts_per_token: 2  # Top-2 routing
+    
+    # MoE layers (replace every 3rd transformer layer with MoE)
+    moe_layers: [2, 5, 8, 11]  # 4 MoE layers out of 12
+    
+    # Routing configuration
+    router_type: "top_k"  # top_k or switch
+    router_temperature: 1.0
+    router_noise: 0.1  # Jitter for load balancing
+    
+    # Load balancing
+    load_balancing_loss_weight: 0.01
+    expert_dropout: 0.1
+
+# Training parameters for 1B tokens
+training:
+  learning_rate: 5.0e-4
+  batch_size: 16
+  gradient_accumulation_steps: 16
+  effective_batch_size: 256
+  max_grad_norm: 1.0
+  weight_decay: 0.01
+  warmup_steps: 2000
+  mixed_precision: true
+
+# Stage-specific configurations
+stage_configs:
+  # Stage 1-7: Build foundation
+  stage_1:
+    name: "Synthetic Data Preconditioning"
+    batches: 600
+    features: ["basic_transformer"]
+    
+  stage_2:
+    name: "Real Data Training"
+    batches: 700
+    features: ["basic_transformer", "real_data"]
+    
+  stage_3:
+    name: "Distributed Training"
+    batches: 800
+    features: ["basic_transformer", "real_data", "distributed"]
+    
+  stage_4:
+    name: "Mercury Generation"
+    batches: 800
+    features: ["basic_transformer", "real_data", "distributed", "mercury_optimization"]
+    
+  stage_5:
+    name: "TTRL Production Validation"
+    batches: 900
+    features: ["basic_transformer", "real_data", "distributed", "mercury_optimization", "ttrl_eval"]
+    run_benchmarks: true
+    
+  stage_6:
+    name: "Titans Memory Efficient"
+    batches: 900
+    features: ["basic_transformer", "real_data", "distributed", "mercury_optimization", "memory_efficient"]
+    
+  stage_7:
+    name: "Perplexity Fix"
+    batches: 1000
+    features: ["basic_transformer", "real_data", "distributed", "mercury_optimization", "memory_efficient", "perplexity_optimization"]
+    
+  stage_8:
+    name: "Titans MoE Integration"
+    batches: 1000
+    features: ["moe_transformer", "real_data", "distributed", "mercury_optimization", "memory_efficient", "perplexity_optimization"]
+    run_benchmarks: true
+    special_config:
+      activate_moe: true
+      moe_warmup_steps: 100
+      
+  stage_9:
+    name: "LLaDA Titans Bidirectional"
+    batches: 1100
+    features: ["moe_transformer", "real_data", "distributed", "mercury_optimization", "memory_efficient", "perplexity_optimization", "bidirectional_attention"]
+    
+  stage_10:
+    name: "Safe Overfitting Prevention"
+    batches: 1200
+    features: ["moe_transformer", "real_data", "distributed", "mercury_optimization", "memory_efficient", "perplexity_optimization", "bidirectional_attention", "overfitting_prevention"]
+    run_benchmarks: true
+
+# TTRL Configuration
+ttrl:
+  enabled: true
+  adaptation_steps: 100
+  adaptation_lr: 1e-5
+  ensemble_size: 3
+  voting_method: "confidence_weighted"
+  
+  # MoE-aware TTRL
+  moe_adaptation:
+    adapt_router: true  # Also adapt the expert routing
+    expert_specific_adaptation: true  # Each expert can adapt differently
+    router_lr_multiplier: 0.5  # Router adapts more slowly
+  
+  benchmark_configs:
+    humaneval:
+      adaptation_steps: 150
+      use_execution_feedback: true
+      reward_type: "execution_based"
+      # MoE: Route code problems to code-specialized experts
+      prefer_expert_ids: [0, 1, 2]  # First 3 experts for code
+    
+    mbpp:
+      adaptation_steps: 100
+      use_execution_feedback: true
+      reward_type: "test_case_pass_rate"
+      prefer_expert_ids: [0, 1, 2]
+    
+    gsm8k:
+      adaptation_steps: 50
+      use_chain_of_thought: true
+      reward_type: "answer_correctness"
+      prefer_expert_ids: [3, 4]  # Math experts
+    
+    mmlu:
+      adaptation_steps: 30
+      use_few_shot: true
+      reward_type: "multiple_choice_accuracy"
+      prefer_expert_ids: [5, 6, 7]  # Knowledge experts
+
+# MoE-specific training details
+moe_training:
+  # Gradual MoE activation in Stage 8
+  warmup_strategy: "linear"  # linear, cosine, or step
+  warmup_steps: 100
+  
+  # Expert specialization encouragement
+  specialization_loss_weight: 0.001
+  entropy_regularization: 0.01  # Encourage diverse routing
+  
+  # Load balancing
+  auxiliary_loss_weight: 0.01
+  capacity_factor: 1.25  # 25% overhead for load balancing
+  
+  # Memory optimization for MoE
+  expert_parallel: false  # Sequential processing to save memory
+  gradient_checkpointing_experts: true
+
+# Expected improvements with MoE
+expected_metrics:
+  # After Stage 7 (before MoE)
+  stage_7:
+    perplexity: 18.0
+    humaneval_base: 0.12
+    mbpp_base: 0.18
+    gsm8k_base: 0.08
+  
+  # After Stage 8 (with MoE)
+  stage_8:
+    perplexity: 15.0  # Better with expert specialization
+    humaneval_base: 0.15
+    mbpp_base: 0.22
+    gsm8k_base: 0.10
+    
+  # After Stage 10 (final)
+  stage_10:
+    perplexity: 12.0
+    humaneval_base: 0.18
+    mbpp_base: 0.25
+    gsm8k_base: 0.12
+    
+  # With TTRL (2.11x improvement)
+  stage_10_ttrl:
+    humaneval_ttrl: 0.38  # 18% × 2.11
+    mbpp_ttrl: 0.53      # 25% × 2.11
+    gsm8k_ttrl: 0.25     # 12% × 2.11
+
+# Memory requirements with MoE
+memory:
+  # MoE increases memory usage
+  base_model_gb: 3.5  # 768d × 12 layers
+  moe_overhead_gb: 2.5  # 8 experts × 4 layers
+  total_model_gb: 6.0
+  
+  # Optimization strategies
+  gradient_checkpointing: true
+  mixed_precision: true
+  expert_offloading: false  # Keep all experts on GPU
+  
+# Infrastructure
+infrastructure:
+  mlflow_uri: "http://<gpu-host>:30500"
+  experiment_name: "1B-tokens-moe-ttrl-poc"
+  
+  # Monitoring
+  track_moe_metrics: true
+  moe_metrics:
+    - "expert_usage_distribution"
+    - "routing_entropy"
+    - "load_balancing_loss"
+    - "per_expert_performance"
+
+# Time estimates with MoE
+time_estimates:
+  # MoE adds ~20% overhead due to routing and multiple experts
+  base_hours_per_stage: [8.3, 9.7, 11.1, 11.1, 15.6, 15.6, 17.3, 20.8, 22.9, 25.0]
+  total_hours: 157  # ~6.5 days
+  
+  # MoE-specific overhead
+  moe_routing_overhead: 0.15  # 15% for routing computation
+  moe_expert_overhead: 0.05   # 5% for expert switching

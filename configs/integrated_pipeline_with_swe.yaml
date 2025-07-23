@@ -1,0 +1,129 @@
+# Integrated Pipeline Configuration with SWE-bench Validation
+# ==========================================================
+
+# Model configurations
+sedd_config:
+  vocab_size: 50257
+  hidden_size: 768
+  num_layers: 12
+  num_heads: 12
+  max_position_embeddings: 2048
+  hidden_dropout_prob: 0.1
+  attention_dropout_prob: 0.1
+
+neurosymbolic_config:
+  integration_mode: "adaptive"
+  reasoning_injection_layers: [4, 8, 11]
+  use_reasoning_timesteps: true
+  reasoning_schedule: "inverse_sqrt"
+  adaptive_reasoning: true
+
+memory_config:
+  memory_capacity: 500000  # 500K tokens
+  use_hierarchical_memory: true
+  use_advanced_compression: true
+  enable_test_time_learning: true
+
+mercury_config:
+  target_speed: 100  # tokens/sec
+  use_mla_compression: true
+  use_speculative_decoding: true
+  use_cuda_graphs: true
+
+ttrl_config:
+  ensemble_size: 3
+  voting_method: "confidence_weighted"
+  target_improvement: 2.11
+  adaptation_steps: 100
+
+# Training settings
+batch_size: 8
+learning_rate: 5.0e-5
+num_epochs: 3
+max_steps: 10000
+warmup_steps: 1000
+
+# Temperature scheduling
+initial_temperature: 1.0
+final_temperature: 0.8
+temperature_schedule: "cosine"
+
+# Integration settings
+integration_mode: "adaptive"
+reasoning_capabilities:
+  - "latent_reasoning"
+  - "symbolic_computation"
+  - "chain_of_thought"
+  - "concept_learning"
+enable_memory: true
+enable_mercury_optimization: true
+enable_ttrl: true
+
+# Performance targets (from papers)
+target_perplexity_reduction: 0.5      # 50% (25-75% range)
+target_loss_reduction: 0.886          # 88.6% from neurosymbolic
+target_problem_solving_ratio: 15.4    # 15.4× from neurosymbolic
+target_tokens_per_sec: 100            # Mercury target
+target_context_length: 500000         # 500K tokens
+target_ttrl_improvement: 2.11         # 211% from TTRL
+
+# Hardware settings
+distributed: false
+num_gpus: 1
+mixed_precision: true
+gradient_checkpointing: true
+
+# Data settings
+dataset_name: "exercism"
+max_sequence_length: 1024
+data_workers: 4
+
+# Checkpointing
+save_steps: 1000
+checkpoint_dir: "checkpoints/integrated"
+use_seaweedfs: true
+
+# Monitoring
+log_steps: 100
+eval_steps: 500
+track_memory_usage: true
+track_generation_speed: true
+
+# MLflow configuration
+mlflow_experiment_name: "integrated-training-swe-bench"
+mlflow_tracking_uri: "http://<gpu-host>:30500"
+auto_log_parameters: true
+auto_log_metrics: true
+
+# Prometheus configuration
+prometheus_gateway: "<gpu-host>:30090"
+prometheus_job_name: "integrated-training"
+export_metrics_interval: 30
+
+# ArgoCD GitOps
+argocd_app_name: "diffusion-model-training"
+auto_deploy_checkpoints: false
+
+# SWE-bench validation settings
+enable_swe_bench_validation: true
+swe_bench_tasks_per_eval: 5      # Evaluate 5 tasks per validation
+swe_bench_eval_frequency: 5       # Run every 5th evaluation (every 2500 steps)
+
+# Hyperparameter optimization
+hyperopt_enabled: false
+hyperopt_config:
+  learning_rate: 
+    type: "loguniform"
+    min: 1.0e-5
+    max: 1.0e-3
+  batch_size:
+    type: "choice"
+    values: [4, 8, 16]
+  temperature_schedule:
+    type: "choice"
+    values: ["cosine", "linear", "adaptive"]
+  integration_mode:
+    type: "choice"
+    values: ["parallel", "serial", "adaptive"]
+  num_samples: 10
+  max_epochs_per_trial: 1

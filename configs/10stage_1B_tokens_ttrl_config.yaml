@@ -1,0 +1,232 @@
+# 1B Token Configuration with TTRL and Benchmark Integration
+# ==========================================================
+# Includes Test-Time Reinforcement Learning for 2.11x improvement
+
+# Model configuration
+model:
+  vocab_size: 50257
+  hidden_size: 768
+  num_layers: 12
+  num_heads: 12
+  max_length: 1024
+
+# Training parameters
+training:
+  learning_rate: 5.0e-4
+  batch_size: 16
+  gradient_accumulation_steps: 16
+  effective_batch_size: 256
+  max_grad_norm: 1.0
+  weight_decay: 0.01
+  warmup_steps: 2000
+  mixed_precision: true
+
+# TTRL Configuration (Test-Time Reinforcement Learning)
+ttrl:
+  enabled: true
+  # TTRL happens during inference/benchmarking
+  adaptation_steps: 100  # Fine-tune for 100 steps per problem
+  adaptation_lr: 1e-5    # Lower LR for test-time adaptation
+  
+  # Ensemble configuration
+  ensemble_size: 3
+  voting_method: "confidence_weighted"
+  
+  # Benchmark-specific adaptation
+  benchmark_configs:
+    humaneval:
+      adaptation_steps: 150  # More steps for code
+      use_execution_feedback: true
+      reward_type: "execution_based"
+    
+    mbpp:
+      adaptation_steps: 100
+      use_execution_feedback: true
+      reward_type: "test_case_pass_rate"
+    
+    gsm8k:
+      adaptation_steps: 50   # Math is more straightforward
+      use_chain_of_thought: true
+      reward_type: "answer_correctness"
+    
+    mmlu:
+      adaptation_steps: 30   # Quick adaptation for knowledge
+      use_few_shot: true
+      reward_type: "multiple_choice_accuracy"
+    
+    swe_bench:
+      adaptation_steps: 200  # Complex software engineering
+      use_execution_feedback: true
+      use_repository_context: true
+      reward_type: "test_suite_pass_rate"
+
+# Stage progression for 1B tokens with TTRL checkpoints
+stage_config:
+  batches_per_stage: 800
+  
+  # TTRL evaluation points
+  ttrl_evaluation_stages: [5, 8, 10]  # Run TTRL benchmarks at these stages
+  
+  stage_specific_batches:
+    stage_1: 600
+    stage_2: 700
+    stage_3: 800
+    stage_4: 800
+    stage_5: 900   # First TTRL evaluation
+    stage_6: 900
+    stage_7: 1000
+    stage_8: 1000  # Second TTRL evaluation
+    stage_9: 1100
+    stage_10: 1200 # Final TTRL evaluation
+
+# Benchmark validation with TTRL
+validation:
+  # Regular validation (without TTRL)
+  quick_eval_frequency: 100  # Every 100 batches
+  quick_eval_samples: 50
+  
+  # Full benchmark validation with TTRL
+  benchmark_stages: [5, 8, 10]
+  
+  # Benchmark configuration
+  benchmarks:
+    - name: "humaneval"
+      enabled: true
+      num_problems: 10  # Start small for PoC
+      with_ttrl: true
+      expected_improvement: 2.5x  # Based on paper
+    
+    - name: "mbpp"
+      enabled: true
+      num_problems: 20
+      with_ttrl: true
+      expected_improvement: 2.2x
+    
+    - name: "gsm8k"
+      enabled: true
+      num_problems: 20
+      with_ttrl: true
+      expected_improvement: 1.8x
+    
+    - name: "mmlu"
+      enabled: true
+      num_questions: 50
+      with_ttrl: true
+      expected_improvement: 1.5x
+    
+    - name: "swe_bench"
+      enabled: false  # Optional - very compute intensive
+      num_tasks: 5
+      with_ttrl: true
+      expected_improvement: 3.0x
+
+# Memory optimization with TTRL
+memory:
+  gradient_checkpointing: true
+  
+  # TTRL memory management
+  ttrl_memory:
+    cache_adaptation_steps: true
+    reuse_computation_graph: true
+    max_adaptation_batch_size: 4  # Smaller batches during TTRL
+  
+  # Dynamic adjustment
+  reduce_batch_on_oom: true
+  min_batch_size: 8
+
+# Performance tracking
+metrics:
+  track_base_performance: true  # Performance without TTRL
+  track_ttrl_performance: true   # Performance with TTRL
+  track_improvement_ratio: true  # Track the multiplier
+  
+  # Expected targets (from TTRL paper)
+  target_improvements:
+    overall: 2.11x
+    humaneval: 2.5x
+    mbpp: 2.2x
+    gsm8k: 1.8x
+
+# Infrastructure with TTRL support
+infrastructure:
+  mlflow_uri: "http://<gpu-host>:30500"
+  experiment_name: "10stage-1B-tokens-ttrl-poc"
+  
+  # Track both base and TTRL metrics
+  mlflow_tags:
+    - "1b_tokens"
+    - "ttrl_enabled"
+    - "10_stages"
+    - "bytedance_pma"
+  
+  # Separate tracking for TTRL runs
+  track_ttrl_separately: true
+  ttrl_experiment_suffix: "_ttrl_adaptation"
+
+# TTRL-specific optimizations
+ttrl_optimization:
+  # Efficient adaptation
+  use_lora_adaptation: true  # Use LoRA for parameter-efficient TTRL
+  lora_rank: 8
+  lora_alpha: 16
+  
+  # Caching for faster adaptation
+  cache_problem_embeddings: true
+  cache_size: 1000
+  
+  # Parallel TTRL for multiple problems
+  parallel_adaptations: 4  # Run 4 TTRL adaptations in parallel
+
+# Time estimates with TTRL
+time_estimates:
+  # Base training
+  base_training_hours: 140  # ~6 days
+  
+  # TTRL evaluation overhead
+  ttrl_eval_hours_per_stage: 2  # Additional time for TTRL benchmarks
+  total_ttrl_hours: 6  # 3 stages × 2 hours
+  
+  # Total time
+  total_hours: 146  # ~6.1 days
+
+# Results tracking
+results:
+  save_format: "json"
+  include_metrics:
+    - "base_accuracy"
+    - "ttrl_accuracy"
+    - "improvement_ratio"
+    - "adaptation_steps"
+    - "adaptation_time"
+  
+  # Comparison plots
+  generate_plots: true
+  plot_types:
+    - "base_vs_ttrl_performance"
+    - "improvement_by_benchmark"
+    - "adaptation_curves"
+    - "stage_progression"
+
+# Special handling for code benchmarks
+code_benchmarks:
+  # HumanEval and MBPP
+  use_execution_environment: true
+  timeout_per_problem: 10  # seconds
+  
+  # Code-specific TTRL rewards
+  reward_components:
+    - "syntax_validity": 0.2
+    - "test_pass_rate": 0.5
+    - "execution_success": 0.3
+
+# Early stopping with TTRL consideration
+early_stopping:
+  enabled: true
+  
+  # Don't stop if TTRL is showing good improvements
+  consider_ttrl_improvement: true
+  min_ttrl_improvement: 1.5x  # Continue if TTRL gives >1.5x boost
+  
+  # Regular criteria
+  patience_stages: 2
+  min_delta: 0.01

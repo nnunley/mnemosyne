@@ -80,7 +80,7 @@ def main():
                 targets = input_ids[:, 1:].contiguous()
                 logits = output[:, :-1, :].contiguous()
                 loss = nn.functional.cross_entropy(
-                    logits.view(-1, logits.size(-1)), targets.view(-1)
+                    logits.reshape(-1, logits.size(-1)), targets.reshape(-1)
                 )
 
             # Calculate perplexity

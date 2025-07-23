@@ -26,6 +26,14 @@ from src.models.diffusion import NoiseSchedule
 from src.models.sedd_losses import ConcreteScoreNetwork
 from src.models.sedd_sampling import SEDDSampler
 
+try:
+    from .pma_handler import ByteDancePMAHandler, PMAConfig
+    from .perplexity_monitor import PerplexityMonitor, PerplexityMonitorConfig
+    PMA_AVAILABLE = True
+except ImportError:
+    PMA_AVAILABLE = False
+    logger.warning("PMA handler and perplexity monitor not available")
+
 logger = logging.getLogger(__name__)
 
 
@@ -72,6 +80,10 @@ class SEDDTrainer:
         self.strategy = strategy
         self.config = config
         self.logger = logging.getLogger(__name__)
+        
+        # Initialize handlers
+        self.pma_handler = None
+        self.perplexity_monitor = None
 
     def train(self) -> Dict[str, Any]:
         """Main training loop."""
@@ -119,6 +131,20 @@ class SEDDTrainer:
 
         # Create model
         model = self.strategy.create_model(self.config, device)
+        
+        # Initialize PMA handler if enabled
+        if PMA_AVAILABLE:
+            pma_config = self._create_pma_config()
+            if pma_config.enabled:
+                self.pma_handler = ByteDancePMAHandler(pma_config, model, device)
+                self.logger.info("✅ ByteDance PMA handler initialized")
+        
+        # Initialize perplexity monitor if enabled
+        if PMA_AVAILABLE:
+            perplexity_config = self._create_perplexity_config()
+            if perplexity_config.enabled:
+                self.perplexity_monitor = PerplexityMonitor(perplexity_config)
+                self.logger.info("✅ Perplexity monitor initialized")
 
         # Initialize discrete forward process with transition matrix
         from src.models.discrete_diffusion import DiscreteForwardProcess, UniformTransitionMatrix
@@ -274,6 +300,35 @@ class SEDDTrainer:
                         optimizer.step()
 
                     optimizer.zero_grad()
+                    
+                    # Update PMA handler
+                    pma_metrics = {}
+                    if self.pma_handler:
+                        current_lr = optimizer.param_groups[0]['lr']
+                        
+                        # Check for LR override from PMA
+                        lr_override = self.pma_handler.get_lr_override()
+                        if lr_override is not None:
+                            # Apply constant LR period
+                            for param_group in optimizer.param_groups:
+                                param_group['lr'] = lr_override
+                            current_lr = lr_override
+                        
+                        # Step PMA handler
+                        pma_metrics = self.pma_handler.step(loss.item(), current_lr)
+                    
+                    # Update perplexity monitor
+                    perplexity_metrics = {}
+                    early_exit = False
+                    if self.perplexity_monitor:
+                        perplexity_metrics = self.perplexity_monitor.update(loss.item())
+                        
+                        # Check for early exit
+                        if perplexity_metrics.get("perplexity/should_exit", False):
+                            reason = perplexity_metrics.get("perplexity/exit_reason", "unknown")
+                            self.logger.warning(f"🛑 Early exit triggered: {reason}")
+                            early_exit = True
+                    
                     scheduler.step()
                     global_step += 1
 
@@ -348,6 +403,14 @@ class SEDDTrainer:
                                     "sedd_vocab_coverage": sedd_metrics.vocabulary_coverage,
                                 }
                             )
+                        
+                        # Add PMA metrics if available
+                        if pma_metrics:
+                            metrics.update(pma_metrics)
+                        
+                        # Add perplexity metrics if available
+                        if perplexity_metrics:
+                            metrics.update(perplexity_metrics)
 
                         # Report metrics via strategy
                         self.strategy.report_metrics(metrics, global_step)
@@ -379,22 +442,47 @@ class SEDDTrainer:
                             )
 
                     # Check if done
-                    if global_step >= self.config.training.max_steps:
-                        self.logger.info(f"Reached maximum steps!")
+                    if global_step >= self.config.training.max_steps or early_exit:
+                        if early_exit:
+                            self.logger.info(f"Training stopped due to early exit")
+                        else:
+                            self.logger.info(f"Reached maximum steps!")
                         break
 
-                if global_step >= self.config.training.max_steps:
+                if global_step >= self.config.training.max_steps or early_exit:
                     break
 
-            if global_step >= self.config.training.max_steps:
+            if global_step >= self.config.training.max_steps or early_exit:
                 break
 
         self.logger.info(f"✅ Training complete!")
+        
+        # Get best checkpoint from PMA if available
+        best_checkpoint_path = None
+        if self.pma_handler:
+            best_checkpoint_path = self.pma_handler.get_best_checkpoint()
+            if best_checkpoint_path:
+                self.logger.info(f"📦 Best PMA checkpoint: {best_checkpoint_path}")
+        
+        # Get perplexity summary
+        perplexity_summary = {}
+        if self.perplexity_monitor:
+            perplexity_summary = self.perplexity_monitor.get_summary()
+            if perplexity_summary:
+                self.logger.info(f"📊 Best perplexity: {perplexity_summary.get('best_perplexity', 'N/A'):.2f}")
+                self.logger.info(f"📊 Final perplexity: {perplexity_summary.get('final_perplexity', 'N/A'):.2f}")
+        
+        # Cleanup
+        if self.pma_handler:
+            self.pma_handler.cleanup()
 
         return {
             "final_loss": loss.item() if "loss" in locals() else None,
             "total_steps": global_step,
             "total_epochs": epoch,
+            "best_checkpoint": best_checkpoint_path,
+            "perplexity_summary": perplexity_summary,
+            "early_exit": early_exit,
         }
 
     def _evaluate_sampling(
@@ -536,3 +624,66 @@ class SEDDTrainer:
             self.logger.warning(f"Evaluation failed: {e}")
         finally:
             model.train()
+    
+    def _create_pma_config(self) -> "PMAConfig":
+        """Create PMA configuration from training config."""
+        # Default config
+        config_dict = {
+            "enabled": True,
+            "ema_decay": 0.9999,
+            "checkpoint_interval": 100,
+            "bytescale_enabled": True,
+        }
+        
+        # Check if PMA is configured in training config
+        if hasattr(self.config, 'training') and hasattr(self.config.training, 'pma'):
+            pma_settings = self.config.training.pma
+            if isinstance(pma_settings, dict):
+                config_dict.update(pma_settings)
+            else:
+                # Handle object-style config
+                for key in ['enabled', 'ema_decay', 'checkpoint_interval', 'bytescale_enabled']:
+                    if hasattr(pma_settings, key):
+                        config_dict[key] = getattr(pma_settings, key)
+        
+        # Override with environment variables if present
+        if os.environ.get('PMA_ENABLED'):
+            config_dict['enabled'] = os.environ.get('PMA_ENABLED', '').lower() == 'true'
+        if os.environ.get('PMA_CHECKPOINT_DIR'):
+            config_dict['checkpoint_dir'] = os.environ.get('PMA_CHECKPOINT_DIR')
+        
+        # Create config object
+        from .pma_handler import PMAConfig
+        return PMAConfig(**config_dict)
+    
+    def _create_perplexity_config(self) -> "PerplexityMonitorConfig":
+        """Create perplexity monitor configuration from training config."""
+        # Default config
+        config_dict = {
+            "enabled": True,
+            "window_size": 10,
+            "patience": 5,
+            "threshold_percent": 15.0,
+            "enable_early_exit": True,
+        }
+        
+        # Check if perplexity monitoring is configured
+        if hasattr(self.config, 'training') and hasattr(self.config.training, 'perplexity_monitor'):
+            perplexity_settings = self.config.training.perplexity_monitor
+            if isinstance(perplexity_settings, dict):
+                config_dict.update(perplexity_settings)
+            else:
+                # Handle object-style config
+                for key in ['enabled', 'window_size', 'patience', 'threshold_percent', 'enable_early_exit']:
+                    if hasattr(perplexity_settings, key):
+                        config_dict[key] = getattr(perplexity_settings, key)
+        
+        # Override with environment variables
+        if os.environ.get('PERPLEXITY_MONITOR_ENABLED'):
+            config_dict['enabled'] = os.environ.get('PERPLEXITY_MONITOR_ENABLED', '').lower() == 'true'
+        if os.environ.get('PERPLEXITY_THRESHOLD'):
+            config_dict['threshold_percent'] = float(os.environ.get('PERPLEXITY_THRESHOLD', '15.0'))
+        
+        # Create config object
+        from .perplexity_monitor import PerplexityMonitorConfig
+        return PerplexityMonitorConfig(**config_dict)

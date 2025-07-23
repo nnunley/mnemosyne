@@ -1,0 +1,51 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: rayjob-embedding-experiment
+  namespace: ray-cluster
+spec:
+  # Submit to existing Ray cluster
+  clusterSelector:
+    ray.io/cluster: sedd-ray-cluster
+  
+  # Ray job configuration
+  entrypoint: |
+    cd /fast/diffusion_model && \
+    python scripts/experiment_enhanced_embeddings.py \
+      --config configs/enhanced_embeddings_experiment.yaml \
+      --output-dir results/embeddings_$(date +%Y%m%d_%H%M%S)
+  
+  # Runtime environment with all required dependencies
+  runtimeEnvYAML: |
+    pip:
+      - torch==2.1.0
+      - transformers==4.35.0
+      - mlflow==2.8.0
+      - numpy
+      - scipy
+      - tqdm
+      - pyyaml
+      - prometheus-client
+      - datasets
+    env_vars:
+      PYTHONPATH: "/fast/diffusion_model"
+      MLFLOW_TRACKING_URI: "http://mlflow-server.mlflow.svc.cluster.local:5000"
+      MLFLOW_S3_ENDPOINT_URL: "http://seaweedfs-s3.seaweedfs.svc.cluster.local:8333"
+      MLFLOW_EXPERIMENT_NAME: "sedd-enhanced-embeddings"
+      AWS_ACCESS_KEY_ID: "any"
+      AWS_SECRET_ACCESS_KEY: "any"
+      PYTORCH_CUDA_ALLOC_CONF: "max_split_size_mb:512"
+      TOKENIZERS_PARALLELISM: "false"
+      CUDA_VISIBLE_DEVICES: "0"
+  
+  # Submission mode
+  submissionMode: K8sJobMode
+  
+  # Set job timeout (4 hours for experiment)
+  activeDeadlineSeconds: 14400
+  
+  # TTL after finished
+  ttlSecondsAfterFinished: 3600
+  
+  # No retries
+  backoffLimit: 0

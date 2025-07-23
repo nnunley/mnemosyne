@@ -1,0 +1,129 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: rayjob-1b-tokens-ttrl
+  namespace: ray-cluster
+spec:
+  # Submit to existing Ray cluster
+  clusterSelector:
+    ray.io/cluster: sedd-ray-cluster
+  
+  # Stop the current small job and run the 1B token version
+  entrypoint: |
+    echo "🚀 1B Token Training with TTRL - Production PoC"
+    echo "=============================================="
+    echo "📊 Configuration:"
+    echo "  - Total tokens: 1 billion"
+    echo "  - 10 stages with progressive difficulty"
+    echo "  - TTRL evaluation at stages 5, 8, 10"
+    echo "  - Target improvement: 2.11x"
+    echo "  - Estimated time: ~6 days"
+    echo ""
+    
+    # First, let's stop any existing training
+    echo "🛑 Checking for existing jobs..."
+    ray job list
+    
+    # Copy necessary files
+    echo "📁 Setting up training environment..."
+    cd /fast/diffusion_model
+    
+    # Copy the new configs if not present
+    if [ ! -f "configs/10stage_1B_tokens_ttrl_config.yaml" ]; then
+        echo "⚠️  Config file missing, creating default..."
+        mkdir -p configs
+        cat > configs/10stage_1B_tokens_ttrl_config.yaml << 'EOF'
+# Embedded config for 1B tokens with TTRL
+# (This is a backup - should be copied from host)
+model:
+  vocab_size: 50257
+  hidden_size: 768
+  num_layers: 12
+  num_heads: 12
+  max_length: 1024
+
+training:
+  batch_size: 16
+  gradient_accumulation_steps: 16
+  effective_batch_size: 256
+  learning_rate: 5.0e-4
+
+stage_config:
+  batches_per_stage: 800
+  ttrl_evaluation_stages: [5, 8, 10]
+
+ttrl:
+  enabled: true
+  adaptation_steps: 100
+  ensemble_size: 3
+EOF
+    fi
+    
+    # Run the enhanced 10-stage training with 1B tokens
+    echo ""
+    echo "🎯 Starting 1B token training with TTRL..."
+    echo "  Using existing script with updated config"
+    
+    # Set environment for 1B tokens
+    export TRAINING_CONFIG="1B_tokens_with_ttrl"
+    export TOTAL_TOKENS="1000000000"
+    export ENABLE_TTRL="true"
+    export TTRL_STAGES="5,8,10"
+    
+    # Modify the training config in the existing script
+    python scripts/train_clean_end_to_end_stages_1_10.py \
+      --config configs/10stage_1B_tokens_ttrl_config.yaml \
+      --total-tokens 1000000000 \
+      --enable-ttrl \
+      --ttrl-stages 5,8,10 \
+      --batches-per-stage 800 \
+      --batch-size 16 \
+      --gradient-accumulation 16
+  
+  # Runtime environment with all dependencies
+  runtimeEnvYAML: |
+    pip:
+      - torch==2.1.0
+      - transformers==4.35.0
+      - mlflow==2.8.0
+      - numpy
+      - scipy
+      - tqdm
+      - pyyaml
+      - prometheus-client
+      - datasets
+      - accelerate
+      - einops
+      - wandb
+      - pytest  # For code execution in benchmarks
+    env_vars:
+      PYTHONPATH: "/fast/diffusion_model:/home/ray"
+      MLFLOW_TRACKING_URI: "http://mlflow-server.mlflow.svc.cluster.local:5000"
+      MLFLOW_S3_ENDPOINT_URL: "http://seaweedfs-s3.seaweedfs.svc.cluster.local:8333"
+      MLFLOW_EXPERIMENT_NAME: "1B-tokens-ttrl-poc"
+      MLFLOW_RUN_NAME: "1B_tokens_ttrl_run"
+      AWS_ACCESS_KEY_ID: "any"
+      AWS_SECRET_ACCESS_KEY: "any"
+      PYTORCH_CUDA_ALLOC_CONF: "max_split_size_mb:512"
+      CUDA_VISIBLE_DEVICES: "0"
+      RAY_DEDUP_LOGS: "0"
+      # 1B token specific
+      TOTAL_TRAINING_TOKENS: "1000000000"
+      ENABLE_TTRL_EVALUATION: "true"
+      TTRL_BENCHMARK_STAGES: "5,8,10"
+      TTRL_TARGET_IMPROVEMENT: "2.11"
+      # Memory optimization
+      PYTORCH_CUDA_ALLOC_CONF: "max_split_size_mb:128"
+      TOKENIZERS_PARALLELISM: "false"
+  
+  # Submission mode
+  submissionMode: K8sJobMode
+  
+  # Set job timeout (7 days for 1B tokens)
+  activeDeadlineSeconds: 604800
+  
+  # TTL after finished
+  ttlSecondsAfterFinished: 7200
+  
+  # Auto-retry on failure
+  backoffLimit: 2

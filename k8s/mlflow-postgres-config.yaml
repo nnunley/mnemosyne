@@ -1,0 +1,95 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: mlflow-postgres-secret
+  namespace: mlflow
+type: Opaque
+stringData:
+  username: mlflow
+  password: mlflow-secret-2025
+  database: mlflow
+  host: postgres-cluster-rw.infrastructure.svc.cluster.local
+  port: "5432"
+  # Connection string for MLflow
+  database-url: postgresql://mlflow:mlflow-secret-2025@postgres-cluster-rw.infrastructure.svc.cluster.local:5432/mlflow
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mlflow-server
+  namespace: mlflow
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mlflow-server
+  template:
+    metadata:
+      labels:
+        app: mlflow-server
+    spec:
+      containers:
+      - name: mlflow-server
+        image: python:3.11-slim
+        command: ["sh", "-c"]
+        args:
+        - |
+          pip install mlflow psycopg2-binary boto3
+          mlflow db upgrade $MLFLOW_BACKEND_STORE_URI
+          mlflow server \
+            --backend-store-uri $MLFLOW_BACKEND_STORE_URI \
+            --default-artifact-root s3://mlflow \
+            --host 0.0.0.0 \
+            --port 5000
+        env:
+        - name: MLFLOW_BACKEND_STORE_URI
+          valueFrom:
+            secretKeyRef:
+              name: mlflow-postgres-secret
+              key: database-url
+        - name: AWS_ACCESS_KEY_ID
+          value: "mlflow"
+        - name: AWS_SECRET_ACCESS_KEY
+          value: "mlflow123"
+        - name: MLFLOW_S3_ENDPOINT_URL
+          value: "http://seaweedfs-s3.seaweedfs.svc.cluster.local:8333"
+        - name: MLFLOW_S3_IGNORE_TLS
+          value: "true"
+        ports:
+        - containerPort: 5000
+          name: http
+        resources:
+          requests:
+            memory: "1Gi"
+            cpu: "500m"
+          limits:
+            memory: "2Gi"
+            cpu: "1"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 5000
+          initialDelaySeconds: 120
+          periodSeconds: 30
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 5000
+          initialDelaySeconds: 60
+          periodSeconds: 10
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mlflow-server
+  namespace: mlflow
+spec:
+  selector:
+    app: mlflow-server
+  ports:
+  - port: 5000
+    targetPort: 5000
+    nodePort: 30500
+  type: NodePort

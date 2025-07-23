@@ -1,0 +1,243 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mlflow-migration-script
+  namespace: mlflow
+data:
+  migrate.py: |
+    #!/usr/bin/env python3
+    import os
+    import sys
+    import subprocess
+    import sqlite3
+    
+    print("MLflow SQLite to PostgreSQL Migration Tool")
+    print("=" * 50)
+    
+    # Install required packages
+    print("Installing migration dependencies...")
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "psycopg2-binary==2.9.9", "mlflow==2.16.0", "numpy==1.26.4"])
+    
+    # Now import after installation
+    import psycopg2
+    from psycopg2.extras import RealDictCursor
+    
+    import mlflow
+    from mlflow.tracking._tracking_service.utils import _get_store
+    
+    # Configuration
+    SQLITE_PATH = "/tmp/mlflow.db"
+    POSTGRES_URI = os.environ.get("POSTGRES_URI", "postgresql://mlflow:mlflow-secret-2025@postgres-cluster-rw.infrastructure.svc.cluster.local:5432/mlflow")
+    
+    # Check if SQLite database exists
+    if not os.path.exists(SQLITE_PATH):
+        print(f"No SQLite database found at {SQLITE_PATH}")
+        print("Searching for MLflow databases...")
+        
+        # Search common locations
+        search_paths = [
+            "/mlflow/mlruns.db",
+            "/mlflow/mlflow.db",
+            "/data/mlflow.db",
+            "/app/mlflow.db",
+            "/root/mlflow.db",
+            "/tmp/mlflow.db"
+        ]
+        
+        for path in search_paths:
+            if os.path.exists(path):
+                SQLITE_PATH = path
+                print(f"Found SQLite database at: {path}")
+                break
+        else:
+            print("No SQLite database found. Starting fresh with PostgreSQL.")
+            sys.exit(0)
+    
+    print(f"\nMigrating from: {SQLITE_PATH}")
+    print(f"Migrating to: {POSTGRES_URI}")
+    
+    # Connect to databases
+    try:
+        sqlite_conn = sqlite3.connect(SQLITE_PATH)
+        sqlite_conn.row_factory = sqlite3.Row
+        sqlite_cursor = sqlite_conn.cursor()
+        
+        # Get database info
+        tables = sqlite_cursor.execute("SELECT name FROM sqlite_master WHERE type='table';").fetchall()
+        print(f"\nFound {len(tables)} tables in SQLite database:")
+        for table in tables:
+            count = sqlite_cursor.execute(f"SELECT COUNT(*) FROM {table['name']}").fetchone()[0]
+            print(f"  - {table['name']}: {count} rows")
+        
+        # Check if we have MLflow data
+        try:
+            experiments = sqlite_cursor.execute("SELECT COUNT(*) FROM experiments").fetchone()[0]
+            runs = sqlite_cursor.execute("SELECT COUNT(*) FROM runs").fetchone()[0]
+            print(f"\nMLflow data found:")
+            print(f"  - Experiments: {experiments}")
+            print(f"  - Runs: {runs}")
+            
+            if experiments == 0 and runs == 0:
+                print("\nNo MLflow data to migrate. Starting fresh.")
+                sys.exit(0)
+        except sqlite3.OperationalError:
+            print("\nNo MLflow tables found. Starting fresh.")
+            sys.exit(0)
+        
+        # Initialize PostgreSQL schema using MLflow
+        print("\nInitializing PostgreSQL schema...")
+        os.environ['MLFLOW_BACKEND_STORE_URI'] = POSTGRES_URI
+        subprocess.run([sys.executable, "-m", "mlflow", "db", "upgrade", POSTGRES_URI], check=True)
+        
+        # Connect to PostgreSQL
+        pg_conn = psycopg2.connect(POSTGRES_URI)
+        pg_cursor = pg_conn.cursor()
+        
+        # Disable foreign key checks temporarily
+        pg_cursor.execute("SET session_replication_role = 'replica';")
+        
+        # Migrate experiments
+        print("\nMigrating experiments...")
+        experiments = sqlite_cursor.execute("SELECT * FROM experiments").fetchall()
+        for exp in experiments:
+            columns = list(exp.keys())
+            values = [exp[col] for col in columns]
+            placeholders = ','.join(['%s'] * len(columns))
+            
+            # Delete existing if any
+            pg_cursor.execute(f"DELETE FROM experiments WHERE experiment_id = %s", (exp['experiment_id'],))
+            
+            # Insert new
+            query = f"INSERT INTO experiments ({','.join(columns)}) VALUES ({placeholders})"
+            pg_cursor.execute(query, values)
+        
+        print(f"  Migrated {len(experiments)} experiments")
+        
+        # Migrate runs
+        print("\nMigrating runs...")
+        runs = sqlite_cursor.execute("SELECT * FROM runs").fetchall()
+        for run in runs:
+            columns = list(run.keys())
+            values = [run[col] for col in columns]
+            placeholders = ','.join(['%s'] * len(columns))
+            
+            # Delete existing if any
+            pg_cursor.execute(f"DELETE FROM runs WHERE run_uuid = %s", (run['run_uuid'],))
+            
+            # Insert new
+            query = f"INSERT INTO runs ({','.join(columns)}) VALUES ({placeholders})"
+            pg_cursor.execute(query, values)
+        
+        print(f"  Migrated {len(runs)} runs")
+        
+        # Migrate metrics
+        print("\nMigrating metrics...")
+        metrics = sqlite_cursor.execute("SELECT * FROM metrics").fetchall()
+        for metric in metrics:
+            columns = list(metric.keys())
+            values = [metric[col] for col in columns]
+            placeholders = ','.join(['%s'] * len(columns))
+            
+            query = f"INSERT INTO metrics ({','.join(columns)}) VALUES ({placeholders}) ON CONFLICT DO NOTHING"
+            pg_cursor.execute(query, values)
+        
+        print(f"  Migrated {len(metrics)} metrics")
+        
+        # Migrate params
+        print("\nMigrating params...")
+        params = sqlite_cursor.execute("SELECT * FROM params").fetchall()
+        for param in params:
+            columns = list(param.keys())
+            values = [param[col] for col in columns]
+            placeholders = ','.join(['%s'] * len(columns))
+            
+            query = f"INSERT INTO params ({','.join(columns)}) VALUES ({placeholders}) ON CONFLICT DO NOTHING"
+            pg_cursor.execute(query, values)
+        
+        print(f"  Migrated {len(params)} params")
+        
+        # Migrate tags
+        print("\nMigrating tags...")
+        tags = sqlite_cursor.execute("SELECT * FROM tags").fetchall()
+        for tag in tags:
+            columns = list(tag.keys())
+            values = [tag[col] for col in columns]
+            placeholders = ','.join(['%s'] * len(columns))
+            
+            query = f"INSERT INTO tags ({','.join(columns)}) VALUES ({placeholders}) ON CONFLICT DO NOTHING"
+            pg_cursor.execute(query, values)
+        
+        print(f"  Migrated {len(tags)} tags")
+        
+        # Re-enable foreign key checks
+        pg_cursor.execute("SET session_replication_role = 'origin';")
+        
+        # Commit changes
+        pg_conn.commit()
+        
+        print("\n✅ Migration completed successfully!")
+        
+        # Verify migration
+        pg_cursor.execute("SELECT COUNT(*) FROM experiments")
+        pg_exp_count = pg_cursor.fetchone()[0]
+        pg_cursor.execute("SELECT COUNT(*) FROM runs")
+        pg_run_count = pg_cursor.fetchone()[0]
+        
+        print(f"\nPostgreSQL now contains:")
+        print(f"  - Experiments: {pg_exp_count}")
+        print(f"  - Runs: {pg_run_count}")
+        
+    except Exception as e:
+        print(f"\n❌ Migration failed: {e}")
+        import traceback
+        traceback.print_exc()
+        sys.exit(1)
+    finally:
+        if 'sqlite_conn' in locals():
+            sqlite_conn.close()
+        if 'pg_conn' in locals():
+            pg_conn.close()
+
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: mlflow-data-migration
+  namespace: mlflow
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: migrate
+        image: python:3.11-slim
+        command: ["python", "/scripts/migrate.py"]
+        env:
+        - name: POSTGRES_URI
+          valueFrom:
+            secretKeyRef:
+              name: mlflow-postgres-secret
+              key: database-url
+        volumeMounts:
+        - name: migration-script
+          mountPath: /scripts
+        # Mount potential SQLite locations
+        - name: mlflow-data
+          mountPath: /mlflow
+        - name: tmp
+          mountPath: /tmp
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "100m"
+          limits:
+            memory: "512Mi"
+            cpu: "200m"
+      volumes:
+      - name: migration-script
+        configMap:
+          name: mlflow-migration-script
+      - name: mlflow-data
+        emptyDir: {}
+      - name: tmp
+        emptyDir: {}

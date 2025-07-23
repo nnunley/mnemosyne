@@ -1,0 +1,71 @@
+# Scaled Mnemosyne Memory Configuration
+# Supports 1.5M+ token contexts with <4GB RAM usage
+
+memory:
+  # Core capacity (scaled from 100K -> 1.5M)
+  memory_capacity: 1500000
+  memory_dim: 768
+  memory_heads: 8
+
+  # Hierarchical indexing for fast retrieval
+  use_hierarchical_memory: true
+  coarse_memory_capacity: 50000
+  fine_memory_capacity: 1450000
+  cluster_size: 29
+
+  # Advanced compression (8x reduction)
+  use_advanced_compression: true
+  quantization_bits: 8
+  pca_components: 256
+  use_product_quantization: true
+  pq_subvectors: 8
+
+  # Efficient retrieval strategy
+  coarse_retrieval_k: 100
+  fine_retrieval_k: 20
+  use_approximate_search: true
+
+  # Smart consolidation
+  consolidation_strategy: "hierarchical"
+  consolidation_batch_size: 10000
+  importance_decay_rate: 0.995
+
+  # Adaptive memory management
+  memory_threshold: 0.3
+  surprise_history_length: 1000
+  adaptive_threshold: true
+
+  # Performance optimizations
+  batch_memory_updates: true
+  update_batch_size: 1000
+
+  # Test-time learning (Titans-inspired)
+  enable_test_time_learning: true
+  test_time_lr: 0.005
+  memory_momentum: 0.9
+
+training:
+  batch_size: 16
+  learning_rate: 1e-4
+  num_epochs: 10
+  memory_update_frequency: 10
+  gradient_checkpointing: true
+
+  # Memory-specific training settings
+  surprise_threshold_warmup: 1000
+  memory_consolidation_interval: 5000
+  adaptive_threshold_update_freq: 100
+
+model:
+  hidden_size: 768
+  num_layers: 12
+  num_heads: 12
+  memory_integration_layers: [6, 9, 11]  # Which layers to add memory
+
+# Performance expectations
+performance:
+  target_context_length: 1500000  # 1.5M tokens
+  estimated_memory_usage_gb: 3.2
+  compression_ratio: 12.0  # 12x compression vs uncompressed
+  query_speed_target_ms: 5.0  # Target <5ms per query
+  retrieval_accuracy_target: 0.85  # Target 85% relevant retrieval

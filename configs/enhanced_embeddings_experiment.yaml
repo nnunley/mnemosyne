@@ -1,0 +1,141 @@
+# Enhanced Embeddings Experiment Configuration
+# ============================================
+# Experiment comparing different embedding strategies for SEDD
+
+experiment_name: "sedd-enhanced-embeddings-comparison"
+description: "Compare standard GPT-2 embeddings vs time-adaptive enhanced embeddings"
+
+# Model configurations
+model_config:
+  vocab_size: 50257
+  hidden_size: 768
+  num_layers: 6  # Reduced for faster experimentation
+  num_heads: 12
+  dropout: 0.1
+  max_position_embeddings: 2048
+
+# Enhanced embedding configurations
+embedding_variants:
+  baseline:
+    use_enhanced: false
+    description: "Standard GPT-2 embeddings (control)"
+    
+  time_adaptive_frozen:
+    use_enhanced: true
+    use_time_adaptive_embeddings: true
+    freeze_base_embeddings: true
+    diffusion_dropout: 0.15
+    description: "Time-adaptive with frozen pre-trained base"
+    
+  time_adaptive_finetune:
+    use_enhanced: true
+    use_time_adaptive_embeddings: true
+    freeze_base_embeddings: false
+    diffusion_dropout: 0.15
+    adaptation_warmup_steps: 500
+    embedding_lr_multiplier: 0.1
+    description: "Time-adaptive with gradual fine-tuning"
+    
+  full_enhanced:
+    use_enhanced: true
+    use_time_adaptive_embeddings: true
+    freeze_base_embeddings: false
+    diffusion_dropout: 0.2
+    adaptation_warmup_steps: 500
+    embedding_lr_multiplier: 0.1
+    description: "All enhancements with higher diffusion dropout"
+
+# Training settings
+training:
+  batch_size: 8
+  learning_rate: 5.0e-5
+  num_steps: 2000
+  warmup_steps: 200
+  gradient_clip: 1.0
+  mixed_precision: true
+  
+# Evaluation settings
+evaluation:
+  eval_steps: 100
+  save_steps: 500
+  benchmark_frequency: 500  # Run full benchmarks every N steps
+  
+# Benchmark configuration
+benchmarks:
+  enable_humaneval: true
+  enable_mbpp: true
+  enable_gsm8k: true
+  enable_mmlu: true
+  humaneval_problems: 5
+  mbpp_problems: 5
+  gsm8k_problems: 5
+  mmlu_questions: 10
+  temperature: 0.8
+  max_generation_length: 512
+  timeout: 10
+
+# Experiment settings
+experiment:
+  num_runs: 3  # Multiple runs for statistical significance
+  random_seeds: [42, 123, 456]
+  compare_metrics:
+    - "val_perplexity"
+    - "overall_benchmark_score"
+    - "humaneval_pass_at_1"
+    - "mbpp_solve_rate"
+    - "gsm8k_accuracy"
+    - "generation_speed"
+
+# Data settings
+data:
+  dataset_name: "wikitext"
+  tokenizer_name: "gpt2"
+  max_sequence_length: 512
+  num_workers: 4
+  cache_dir: "/fast/diffusion_model/cache"
+
+# Hardware settings
+hardware:
+  device: "cuda"
+  num_gpus: 1
+  distributed: false
+
+# MLflow tracking
+mlflow:
+  tracking_uri: "http://<gpu-host>:30500"
+  experiment_name: "sedd-enhanced-embeddings"
+  artifact_location: "s3://mlflow/artifacts"
+  
+# Metrics to track
+metrics_tracking:
+  train_metrics:
+    - "loss"
+    - "learning_rate"
+    - "embedding_learning_rate"
+    - "gradient_norm"
+  
+  eval_metrics:
+    - "perplexity"
+    - "loss"
+    - "generation_quality"
+    - "tokens_per_second"
+  
+  benchmark_metrics:
+    - "humaneval_pass_at_1"
+    - "mbpp_solve_rate"
+    - "gsm8k_accuracy"
+    - "mmlu_accuracy"
+    - "overall_benchmark_score"
+
+# Analysis settings
+analysis:
+  significance_threshold: 0.05  # 5% improvement to be considered significant
+  primary_metric: "overall_benchmark_score"
+  secondary_metrics: ["val_perplexity", "generation_speed"]
+  
+# Output settings
+output:
+  results_dir: "results/enhanced_embeddings_experiment"
+  save_checkpoints: true
+  save_generated_samples: true
+  create_summary_report: true

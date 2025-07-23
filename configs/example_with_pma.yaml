@@ -1,0 +1,99 @@
+# Example Configuration with ByteDance PMA and Perplexity Monitoring
+# =================================================================
+
+experiment:
+  name: "sedd_with_pma_and_monitoring"
+  description: "SEDD training with ByteDance PMA and perplexity-based early exit"
+  tags:
+    - "sedd"
+    - "bytedance-pma"
+    - "perplexity-monitoring"
+    - "clean-run"
+
+model:
+  type: "sedd"
+  vocab_size: 50257
+  hidden_size: 768
+  num_layers: 12
+  num_heads: 12
+  max_seq_len: 1024
+
+dataset:
+  name: "exercism"
+  tokenizer: "gpt2"
+  max_length: 1024
+  min_length: 8
+  cache_dir: "/tmp/exercism_cache"
+  programming_languages: ["python", "javascript", "rust"]
+  natural_languages: ["en"]
+  paradigms: ["functional", "object_oriented"]
+
+training:
+  # Basic training settings
+  max_steps: 5000
+  batch_size: 8
+  gradient_accumulation_steps: 4
+  learning_rate: 5e-4
+  lr_min: 1e-6
+  weight_decay: 0.01
+  grad_clip: 1.0
+  
+  # Logging and checkpointing
+  log_every: 50
+  save_every: 500
+  eval_every: 500
+  
+  # ByteDance PMA Configuration
+  pma:
+    enabled: true
+    ema_decay: 0.9999
+    checkpoint_interval: 100
+    bytescale_enabled: true
+    sequence_aware_partitioning: true
+    # Merge schedule: {step: [weight_current, weight_previous]}
+    merge_schedule:
+      1000: [0.5, 0.5]   # Equal weight at step 1000
+      2000: [0.6, 0.4]   # Favor recent at step 2000
+      3000: [0.7, 0.3]   # Strong favor recent at step 3000
+      4000: [0.7, 0.3]   # Maintain ratio at step 4000
+    # Constant LR periods for better convergence
+    constant_lr_periods:
+      - [500, 750, 0.0005]    # Boost during early training
+      - [1500, 1750, 0.0004]  # Mid-training boost
+      - [2500, 2750, 0.0003]  # Late-training boost
+    # Recovery settings
+    enable_recovery: true
+    recovery_checkpoint_interval: 500
+    checkpoint_dir: "/tmp/pma_checkpoints"
+  
+  # Perplexity Monitoring Configuration
+  perplexity_monitor:
+    enabled: true
+    window_size: 10           # Number of batches to monitor
+    patience: 5               # Consecutive increases before exit
+    threshold_percent: 15.0   # Percentage increase to trigger
+    enable_early_exit: true   # Actually exit on threshold
+    min_steps_before_exit: 100  # Don't exit too early
+    baseline_warmup_steps: 5    # Steps to establish baseline
+    baseline_update_interval: 10  # Update baseline frequency
+
+diffusion:
+  timesteps: 1000
+  schedule_type: "cosine"
+
+sedd:
+  enhanced_features:
+    weight_scheme: "progressive"
+    temperature: 1.0
+    use_log_space: true
+
+# Ray distributed training (optional)
+distributed:
+  use_ray: false
+  num_workers: 2
+  use_gpu: true
+
+# MLflow tracking
+mlflow:
+  tracking_uri: "http://<gpu-host>:30500"
+  experiment_name: "sedd_pma_perplexity"

@@ -1,0 +1,120 @@
+# Scaled Configuration for 10-Stage Training
+# ==========================================
+# Significantly increased sample counts for better model quality
+
+# Model configuration (unchanged)
+model:
+  vocab_size: 50257
+  hidden_size: 768
+  num_layers: 12
+  num_heads: 12
+  max_length: 2048  # Increased from 1024
+
+# Training parameters
+training:
+  learning_rate: 5.0e-4
+  batch_size: 32  # Increased from 8
+  gradient_accumulation_steps: 8  # Increased from 4
+  effective_batch_size: 256  # 32 × 8
+  max_grad_norm: 1.0
+  weight_decay: 0.01
+  warmup_steps: 2000  # Increased from 1000
+
+# Stage progression - SIGNIFICANTLY SCALED UP
+stage_config:
+  batches_per_stage: 10000  # Increased from 500 (20x)
+  evaluation_frequency: 500   # Increased from 50
+  save_frequency: 1000       # Increased from 100
+  
+  # Per-stage sample counts
+  samples_per_stage: 2560000  # 10000 × 256
+  tokens_per_stage: 696320000  # ~696M tokens per stage (avg 272 tokens/sample)
+  
+  # Total training
+  total_stages: 10
+  total_samples: 25600000  # 25.6M samples
+  total_tokens: 6963200000  # ~7B tokens
+
+# Progressive sequence lengths
+sequence_progression:
+  stage_1: 256   # Increased base
+  stage_2: 384
+  stage_3: 512
+  stage_4: 640
+  stage_5: 768
+  stage_6: 896
+  stage_7: 1024
+  stage_8: 1280
+  stage_9: 1536
+  stage_10: 2048
+
+# Data configuration
+data:
+  # Use streaming datasets to handle large scale
+  use_streaming: true
+  dataset_names:
+    - "HuggingFaceFW/fineweb-edu"  # High quality web text
+    - "bigcode/the-stack-v2"        # Code data
+    - "wikipedia"                   # Reference text
+    - "arxiv"                       # Scientific papers
+  
+  # Dataset mixing ratios
+  mixing_ratios:
+    fineweb-edu: 0.4
+    the-stack-v2: 0.3
+    wikipedia: 0.2
+    arxiv: 0.1
+
+# Perplexity monitoring (unchanged)
+perplexity:
+  window_size: 10
+  patience: 5
+  threshold_percent: 15.0
+
+# Infrastructure
+infrastructure:
+  mlflow_uri: "http://<gpu-host>:30500"
+  experiment_name: "10stage-scaled-7B-tokens"
+  use_ray: true
+  num_workers: 2
+  
+  # Memory management - more aggressive for larger scale
+  max_memory_usage: 0.90
+  cleanup_frequency: 500
+  gradient_checkpointing: true  # Enable for memory efficiency
+
+# ByteDance PMA configuration
+pma:
+  enabled: true
+  ema_decay: 0.999
+  checkpoint_interval: 1000
+  checkpoint_dir: "/fast/pma_checkpoints_scaled"
+  merge_strategy: "exponential"
+  
+# Hardware optimization
+hardware:
+  mixed_precision: true
+  compile_model: true  # PyTorch 2.0 compilation
+  use_flash_attention: true
+  dataloader_workers: 8
+  pin_memory: true
+
+# Time estimates (rough)
+time_estimates:
+  seconds_per_batch: 2.5  # Estimated with larger batches
+  hours_per_stage: 7     # 10000 × 2.5 / 3600
+  total_hours: 70        # 10 stages × 7 hours
+  total_days: 3          # Approximately 3 days
+
+# Checkpointing strategy
+checkpointing:
+  save_every_n_hours: 1
+  keep_last_n_checkpoints: 5
+  save_best_n_checkpoints: 3
+  metric_for_best: "perplexity"
+  
+# Early stopping (in addition to perplexity monitoring)
+early_stopping:
+  enabled: true
+  patience_stages: 2  # Stop if no improvement for 2 stages
+  min_delta: 0.01     # Minimum perplexity improvement

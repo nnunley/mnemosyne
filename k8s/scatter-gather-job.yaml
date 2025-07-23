@@ -1,0 +1,77 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: scatter-gather-pma-realistic
+  namespace: ray-cluster
+  labels:
+    app: scatter-gather-pma
+    type: distributed-training
+spec:
+  template:
+    metadata:
+      labels:
+        app: scatter-gather-pma
+    spec:
+      serviceAccountName: sedd-ray-cluster-ray-operator-serviceaccount
+      restartPolicy: Never
+      containers:
+      - name: scatter-gather-client
+        image: rayproject/ray:2.47.1-py311-gpu
+        imagePullPolicy: IfNotPresent
+        command: ["python", "/app/run_scatter_gather.py"]
+        env:
+        - name: RAY_ADDRESS
+          value: "ray://ray-head-service.ray-cluster.svc.cluster.local:10001"
+        - name: MLFLOW_TRACKING_URI
+          value: "http://mlflow-server.mlflow.svc.cluster.local:5000"
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        - name: RAY_DEDUP_LOGS
+          value: "0"
+        volumeMounts:
+        - name: code-volume
+          mountPath: /app
+        - name: model-cache
+          mountPath: /root/.cache
+        resources:
+          requests:
+            memory: "4Gi"
+            cpu: "2"
+          limits:
+            memory: "8Gi"
+            cpu: "4"
+      volumes:
+      - name: code-volume
+        projected:
+          sources:
+          - configMap:
+              name: scatter-gather-code
+          - configMap:
+              name: scatter-gather-implementation
+      - name: model-cache
+        emptyDir:
+          sizeLimit: 10Gi
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 3600
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: scatter-gather-implementation
+  namespace: ray-cluster
+data:
+  scatter_gather_pma.py: |
+    # Note: In production, this would contain the full scatter_gather_pma.py
+    # For now, using a placeholder that imports from the mounted code
+    import sys
+    sys.path.insert(0, '/app')
+    
+    # The actual implementation would go here
+    # This is a placeholder for the ConfigMap
+    
+  focused_roadmap_implementation.py: |
+    # Note: In production, this would contain the model definitions
+    # For now, using a placeholder
+    import sys
+    sys.path.insert(0, '/app')

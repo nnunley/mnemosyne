@@ -1,6 +1,6 @@
 # Current Implementation Status
 
-**Last Updated**: July 17, 2025
+**Last Updated**: July 22, 2025
 
 ## 🎉 Major Achievements
 
@@ -155,19 +155,67 @@ ray job submit \
 - **Prometheus Metrics**: Successfully collecting
 - **Grafana Dashboards**: Operational
 
+## 🆕 ByteDance PMA Implementation (NEW)
+
+### ✅ Asynchronous Checkpoint Pooling Architecture
+- **Evolution**: From synchronous (flawed) to asynchronous (correct)
+- **Key Insight**: "PMA probably just pools ALL available checkpoints" - User
+- **Implementation**: Time-based pooling without hard sync points
+- **Fault Tolerance**: GPU 0 failed at step 100, GPU 1 continued to 300+
+
+### 📊 PMA Training Results
+- **Training Time**: ~9 minutes for 500-step demonstration
+- **Final Metrics**: Loss 3.8883, Perplexity 48.83
+- **MLflow Runs**: 40+ successful experiments tracked
+- **Merge Strategies**: SMA, WMA, EMA implemented
+
+### 🚨 Critical Performance Issue Identified
+- **ByteScale Paper (arXiv:2502.21231)**: Shows 7.89x speedup possible
+- **Current Flaw**: Both GPUs process identical data (inefficient)
+- **Solution Needed**: Sequence-aware data partitioning
+- **Potential Gain**: 7.89x performance improvement
+
+### 📁 ByteDance PMA Files
+```python
+# Core implementation files
+bytedance_pma_pooling_correct.py     # Asynchronous pooling (correct)
+bytedance_pma_production_fixed.py    # Initial synchronous (flawed)
+bytedance_pma_with_recovery.py       # OOM recovery mechanisms
+bytedance_pma_production_enhanced.py # MLflow integration
+
+# Kubernetes deployments
+k8s/bytedance-pma-pooling-production.yaml
+k8s/bytedance-pma-production-fixed.yaml
+k8s/bytedance-pma-simple.yaml
+
+# Documentation
+BYTEDANCE_PMA_INSIGHTS.md            # Implementation journey
+BYTEDANCE_PMA_RESULTS.md             # Performance results
+```
+
 ## 🎯 Ready for Next Phase
 
-With the infrastructure fully operational, GPU support enabled, and metrics tracking working, the project is ready for:
+With the infrastructure fully operational, GPU support enabled, ByteDance PMA working, and metrics tracking functional, the project is ready for:
 
 1. ~~**GPU Scaling**: Enable GPU workers for 10-100x speedup~~ ✅ **COMPLETED**
    - GPU Ray cluster deployed with NVIDIA runtime
    - Both GPUs (RTX 4070 Ti + RTX 3090) accessible
    - GPU training job submitted successfully
 
-2. **Full SEDD Implementation**: Real paper algorithms
-3. **Dataset Integration**: Load Exercism v2.0 data
-4. **Mercury Integration**: Parallel token generation
-5. **Production Features**: Checkpointing, versioning, serving
+2. ~~**ByteDance PMA**: Asynchronous model averaging~~ ✅ **COMPLETED**
+   - Correct pooling architecture implemented
+   - Fault tolerance demonstrated
+   - MLflow integration working
+
+3. **ByteScale Data Partitioning**: 7.89x speedup (IMMEDIATE PRIORITY)
+   - Implement sequence-aware data splitting
+   - Each GPU processes unique data subsets
+   - Add Hybrid Data Parallelism (HDP)
+
+4. **Full SEDD Implementation**: Real paper algorithms
+5. **Dataset Integration**: Load Exercism v2.0 data
+6. **Mercury Integration**: Parallel token generation
+7. **Production Features**: Checkpointing, versioning, serving
 
 ## 🔗 Access Points
 
@@ -181,9 +229,31 @@ With the infrastructure fully operational, GPU support enabled, and metrics trac
 ## 📝 Configuration Files
 
 All working configurations are in:
-- `k8s/raycluster-optimized.yaml` - CPU Ray cluster
-- `k8s/raycluster-gpu-minimal.yaml` - GPU Ray cluster with NVIDIA runtime
+- `k8s/kustomize/base/raycluster/` - Ray cluster with runtime dependencies
+- `k8s/raycluster-optimized.yaml` - CPU Ray cluster (legacy)
+- `k8s/raycluster-gpu-minimal.yaml` - GPU Ray cluster with NVIDIA runtime (legacy)
 - `k8s/sedd-working-metrics.yaml` - CPU training job template
 - `k8s/sedd-gpu-training.yaml` - GPU training job with CUDA support
-- `configs/sedd_smollm_stage1.yaml` - Model configuration
+- `k8s/bytedance-pma-pooling-production.yaml` - Asynchronous PMA training
+- `configs/stage1_minimal.yaml.j2` - Training configuration template
+- `configs/stage1_smollm_schedule.yaml.j2` - SmolLM3 multi-stage config
 - `k8s/grafana-dashboard-configmap.yaml` - Monitoring dashboards
+
+## 🚀 Latest Deployment Commands
+
+```bash
+# Deploy Ray cluster with runtime dependencies (NEW)
+kubectl apply -k k8s/kustomize/base/raycluster
+
+# Run ByteDance PMA training (asynchronous pooling)
+kubectl apply -f k8s/bytedance-pma-pooling-production.yaml
+
+# Monitor training progress
+kubectl logs -f bytedance-pma-pooling-production -n ray-cluster
+
+# Access Ray dashboard
+open http://<gpu-host>:31011  # NEW PORT
+
+# Access MLflow UI
+open http://<gpu-host>:30500
+```
