@@ -1,0 +1,133 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: vllm-models
+  namespace: ray-cluster
+spec:
+  accessModes:
+    - ReadWriteOnce
+  volumeMode: Filesystem
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm-server
+  namespace: ray-cluster
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: vllm
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: vllm
+    spec:
+      runtimeClassName: nvidia  # For GPU access
+      nodeSelector:
+        kubernetes.io/hostname: ndn-master
+      containers:
+        - name: vllm
+          image: vllm/vllm-openai:latest
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              echo "🚀 Starting vLLM server..."
+              echo "Available GPUs:"
+              nvidia-smi -L || echo "No NVIDIA GPUs found"
+              
+              # Start with a smaller model first (Phi-3 mini)
+              vllm serve microsoft/Phi-3-mini-4k-instruct \
+                --host 0.0.0.0 \
+                --port 8000 \
+                --tensor-parallel-size 1 \
+                --max-model-len 4096 \
+                --served-model-name phi-3-mini
+          env:
+            - name: HUGGING_FACE_HUB_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: huggingface-credentials
+                  key: HF_TOKEN
+            - name: CUDA_VISIBLE_DEVICES
+              value: "1"  # Use RTX 3090 (24GB)
+            - name: NVIDIA_VISIBLE_DEVICES
+              value: all
+            - name: NVIDIA_DRIVER_CAPABILITIES
+              value: compute,utility
+          ports:
+            - containerPort: 8000
+              name: http
+          resources:
+            requests:
+              nvidia.com/gpu: 1
+              cpu: "2"
+              memory: "8Gi"
+            limits:
+              nvidia.com/gpu: 1
+              cpu: "4"
+              memory: "16Gi"
+          volumeMounts:
+            - name: nfs-models
+              mountPath: /root/.cache/huggingface
+            - name: fast-cache
+              mountPath: /fast
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 12  # Allow up to 2 minutes for model loading
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 3
+      volumes:
+        - name: nfs-models
+          nfs:
+            server: as6604t-b9cb.local
+            path: /volume1/Public/kubernetes/models
+        - name: fast-cache
+          hostPath:
+            path: /fast
+            type: Directory
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm-server
+  namespace: ray-cluster
+spec:
+  selector:
+    app.kubernetes.io/name: vllm
+  ports:
+    - name: http
+      protocol: TCP
+      port: 8000
+      targetPort: 8000
+      nodePort: 31000  # External access
+  type: NodePort
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm-server-internal
+  namespace: ray-cluster
+spec:
+  selector:
+    app.kubernetes.io/name: vllm
+  ports:
+    - name: http
+      protocol: TCP
+      port: 8000
+      targetPort: 8000
+  type: ClusterIP

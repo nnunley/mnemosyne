@@ -1,0 +1,28 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: nfs-test
+  namespace: ray-cluster
+spec:
+  containers:
+  - name: test
+    image: busybox
+    command: ["/bin/sh", "-c"]
+    args:
+    - |
+      echo "🔍 Testing NFS mount..."
+      df -h /nfs-mount
+      echo "📁 Creating test file..."
+      echo "NFS test from k3s at $(date)" > /nfs-mount/k3s-test.txt
+      ls -la /nfs-mount/
+      echo "✅ NFS mount test complete!"
+      sleep 3600
+    volumeMounts:
+    - name: nfs-storage
+      mountPath: /nfs-mount
+  volumes:
+  - name: nfs-storage
+    nfs:
+      server: as6604t-b9cb.local
+      path: /volume1/Public
+  restartPolicy: Never

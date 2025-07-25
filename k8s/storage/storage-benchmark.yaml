@@ -1,0 +1,165 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: storage-benchmark
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: benchmark
+        image: ubuntu:22.04
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          echo "🚀 STORAGE BENCHMARK: /fast vs NFS"
+          echo "=" * 50
+
+          # Install fio for proper benchmarking
+          apt-get update -y && apt-get install -y fio bc
+
+          # Test parameters
+          TEST_SIZE="1G"
+          BLOCK_SIZE="1M"
+
+          echo "📊 Testing $TEST_SIZE file with $BLOCK_SIZE blocks"
+          echo
+
+          # Benchmark /fast (local NVMe)
+          echo "🏎️  TESTING /fast (local NVMe SSD)"
+          echo "=" * 40
+
+          # Sequential write
+          echo "Sequential Write:"
+          fio --name=fast_write --directory=/fast --size=$TEST_SIZE \
+              --bs=$BLOCK_SIZE --rw=write --direct=1 --ioengine=sync \
+              --numjobs=1 --runtime=30 --group_reporting \
+              --output-format=normal | grep -E "(WRITE|iops|BW)"
+
+          # Sequential read
+          echo "Sequential Read:"
+          fio --name=fast_read --directory=/fast --size=$TEST_SIZE \
+              --bs=$BLOCK_SIZE --rw=read --direct=1 --ioengine=sync \
+              --numjobs=1 --runtime=30 --group_reporting \
+              --output-format=normal | grep -E "(READ|iops|BW)"
+
+          # Random read/write
+          echo "Random 4K Read/Write:"
+          fio --name=fast_random --directory=/fast --size=512M \
+              --bs=4k --rw=randrw --direct=1 --ioengine=sync \
+              --numjobs=4 --runtime=30 --group_reporting \
+              --output-format=normal | grep -E "(READ|WRITE|iops|BW)"
+
+          echo
+          echo "🌐 TESTING NFS (NAS over network)"
+          echo "=" * 40
+
+          # Sequential write to NFS
+          echo "Sequential Write:"
+          fio --name=nfs_write --directory=/nfs-mount --size=$TEST_SIZE \
+              --bs=$BLOCK_SIZE --rw=write --ioengine=sync \
+              --numjobs=1 --runtime=30 --group_reporting \
+              --output-format=normal | grep -E "(WRITE|iops|BW)"
+
+          # Sequential read from NFS
+          echo "Sequential Read:"
+          fio --name=nfs_read --directory=/nfs-mount --size=$TEST_SIZE \
+              --bs=$BLOCK_SIZE --rw=read --ioengine=sync \
+              --numjobs=1 --runtime=30 --group_reporting \
+              --output-format=normal | grep -E "(READ|iops|BW)"
+
+          # Random read/write on NFS
+          echo "Random 4K Read/Write:"
+          fio --name=nfs_random --directory=/nfs-mount --size=512M \
+              --bs=4k --rw=randrw --ioengine=sync \
+              --numjobs=4 --runtime=30 --group_reporting \
+              --output-format=normal | grep -E "(READ|WRITE|iops|BW)"
+
+          echo
+          echo "🔍 SIMPLE FILE OPERATIONS TEST"
+          echo "=" * 40
+
+          # Large file copy test
+          echo "Creating 100MB test file..."
+          dd if=/dev/zero of=/tmp/testfile bs=1M count=100 2>/dev/null
+
+          echo "Copying to /fast:"
+          start_time=$(date +%s.%N)
+          cp /tmp/testfile /fast/testfile_fast
+          end_time=$(date +%s.%N)
+          fast_time=$(echo "$end_time - $start_time" | bc)
+          echo "Time: ${fast_time}s"
+
+          echo "Copying to NFS:"
+          start_time=$(date +%s.%N)
+          cp /tmp/testfile /nfs-mount/testfile_nfs
+          end_time=$(date +%s.%N)
+          nfs_time=$(echo "$end_time - $start_time" | bc)
+          echo "Time: ${nfs_time}s"
+
+          # Calculate ratio
+          ratio=$(echo "scale=2; $nfs_time / $fast_time" | bc)
+          echo "NFS is ${ratio}x slower for large file copy"
+
+          echo
+          echo "🧪 SMALL FILE OPERATIONS (ML typical)"
+          echo "=" * 40
+
+          # Many small files (like model checkpoints)
+          echo "Creating 1000 small files (1KB each) on /fast:"
+          start_time=$(date +%s.%N)
+          for i in {1..1000}; do
+            echo "checkpoint_$i" > /fast/small_$i.txt
+          done
+          end_time=$(date +%s.%N)
+          fast_small=$(echo "$end_time - $start_time" | bc)
+          echo "Time: ${fast_small}s"
+
+          echo "Creating 1000 small files (1KB each) on NFS:"
+          start_time=$(date +%s.%N)
+          for i in {1..1000}; do
+            echo "checkpoint_$i" > /nfs-mount/small_$i.txt
+          done
+          end_time=$(date +%s.%N)
+          nfs_small=$(echo "$end_time - $start_time" | bc)
+          echo "Time: ${nfs_small}s"
+
+          small_ratio=$(echo "scale=2; $nfs_small / $fast_small" | bc)
+          echo "NFS is ${small_ratio}x slower for small file operations"
+
+          echo
+          echo "📋 SUMMARY & RECOMMENDATIONS"
+          echo "=" * 40
+          echo "Large file copy: NFS is ${ratio}x slower"
+          echo "Small file ops:  NFS is ${small_ratio}x slower"
+          echo
+          echo "💡 RECOMMENDATIONS:"
+          echo "- Use /fast for: Checkpoints, temporary files, fast I/O"
+          echo "- Use NFS for: Model storage, datasets, long-term storage"
+          echo "- Use NFS for: Shared data between pods"
+          echo "- Use /fast for: Training temporary files, cache"
+
+        volumeMounts:
+        - name: fast-storage
+          mountPath: /fast
+        - name: nfs-storage
+          mountPath: /nfs-mount
+
+        resources:
+          requests:
+            cpu: "1"
+            memory: "2Gi"
+          limits:
+            cpu: "2"
+            memory: "4Gi"
+
+      volumes:
+      - name: fast-storage
+        hostPath:
+          path: /fast
+          type: Directory
+      - name: nfs-storage
+        nfs:
+          server: as6604t-b9cb.local
+          path: /volume1/Public

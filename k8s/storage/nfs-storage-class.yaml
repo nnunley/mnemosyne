@@ -1,0 +1,58 @@
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: nfs-storage
+provisioner: nfs.csi.k8s.io
+parameters:
+  server: as6604t-b9cb.local
+  share: /volume1/kubernetes  # Adjust this path as needed
+volumeBindingMode: Immediate
+allowVolumeExpansion: true
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: nfs-models-pv
+spec:
+  capacity:
+    storage: 500Gi
+  volumeMode: Filesystem
+  accessModes:
+    - ReadWriteMany  # NFS supports multiple readers/writers
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: nfs-storage
+  nfs:
+    path: /volume1/kubernetes/models
+    server: as6604t-b9cb.local
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: nfs-datasets-pv
+spec:
+  capacity:
+    storage: 1Ti
+  volumeMode: Filesystem
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: nfs-storage
+  nfs:
+    path: /volume1/kubernetes/datasets
+    server: as6604t-b9cb.local
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: nfs-checkpoints-pv
+spec:
+  capacity:
+    storage: 200Gi
+  volumeMode: Filesystem
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: nfs-storage
+  nfs:
+    path: /volume1/kubernetes/checkpoints
+    server: as6604t-b9cb.local
