@@ -61,12 +61,12 @@ metadata:
 spec:
   clusterSelector:
     ray.io/cluster: sedd-ray-cluster
-  
+
   entrypoint: |
     echo "${ENCODED_SCRIPT}" | base64 -d > /tmp/train_1b.py && \
     chmod +x /tmp/train_1b.py && \
     python /tmp/train_1b.py
-  
+
   runtimeEnvYAML: |
     pip:
       - torch==2.1.0
@@ -90,7 +90,7 @@ spec:
       AWS_SECRET_ACCESS_KEY: "any"
       PYTORCH_CUDA_ALLOC_CONF: "max_split_size_mb:512"
       CUDA_VISIBLE_DEVICES: "0"
-  
+
   submissionMode: K8sJobMode
   activeDeadlineSeconds: 604800
   ttlSecondsAfterFinished: 7200

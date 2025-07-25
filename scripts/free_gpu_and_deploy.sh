@@ -45,11 +45,11 @@ POD_NAME=$(kubectl get pods -n ray-cluster -l app=single-10stage-experiment -o j
 if [ -n "$POD_NAME" ]; then
     echo -e "\n✅ Pod created: $POD_NAME"
     kubectl get pod $POD_NAME -n ray-cluster -o wide
-    
+
     # Wait for pod to start
     echo -e "\n⏳ Waiting for pod to start..."
     kubectl wait --for=condition=Ready pod/$POD_NAME -n ray-cluster --timeout=60s || true
-    
+
     # Follow logs
     echo -e "\n📜 Following logs..."
     kubectl logs -f $POD_NAME -n ray-cluster

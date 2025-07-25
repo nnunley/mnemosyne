@@ -41,11 +41,11 @@ spec:
           echo "⚡ Ray: {{ .Values.training.ray.address }}"
           {{- end }}
           echo "=========================================="
-          
+
           # Install dependencies
           echo "📦 Installing Python dependencies..."
           pip install --quiet torch numpy mlflow psutil
-          
+
           # Set environment variables from Helm values
           export TRAINING_BATCH_SIZE={{ .Values.training.batchSize }}
           export TRAINING_BATCHES_PER_STAGE={{ .Values.training.batchesPerStage }}
@@ -59,7 +59,7 @@ spec:
           export MODEL_NUM_LAYERS={{ .Values.training.model.numLayers }}
           export MODEL_NUM_HEADS={{ .Values.training.model.numHeads }}
           export MODEL_MAX_LENGTH={{ .Values.training.model.maxLength }}
-          
+
           # Run the training script
           echo "🚀 Starting training with configuration:"
           echo "   Perplexity threshold: ${PERPLEXITY_THRESHOLD_PERCENT}%"

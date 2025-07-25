@@ -1,0 +1,691 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hybrid-titans-simple-config
+  namespace: ray-cluster
+data:
+  hybrid_titans_fixed.py: |
+    import torch
+    import torch.nn as nn
+    import torch.nn.functional as F
+    import numpy as np
+    import mlflow
+    import logging
+    import time
+    import os
+    import random
+    from typing import Dict, List, Optional, Tuple
+    from dataclasses import dataclass
+    from pathlib import Path
+
+    logging.basicConfig(level=logging.INFO)
+    logger = logging.getLogger(__name__)
+
+    @dataclass
+    class TitansConfig:
+        vocab_size: int = 50257
+        hidden_size: int = 768
+        num_layers: int = 12
+        num_heads: int = 12
+        sequence_length: int = 256  # Reduced for faster iteration
+        memory_size: int = 8000
+        surprise_threshold: float = 0.5
+        batch_size: int = 8  # Increased for better gradient
+        learning_rate: float = 3e-4  # Higher for faster convergence
+        weight_decay: float = 0.01
+        total_tokens: int = int(100e6)  # 100M tokens for test
+        total_steps: Optional[int] = None
+        pma_enabled: bool = True
+        pma_start_fraction: float = 0.3
+        pma_merge_fraction: float = 0.8
+        pma_method: str = 'sma'
+        # Early stopping
+        early_stop_patience: int = 500
+        early_stop_min_delta: float = 0.001
+
+        def __post_init__(self):
+            if self.total_steps is None:
+                tokens_per_step = self.batch_size * self.sequence_length
+                self.total_steps = self.total_tokens // tokens_per_step
+
+    @dataclass
+    class PMAConfig:
+        model_size: int
+        total_tokens: int
+        num_checkpoints_to_merge: int = 8
+        averaging_method: str = 'sma'
+        start_fraction: float = 0.3
+        merge_fraction: float = 0.8
+        # Constant LR periods for PMA
+        constant_lr_periods: List[Tuple[int, int, float]] = None
+
+        def __post_init__(self):
+            if self.constant_lr_periods is None:
+                # Define constant LR periods based on total training
+                total_steps = int(self.total_tokens / (8 * 256))  # batch_size * seq_len
+                self.constant_lr_periods = [
+                    (0, int(0.1 * total_steps), 3e-4),  # Warmup
+                    (int(0.3 * total_steps), int(0.4 * total_steps), 3e-4),  # Checkpoint collection
+                    (int(0.8 * total_steps), total_steps, 1e-4),  # Post-merge
+                ]
+
+        def get_checkpoint_interval_tokens(self) -> int:
+            # Smaller intervals for test
+            return int(10e6)  # 10M tokens
+
+        def get_checkpoint_interval_steps(self, tokens_per_step: int) -> int:
+            token_interval = self.get_checkpoint_interval_tokens()
+            return token_interval // tokens_per_step
+
+    class ByteDanceLRScheduler:
+        """Custom LR scheduler with constant periods for PMA"""
+        def __init__(self, optimizer, constant_lr_periods, base_lr):
+            self.optimizer = optimizer
+            self.constant_lr_periods = constant_lr_periods
+            self.base_lr = base_lr
+            self.current_step = 0
+
+        def get_last_lr(self):
+            for start, end, lr in self.constant_lr_periods:
+                if start <= self.current_step <= end:
+                    return [lr]
+            return [self.base_lr]
+
+        def step(self):
+            self.current_step += 1
+            lr = self.get_last_lr()[0]
+            for param_group in self.optimizer.param_groups:
+                param_group['lr'] = lr
+
+    class EarlyStoppingMonitor:
+        """Monitor training progress and stop if no improvement"""
+        def __init__(self, patience=500, min_delta=0.001):
+            self.patience = patience
+            self.min_delta = min_delta
+            self.best_loss = float('inf')
+            self.steps_without_improvement = 0
+            self.best_step = 0
+
+        def update(self, current_loss, step):
+            if current_loss < self.best_loss - self.min_delta:
+                self.best_loss = current_loss
+                self.best_step = step
+                self.steps_without_improvement = 0
+                return False
+            else:
+                self.steps_without_improvement += 1
+                return self.steps_without_improvement >= self.patience
+
+        def should_stop(self):
+            return self.steps_without_improvement >= self.patience
+
+    class StructuredDataGenerator:
+        """Generate structured synthetic data with learnable patterns"""
+        def __init__(self, vocab_size, special_tokens=100):
+            self.vocab_size = vocab_size
+            self.special_tokens = special_tokens
+            # Create "word" clusters
+            self.word_clusters = self._create_word_clusters()
+
+        def _create_word_clusters(self):
+            """Create semantic clusters of tokens that appear together"""
+            clusters = []
+            for i in range(50):  # 50 semantic clusters
+                center = random.randint(1000, self.vocab_size - 5000)
+                cluster = list(range(center, center + random.randint(5, 20)))
+                clusters.append(cluster)
+            return clusters
+
+        def generate_batch(self, batch_size, seq_length, device):
+            """Generate structured sequences with patterns"""
+            sequences = []
+
+            for _ in range(batch_size):
+                sequence = []
+
+                # Choose pattern type
+                pattern_type = random.choice(['repetitive', 'semantic', 'structured'])
+
+                if pattern_type == 'repetitive':
+                    # Repetitive patterns (helps model learn basic patterns)
+                    base_pattern = [random.randint(1000, 5000) for _ in range(10)]
+                    while len(sequence) < seq_length:
+                        sequence.extend(base_pattern)
+                        # Add some variation
+                        if random.random() < 0.3:
+                            sequence.append(random.randint(1000, self.vocab_size - 1000))
+
+                elif pattern_type == 'semantic':
+                    # Semantic clusters (words that appear together)
+                    while len(sequence) < seq_length:
+                        cluster = random.choice(self.word_clusters)
+                        # Use words from same cluster
+                        for _ in range(random.randint(3, 8)):
+                            if len(sequence) < seq_length:
+                                sequence.append(random.choice(cluster))
+                        # Add separator
+                        sequence.append(random.randint(1, 100))  # Special token
+
+                else:  # structured
+                    # Structured sequences (grammar-like)
+                    while len(sequence) < seq_length:
+                        # Subject
+                        subject_cluster = random.choice(self.word_clusters[:20])
+                        sequence.extend(random.sample(subject_cluster, min(3, len(subject_cluster))))
+                        # Verb
+                        verb_cluster = random.choice(self.word_clusters[20:35])
+                        sequence.extend(random.sample(verb_cluster, min(2, len(verb_cluster))))
+                        # Object
+                        object_cluster = random.choice(self.word_clusters[35:])
+                        sequence.extend(random.sample(object_cluster, min(3, len(object_cluster))))
+                        # Punctuation
+                        sequence.append(random.randint(1, 50))
+
+                sequences.append(torch.tensor(sequence[:seq_length], dtype=torch.long))
+
+            return torch.stack(sequences).to(device)
+
+    class PMAHandler:
+        def __init__(self, config: PMAConfig, checkpoint_dir: str = "/tmp/checkpoints"):
+            self.config = config
+            self.checkpoint_dir = Path(checkpoint_dir)
+            self.checkpoint_dir.mkdir(exist_ok=True)
+
+            self.checkpoint_paths: List[Path] = []
+            self.checkpoint_steps: List[int] = []
+            self.checkpoint_metrics: List[Dict] = []
+
+            self.tokens_per_step = 2048  # batch_size * seq_length
+            self.checkpoint_interval = self.config.get_checkpoint_interval_steps(self.tokens_per_step)
+
+            logger.info(f"PMA: interval={self.checkpoint_interval} steps, method={self.config.averaging_method}")
+            logger.info(f"Constant LR periods: {self.config.constant_lr_periods}")
+
+        def should_save_checkpoint(self, current_step: int, total_steps: int) -> bool:
+            current_fraction = current_step / total_steps
+            if current_fraction < self.config.start_fraction:
+                return False
+            if current_fraction >= self.config.merge_fraction:
+                return False
+            if current_step % self.checkpoint_interval == 0:
+                if len(self.checkpoint_paths) < self.config.num_checkpoints_to_merge:
+                    return True
+            return False
+
+        def save_checkpoint(self, model: nn.Module, optimizer, step: int, metrics: Dict) -> Optional[Path]:
+            checkpoint_path = self.checkpoint_dir / f"checkpoint_step_{step}.pt"
+
+            checkpoint = {
+                'step': step,
+                'model_state_dict': model.state_dict(),
+                'optimizer_state_dict': optimizer.state_dict(),
+                'metrics': metrics
+            }
+
+            torch.save(checkpoint, checkpoint_path)
+
+            self.checkpoint_paths.append(checkpoint_path)
+            self.checkpoint_steps.append(step)
+            self.checkpoint_metrics.append(metrics)
+
+            logger.info(f"Saved checkpoint at step {step} ({len(self.checkpoint_paths)}/{self.config.num_checkpoints_to_merge})")
+            return checkpoint_path
+
+        def should_perform_merge(self, current_step: int, total_steps: int) -> bool:
+            current_fraction = current_step / total_steps
+            if current_fraction >= self.config.merge_fraction:
+                if len(self.checkpoint_paths) >= 2:  # At least 2 checkpoints
+                    return True
+            return False
+
+        def perform_merge(self, model: nn.Module) -> nn.Module:
+            logger.info(f"Performing PMA with {len(self.checkpoint_paths)} checkpoints using {self.config.averaging_method}")
+
+            state_dicts = []
+            for checkpoint_path in self.checkpoint_paths:
+                checkpoint = torch.load(checkpoint_path)
+                state_dicts.append(checkpoint['model_state_dict'])
+
+            weights = self._calculate_weights(len(state_dicts))
+            averaged_state_dict = self._average_state_dicts(state_dicts, weights)
+
+            new_model = type(model)(model.config)
+            new_model.load_state_dict(averaged_state_dict)
+
+            logger.info(f"PMA merge complete with weights: {weights}")
+            return new_model
+
+        def _calculate_weights(self, num_checkpoints: int) -> np.ndarray:
+            if self.config.averaging_method == 'sma':
+                return np.ones(num_checkpoints) / num_checkpoints
+            elif self.config.averaging_method == 'wma':
+                weights = np.linspace(1, 0.5, num_checkpoints)
+                return weights / weights.sum()
+            else:  # ema
+                weights = np.array([0.9 ** i for i in range(num_checkpoints)])
+                return weights / weights.sum()
+
+        def _average_state_dicts(self, state_dicts: List[Dict], weights: np.ndarray) -> Dict:
+            averaged_state_dict = {}
+
+            for key in state_dicts[0].keys():
+                stacked = torch.stack([sd[key] for sd in state_dicts])
+                weights_tensor = torch.tensor(weights, dtype=stacked.dtype, device=stacked.device)
+                weights_tensor = weights_tensor.view(-1, *([1] * (stacked.dim() - 1)))
+                averaged_state_dict[key] = (stacked * weights_tensor).sum(dim=0)
+
+            return averaged_state_dict
+
+    class TitansMemoryModel(nn.Module):
+        def __init__(self, config: TitansConfig):
+            super().__init__()
+            self.config = config
+
+            self.token_embedding = nn.Embedding(config.vocab_size, config.hidden_size)
+            self.position_embedding = nn.Embedding(config.sequence_length, config.hidden_size)
+
+            self.memory_bank = nn.Parameter(torch.randn(config.memory_size, config.hidden_size) * 0.02)
+            self.importance_scores = nn.Parameter(torch.zeros(config.memory_size))
+            self.access_counts = nn.Parameter(torch.zeros(config.memory_size))
+
+            self.layers = nn.ModuleList([
+                nn.TransformerEncoderLayer(
+                    d_model=config.hidden_size,
+                    nhead=config.num_heads,
+                    dim_feedforward=config.hidden_size * 4,
+                    batch_first=True,
+                    activation='gelu'
+                )
+                for _ in range(config.num_layers)
+            ])
+
+            self.ln_f = nn.LayerNorm(config.hidden_size)
+            self.lm_head = nn.Linear(config.hidden_size, config.vocab_size)
+
+            self._init_weights()
+
+        def _init_weights(self):
+            for module in self.modules():
+                if isinstance(module, nn.Linear):
+                    torch.nn.init.normal_(module.weight, mean=0.0, std=0.02)
+                    if module.bias is not None:
+                        torch.nn.init.zeros_(module.bias)
+                elif isinstance(module, nn.Embedding):
+                    torch.nn.init.normal_(module.weight, mean=0.0, std=0.02)
+
+        def compute_surprise(self, hidden_states: torch.Tensor) -> torch.Tensor:
+            batch_size, seq_len, hidden_size = hidden_states.shape
+            hidden_flat = hidden_states.view(-1, hidden_size)
+
+            similarities = torch.mm(hidden_flat, self.memory_bank.t())
+            max_similarities, _ = similarities.max(dim=1)
+
+            surprise_scores = 1.0 - torch.sigmoid(max_similarities)
+            return surprise_scores.view(batch_size, seq_len)
+
+        def store_memories(self, hidden_states: torch.Tensor, surprise_scores: torch.Tensor):
+            batch_size, seq_len, hidden_size = hidden_states.shape
+            high_surprise_mask = surprise_scores > self.config.surprise_threshold
+
+            if high_surprise_mask.any():
+                high_surprise_states = hidden_states[high_surprise_mask]
+
+                _, least_important_indices = self.importance_scores.topk(
+                    min(len(high_surprise_states), self.config.memory_size),
+                    largest=False
+                )
+
+                num_updates = min(len(high_surprise_states), len(least_important_indices))
+                if num_updates > 0:
+                    self.memory_bank.data[least_important_indices[:num_updates]] = high_surprise_states[:num_updates].detach()
+                    new_importance = surprise_scores[high_surprise_mask][:num_updates].detach()
+                    self.importance_scores.data[least_important_indices[:num_updates]] = new_importance
+                    self.access_counts.data[least_important_indices[:num_updates]] += 1.0
+
+        def retrieve_memories(self, query: torch.Tensor, top_k: int = 16) -> torch.Tensor:
+            batch_size, seq_len, hidden_size = query.shape
+            query_flat = query.view(-1, hidden_size)
+
+            similarities = torch.mm(query_flat, self.memory_bank.t())
+            top_values, top_indices = similarities.topk(top_k, dim=1)
+
+            retrieved = self.memory_bank[top_indices]
+
+            unique_indices = torch.unique(top_indices.flatten())
+            self.access_counts.data[unique_indices] += 1.0
+
+            attention_weights = F.softmax(top_values, dim=-1)
+            weighted_memories = (attention_weights.unsqueeze(-1) * retrieved).sum(dim=1)
+
+            return weighted_memories.view(batch_size, seq_len, hidden_size)
+
+        def forward(self, input_ids: torch.Tensor, store_memories: bool = True) -> Tuple[torch.Tensor, Dict]:
+            batch_size, seq_len = input_ids.shape
+            device = input_ids.device
+
+            token_embeds = self.token_embedding(input_ids)
+            position_ids = torch.arange(seq_len, device=device).unsqueeze(0)
+            position_embeds = self.position_embedding(position_ids)
+
+            x = token_embeds + position_embeds
+
+            surprise_scores = self.compute_surprise(x)
+            if store_memories:
+                self.store_memories(x, surprise_scores)
+
+            retrieved_memories = self.retrieve_memories(x)
+            x = x + 0.1 * retrieved_memories
+
+            for layer in self.layers:
+                x = layer(x)
+
+            x = self.ln_f(x)
+            logits = self.lm_head(x)
+
+            memory_stats = {
+                'surprise_score': surprise_scores.mean().item(),
+                'memory_utilization': (self.access_counts > 0).float().mean().item(),
+                'avg_importance': self.importance_scores.mean().item()
+            }
+
+            return logits, memory_stats
+
+    class HybridTitansTrainer:
+        def __init__(self, config: TitansConfig, device: str = "cuda:0"):
+            self.config = config
+            self.device = torch.device(device)
+
+            self.model = TitansMemoryModel(config).to(self.device)
+            self.optimizer = torch.optim.AdamW(
+                self.model.parameters(),
+                lr=config.learning_rate,
+                weight_decay=config.weight_decay
+            )
+
+            # Data generator
+            self.data_generator = StructuredDataGenerator(config.vocab_size)
+
+            # PMA setup
+            if config.pma_enabled:
+                model_size = sum(p.numel() for p in self.model.parameters())
+                pma_config = PMAConfig(
+                    model_size=model_size,
+                    total_tokens=config.total_tokens,
+                    num_checkpoints_to_merge=8,
+                    averaging_method=config.pma_method,
+                    start_fraction=config.pma_start_fraction,
+                    merge_fraction=config.pma_merge_fraction
+                )
+                self.pma_handler = PMAHandler(pma_config)
+
+                # Use constant LR scheduler for PMA
+                self.scheduler = ByteDanceLRScheduler(
+                    self.optimizer,
+                    pma_config.constant_lr_periods,
+                    config.learning_rate
+                )
+                logger.info(f"PMA enabled with constant LR periods")
+            else:
+                self.pma_handler = None
+                # Fallback to OneCycleLR if PMA disabled
+                self.scheduler = torch.optim.lr_scheduler.OneCycleLR(
+                    self.optimizer,
+                    max_lr=config.learning_rate,
+                    total_steps=config.total_steps,
+                    pct_start=0.1
+                )
+
+            # Early stopping
+            self.early_stopping = EarlyStoppingMonitor(
+                patience=config.early_stop_patience,
+                min_delta=config.early_stop_min_delta
+            )
+
+            self.scaler = torch.cuda.amp.GradScaler() if torch.cuda.is_available() else None
+
+            self.global_step = 0
+
+            total_params = sum(p.numel() for p in self.model.parameters())
+            logger.info(f"Titans model: {total_params:,} parameters")
+            logger.info(f"Training for {config.total_steps:,} steps ({config.total_tokens/1e6:.1f}M tokens)")
+
+        def train_step(self, batch: torch.Tensor) -> Dict:
+            self.model.train()
+
+            input_ids = batch
+            targets = torch.cat([input_ids[:, 1:], input_ids[:, :1]], dim=1)
+
+            self.optimizer.zero_grad()
+
+            if self.scaler:
+                with torch.cuda.amp.autocast():
+                    logits, memory_stats = self.model(input_ids, store_memories=True)
+                    loss = F.cross_entropy(logits.view(-1, logits.size(-1)), targets.view(-1))
+
+                self.scaler.scale(loss).backward()
+                self.scaler.unscale_(self.optimizer)
+                torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
+                self.scaler.step(self.optimizer)
+                self.scaler.update()
+            else:
+                logits, memory_stats = self.model(input_ids, store_memories=True)
+                loss = F.cross_entropy(logits.view(-1, logits.size(-1)), targets.view(-1))
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
+                self.optimizer.step()
+
+            self.scheduler.step()
+
+            metrics = {
+                'loss': loss.item(),
+                'perplexity': torch.exp(loss).item(),
+                'learning_rate': self.scheduler.get_last_lr()[0],
+                **memory_stats
+            }
+
+            return metrics
+
+        def evaluate(self, num_batches: int = 10) -> Dict:
+            self.model.eval()
+            total_loss = 0
+
+            with torch.no_grad():
+                for _ in range(num_batches):
+                    batch = self.data_generator.generate_batch(
+                        self.config.batch_size,
+                        self.config.sequence_length,
+                        self.device
+                    )
+                    input_ids = batch
+                    targets = torch.cat([input_ids[:, 1:], input_ids[:, :1]], dim=1)
+
+                    logits, _ = self.model(input_ids, store_memories=False)
+                    loss = F.cross_entropy(logits.view(-1, logits.size(-1)), targets.view(-1))
+                    total_loss += loss.item()
+
+            avg_loss = total_loss / num_batches
+            return {
+                'eval_loss': avg_loss,
+                'eval_perplexity': np.exp(avg_loss)
+            }
+
+        def train(self):
+            logger.info("🚀 Starting Fixed Hybrid Titans Training with ByteDance PMA")
+            logger.info("✅ Using structured data generation")
+            logger.info("✅ Using constant LR periods for PMA")
+            logger.info("✅ Early stopping enabled")
+            logger.info("✅ Smaller test run (100M tokens)")
+
+            mlflow.set_tracking_uri("http://<gpu-host>:30500")
+            mlflow.set_experiment("hybrid-titans-pma-fixed")
+
+            mlflow.log_params({
+                'model_size': sum(p.numel() for p in self.model.parameters()),
+                'total_steps': self.config.total_steps,
+                'total_tokens': self.config.total_tokens,
+                'batch_size': self.config.batch_size,
+                'learning_rate': self.config.learning_rate,
+                'memory_size': self.config.memory_size,
+                'pma_enabled': self.config.pma_enabled,
+                'pma_method': self.config.pma_method,
+                'early_stop_patience': self.config.early_stop_patience,
+                'data_type': 'structured_synthetic'
+            })
+
+            start_time = time.time()
+
+            for step in range(1, self.config.total_steps + 1):
+                self.global_step = step
+
+                # Generate structured batch
+                batch = self.data_generator.generate_batch(
+                    self.config.batch_size,
+                    self.config.sequence_length,
+                    self.device
+                )
+                metrics = self.train_step(batch)
+
+                # Early stopping check
+                should_stop = self.early_stopping.update(metrics['loss'], step)
+
+                # PMA handling
+                if self.pma_handler:
+                    if self.pma_handler.should_save_checkpoint(step, self.config.total_steps):
+                        self.pma_handler.save_checkpoint(self.model, self.optimizer, step, metrics)
+
+                    if self.pma_handler.should_perform_merge(step, self.config.total_steps):
+                        logger.info("🎯 Performing ByteDance PMA merge")
+
+                        original_eval = self.evaluate()
+                        averaged_model = self.pma_handler.perform_merge(self.model)
+
+                        self.model = averaged_model.to(self.device)
+                        averaged_eval = self.evaluate()
+
+                        mlflow.log_metrics({
+                            'pma_original_loss': original_eval['eval_loss'],
+                            'pma_averaged_loss': averaged_eval['eval_loss'],
+                            'pma_improvement': original_eval['eval_loss'] - averaged_eval['eval_loss'],
+                            'pma_merge_step': step
+                        }, step=step)
+
+                        logger.info(f"PMA Results: Original: {original_eval['eval_loss']:.4f}, "
+                                   f"Averaged: {averaged_eval['eval_loss']:.4f}, "
+                                   f"Improvement: {(original_eval['eval_loss'] - averaged_eval['eval_loss']):.4f}")
+
+                        # Recreate optimizer for new model
+                        self.optimizer = torch.optim.AdamW(
+                            self.model.parameters(),
+                            lr=self.scheduler.get_last_lr()[0],
+                            weight_decay=self.config.weight_decay
+                        )
+
+                if step % 100 == 0:
+                    eval_metrics = self.evaluate()
+                    all_metrics = {**metrics, **eval_metrics}
+                    mlflow.log_metrics(all_metrics, step=step)
+
+                    elapsed = time.time() - start_time
+                    steps_per_sec = step / elapsed
+                    eta = (self.config.total_steps - step) / steps_per_sec if steps_per_sec > 0 else 0
+
+                    logger.info(f"Step {step}/{self.config.total_steps} "
+                               f"| Loss: {metrics['loss']:.4f} "
+                               f"| PPL: {metrics['perplexity']:.2f} "
+                               f"| Memory: {metrics['memory_utilization']:.2%} "
+                               f"| LR: {metrics['learning_rate']:.2e} "
+                               f"| ETA: {eta/3600:.1f}h")
+
+                    if should_stop:
+                        logger.warning(f"⚠️  Early stopping triggered at step {step}")
+                        logger.info(f"Best loss: {self.early_stopping.best_loss:.4f} at step {self.early_stopping.best_step}")
+                        mlflow.log_metric('early_stop_step', step)
+                        break
+
+            logger.info("🎉 Training completed!")
+
+            # Final evaluation
+            final_eval = self.evaluate(num_batches=50)
+            mlflow.log_metrics({
+                'final_eval_loss': final_eval['eval_loss'],
+                'final_eval_perplexity': final_eval['eval_perplexity']
+            }, step=self.global_step)
+
+    def main():
+        config = TitansConfig(
+            hidden_size=768,
+            num_layers=12,
+            memory_size=8000,
+            batch_size=8,
+            sequence_length=256,
+            learning_rate=3e-4,
+            total_tokens=int(100e6),  # 100M for test
+            pma_enabled=True,
+            pma_method='sma',
+            pma_start_fraction=0.3,
+            pma_merge_fraction=0.8,
+            early_stop_patience=500,
+            early_stop_min_delta=0.001
+        )
+
+        device = "cuda:0" if torch.cuda.is_available() else "cpu"
+        trainer = HybridTitansTrainer(config, device)
+        trainer.train()
+
+    if __name__ == "__main__":
+        main()
+
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: hybrid-titans-pma-simple
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      runtimeClassName: nvidia
+      nodeSelector:
+        kubernetes.io/hostname: ndn-master
+      containers:
+      - name: hybrid-titans-simple
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: ["bash", "-c"]
+        args:
+        - |
+          echo "🚀 Installing PyTorch and dependencies..."
+          pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
+          pip install mlflow==2.8.0
+          echo "✅ Dependencies installed"
+          echo "🔍 Checking GPU..."
+          python -c "import torch; print(f'CUDA available: {torch.cuda.is_available()}'); print(f'GPU count: {torch.cuda.device_count()}')"
+          echo "🏃 Starting training..."
+          python /config/hybrid_titans_fixed.py
+        volumeMounts:
+        - name: config
+          mountPath: /config
+        resources:
+          requests:
+            nvidia.com/gpu: 1
+            memory: "12Gi"
+            cpu: "1"
+          limits:
+            nvidia.com/gpu: 1
+            memory: "24Gi"
+            cpu: "4"
+        env:
+        - name: CUDA_VISIBLE_DEVICES
+          value: "1"  # Use RTX 3090
+        - name: NVIDIA_VISIBLE_DEVICES
+          value: all
+        - name: NVIDIA_DRIVER_CAPABILITIES
+          value: compute,utility
+        - name: MLFLOW_TRACKING_URI
+          value: "http://<gpu-host>:30500"
+        - name: PYTHONUNBUFFERED
+          value: "1"
+      volumes:
+      - name: config
+        configMap:
+          name: hybrid-titans-simple-config

@@ -4,12 +4,12 @@ Submit scatter/gather PMA training as a Ray job
 This properly packages and submits the job to the Ray cluster
 """
 
+import logging
 import os
-import tempfile
 import shutil
 import subprocess
+import tempfile
 import time
-import logging
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -17,24 +17,24 @@ logger = logging.getLogger(__name__)
 
 def create_job_package():
     """Create a job package with all necessary files"""
-    
+
     # Create temporary directory for job files
     job_dir = tempfile.mkdtemp(prefix="scatter_gather_job_")
     logger.info(f"Creating job package in {job_dir}")
-    
+
     # Copy necessary files
     files_to_copy = [
         "scripts/scatter_gather_pma.py",
-        "scripts/focused_roadmap_implementation.py", 
+        "scripts/focused_roadmap_implementation.py",
         "scripts/professional_tokenizer.py",
-        "scripts/realistic_tokenizer.py"
+        "scripts/realistic_tokenizer.py",
     ]
-    
+
     for file_path in files_to_copy:
         if os.path.exists(file_path):
             shutil.copy(file_path, job_dir)
             logger.info(f"  Added {os.path.basename(file_path)}")
-    
+
     # Create the main job script
     main_script = """#!/usr/bin/env python3
 import subprocess
@@ -67,24 +67,24 @@ config = ScatterGatherConfig(
     hidden_size=768,
     num_layers=12,
     num_heads=12,
-    
-    # Training parameters  
+
+    # Training parameters
     batch_size=8,
     sequence_length=256,
     steps_per_checkpoint=25,
     num_generations=12,  # 300 total steps
     learning_rate=3e-4,
-    
+
     # Scatter/gather parameters
     num_workers=4,
     merge_alpha=0.7,
     fault_tolerance=True,
     min_workers_for_merge=2,
-    
+
     # MLflow
     mlflow_uri="http://mlflow-server.mlflow.svc.cluster.local:5000",
     experiment_name="scatter-gather-pma-ray-job",
-    
+
     # Ray resources
     gpu_per_worker=0.5,  # 2 GPUs / 4 workers
     cpu_per_worker=4
@@ -104,10 +104,10 @@ sequential_estimate = 300 * 2  # ~2s per step
 speedup = sequential_estimate / results['total_time']
 logger.info(f"Estimated speedup vs sequential: {speedup:.2f}x")
 """
-    
+
     with open(os.path.join(job_dir, "main.py"), "w") as f:
         f.write(main_script)
-    
+
     # Create requirements.txt
     requirements = """torch>=2.0.0
 transformers>=4.30.0
@@ -117,45 +117,51 @@ psutil
 accelerate
 sentencepiece
 """
-    
+
     with open(os.path.join(job_dir, "requirements.txt"), "w") as f:
         f.write(requirements)
-    
+
     return job_dir
 
 
 def submit_ray_job(job_dir):
     """Submit the job to Ray cluster"""
-    
+
     # Ray dashboard/API is on port 31011 (8265 internal)
     RAY_ADDRESS = "http://<gpu-host>:31011"
-    
+
     logger.info(f"\n🚀 Submitting job to Ray cluster at {RAY_ADDRESS}")
-    
+
     # Build the ray job submit command
     cmd = [
-        "ray", "job", "submit",
-        "--address", RAY_ADDRESS,
-        "--working-dir", job_dir,
-        "--runtime-env-json", '{"pip": "./requirements.txt"}',
+        "ray",
+        "job",
+        "submit",
+        "--address",
+        RAY_ADDRESS,
+        "--working-dir",
+        job_dir,
+        "--runtime-env-json",
+        '{"pip": "./requirements.txt"}',
         "--",
-        "python", "main.py"
+        "python",
+        "main.py",
     ]
-    
+
     logger.info(f"Command: {' '.join(cmd)}")
-    
+
     # Submit the job
     result = subprocess.run(cmd, capture_output=True, text=True)
-    
+
     if result.returncode == 0:
         logger.info("✅ Job submitted successfully!")
         logger.info(result.stdout)
-        
+
         # Extract job ID from output
-        for line in result.stdout.split('\n'):
-            if 'Job ID' in line or 'job_id' in line:
+        for line in result.stdout.split("\n"):
+            if "Job ID" in line or "job_id" in line:
                 logger.info(f"📋 {line}")
-        
+
         return True
     else:
         logger.error("❌ Job submission failed!")
@@ -165,17 +171,17 @@ def submit_ray_job(job_dir):
 
 def main():
     """Main entry point"""
-    
+
     logger.info("🎯 Scatter/Gather PMA Ray Job Submission")
     logger.info("=" * 60)
-    
+
     # Create job package
     job_dir = create_job_package()
-    
+
     try:
         # Submit the job
         success = submit_ray_job(job_dir)
-        
+
         if success:
             logger.info("\n📊 Monitor your job:")
             logger.info("  Ray Dashboard: http://<gpu-host>:31011")
@@ -184,7 +190,7 @@ def main():
             logger.info("  ray job status <job_id>")
             logger.info("  ray job logs <job_id>")
             logger.info("  ray job stop <job_id>")
-        
+
     finally:
         # Cleanup
         shutil.rmtree(job_dir)

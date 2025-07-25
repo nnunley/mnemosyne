@@ -146,7 +146,7 @@ kubectl logs -n ray-cluster job/clean-end-to-end-stages-1-10 | grep "Baseline pe
 helm install sensitive-training ./helm/clean-training -n ray-cluster \
   --set training.perplexityMonitoring.thresholdPercent=5.0
 
-# Very conservative (25% threshold)  
+# Very conservative (25% threshold)
 helm install conservative-training ./helm/clean-training -n ray-cluster \
   --set training.perplexityMonitoring.thresholdPercent=25.0
 ```
@@ -208,7 +208,7 @@ helm/clean-training/
 ├── values.yaml                         # Default configuration
 └── templates/
     ├── _helpers.tpl                    # Template helpers
-    ├── job.yaml                        # Main job template  
+    ├── job.yaml                        # Main job template
     └── service.yaml                    # Optional service
 
 scripts/

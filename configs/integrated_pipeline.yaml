@@ -50,7 +50,7 @@ temperature_schedule: "cosine"  # cosine, linear, adaptive
 integration_mode: "adaptive"  # parallel, serial, adaptive
 reasoning_capabilities:
   - "latent_reasoning"
-  - "symbolic_computation" 
+  - "symbolic_computation"
   - "chain_of_thought"
   - "concept_learning"
 enable_memory: true
@@ -93,7 +93,7 @@ mlflow_tracking_uri: "http://<gpu-host>:30500"  # Kubernetes MLflow
 auto_log_parameters: true
 auto_log_metrics: true
 
-# Prometheus Configuration  
+# Prometheus Configuration
 prometheus_gateway: "<gpu-host>:30090"  # Kubernetes Prometheus
 prometheus_job_name: "integrated-training"
 export_metrics_interval: 30  # seconds
@@ -111,7 +111,7 @@ hyperopt_config:
     lower: 1e-5
     upper: 1e-3
   batch_size:
-    type: "choice" 
+    type: "choice"
     values: [4, 8, 16]
   temperature_schedule:
     type: "choice"
@@ -119,7 +119,7 @@ hyperopt_config:
   integration_mode:
     type: "choice"
     values: ["parallel", "serial", "adaptive"]
-  
+
   # Optimization settings
   num_samples: 10  # Number of hyperparameter combinations
   max_epochs_per_trial: 1  # Early stopping per trial
@@ -133,7 +133,7 @@ production:
     perplexity_reduction: 0.25  # Minimum 25% improvement
     generation_speed: 100  # Minimum 100 tokens/sec
     memory_efficiency: 0.8  # Maximum 80% memory usage
-  
+
   monitoring:
     alert_thresholds:
       perplexity_increase: 0.1  # 10% degradation
@@ -155,19 +155,19 @@ experiment:
   papers_implemented:
     - "Mercury: Ultra-Fast Language Models Based on Diffusion"
     - "Discrete Diffusion Modeling by Estimating the Ratios of the Data Distribution"
-    - "Improving Rule-based Reasoning in LLMs using Neurosymbolic Representations"  
+    - "Improving Rule-based Reasoning in LLMs using Neurosymbolic Representations"
     - "Titans: Learning to Memorize at Test Time"
     - "Test-Time Reinforcement Learning"
     - "ByteDance Pre-trained Model Averaging"
     - "SmolLM3 Multi-Stage Training"
-  
+
   expected_outcomes:
     perplexity_reduction: "25-75%"
     generation_speed: "100-500 tokens/sec"
     context_length: "500K-1.5M tokens"
     reasoning_improvement: "15.4x problem solving"
     ttrl_performance: "211% improvement"
-    
+
   success_criteria:
     - "4/5 paper targets achieved"
     - "Production-ready model deployment"

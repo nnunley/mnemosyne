@@ -1,0 +1,563 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: stage2-multilingual-training
+  namespace: ray-cluster
+  labels:
+    app: sedd-mercury
+    experiment: stage2-multilingual
+    stage: "2"
+spec:
+  template:
+    spec:
+      runtimeClassName: nvidia  # GPU support
+      restartPolicy: Never
+      containers:
+      - name: stage2-trainer
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: ["python", "-c"]
+        args:
+        - |
+          import subprocess
+          import sys
+          import time
+          import os
+
+          print("🌍 STAGE 2: MULTILINGUAL REAL DATA TRAINING")
+          print("=" * 70)
+
+          # Install dependencies
+          print("Installing dependencies...")
+          subprocess.check_call([
+              sys.executable, "-m", "pip", "install", "-q",
+              "--cache-dir", "/fast/pip-cache",
+              "torch==2.0.1", "transformers==4.36.0", "datasets==2.14.0",
+              "mlflow==2.12.1", "numpy==1.24.3", "sentencepiece==0.1.99"
+          ])
+
+          import torch
+          import torch.nn as nn
+          import torch.nn.functional as F
+          import numpy as np
+          from transformers import (
+              AutoTokenizer,
+              XLMRobertaTokenizer,
+              T5Tokenizer,
+              MBartTokenizer,
+              PreTrainedTokenizerFast
+          )
+          from datasets import load_dataset, concatenate_datasets
+          import mlflow
+          import logging
+          from dataclasses import dataclass
+          from typing import Optional, Dict, List
+          import gc
+
+          logging.basicConfig(level=logging.INFO)
+          logger = logging.getLogger(__name__)
+
+          # GPU Setup
+          device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+          if torch.cuda.is_available():
+              gpu_name = torch.cuda.get_device_name(0)
+              gpu_memory = torch.cuda.get_device_properties(0).total_memory / 1024**3
+              print(f"✅ GPU detected: {gpu_name} ({gpu_memory:.1f} GB)")
+          else:
+              print("❌ No GPU detected! Running on CPU (will be slow)")
+
+          # MLflow setup
+          mlflow.set_tracking_uri("http://mlflow.mlflow.svc.cluster.local:5000")
+          mlflow.set_experiment("stage2-multilingual-training")
+
+          @dataclass
+          class MultilingualConfig:
+              # Tokenizer options
+              tokenizer_type: str = "xlm-roberta"  # Options: xlm-roberta, mt5, mbart, custom
+              vocab_size: int = 250002  # XLM-RoBERTa size
+
+              # Model architecture
+              hidden_size: int = 768
+              num_layers: int = 12
+              num_heads: int = 12
+              max_length: int = 512
+
+              # Training
+              batch_size: int = 6
+              learning_rate: float = 3e-4
+              num_steps: int = 10000  # Fixed steps instead of epochs
+              gradient_accumulation_steps: int = 4
+              warmup_steps: int = 500
+
+              # Data - multilingual datasets
+              datasets: Dict[str, Dict] = None
+
+              # Checkpointing
+              save_steps: int = 500
+              eval_steps: int = 100
+              logging_steps: int = 10
+
+              # Mixed precision
+              use_amp: bool = True
+
+              def __post_init__(self):
+                  if self.datasets is None:
+                      self.datasets = {
+                          "english": {
+                              "name": "wikitext",
+                              "config": "wikitext-103-v1",
+                              "split": "train[:20%]",  # Use subset for speed
+                              "weight": 0.3
+                          },
+                          "multilingual": {
+                              "name": "wikipedia",
+                              "config": "20220301.simple",  # Simple Wikipedia (multiple languages)
+                              "split": "train[:10%]",
+                              "weight": 0.3
+                          },
+                          "code": {
+                              "name": "codeparrot/github-code",
+                              "config": "Python",
+                              "split": "train[:5%]",
+                              "weight": 0.2
+                          },
+                          "chinese": {
+                              "name": "wikipedia",
+                              "config": "20220301.zh",
+                              "split": "train[:5%]",
+                              "weight": 0.1
+                          },
+                          "spanish": {
+                              "name": "wikipedia",
+                              "config": "20220301.es",
+                              "split": "train[:5%]",
+                              "weight": 0.1
+                          }
+                      }
+
+          def get_multilingual_tokenizer(config: MultilingualConfig):
+              """Get appropriate multilingual tokenizer"""
+              logger.info(f"Loading {config.tokenizer_type} tokenizer...")
+
+              if config.tokenizer_type == "xlm-roberta":
+                  # XLM-RoBERTa: 100 languages, good balance
+                  tokenizer = XLMRobertaTokenizer.from_pretrained(
+                      'xlm-roberta-base',
+                      cache_dir='/fast/huggingface'
+                  )
+              elif config.tokenizer_type == "mt5":
+                  # mT5: 101 languages, good for generation
+                  tokenizer = T5Tokenizer.from_pretrained(
+                      'google/mt5-small',
+                      cache_dir='/fast/huggingface'
+                  )
+              elif config.tokenizer_type == "mbart":
+                  # mBART: 50 languages, good for translation
+                  tokenizer = MBartTokenizer.from_pretrained(
+                      'facebook/mbart-large-50',
+                      cache_dir='/fast/huggingface'
+                  )
+              else:
+                  # Custom multilingual tokenizer could go here
+                  raise ValueError(f"Unknown tokenizer type: {config.tokenizer_type}")
+
+              # Ensure we have pad token
+              if tokenizer.pad_token is None:
+                  tokenizer.pad_token = tokenizer.eos_token or "<pad>"
+
+              logger.info(f"Tokenizer loaded: vocab_size={tokenizer.vocab_size}")
+              return tokenizer
+
+          class MultilingualSEDDModel(nn.Module):
+              """SEDD model with multilingual support"""
+              def __init__(self, config: MultilingualConfig):
+                  super().__init__()
+                  self.config = config
+
+                  # Embeddings
+                  self.token_embedding = nn.Embedding(config.vocab_size, config.hidden_size)
+                  self.position_embedding = nn.Embedding(config.max_length, config.hidden_size)
+
+                  # Language embedding for conditioning (optional)
+                  self.language_embedding = nn.Embedding(10, config.hidden_size)  # Up to 10 languages
+
+                  self.dropout = nn.Dropout(0.1)
+
+                  # Transformer
+                  encoder_layer = nn.TransformerEncoderLayer(
+                      d_model=config.hidden_size,
+                      nhead=config.num_heads,
+                      dim_feedforward=config.hidden_size * 4,
+                      dropout=0.1,
+                      activation='gelu',
+                      batch_first=True
+                  )
+                  self.transformer = nn.TransformerEncoder(encoder_layer, config.num_layers)
+
+                  # Output
+                  self.ln_f = nn.LayerNorm(config.hidden_size)
+                  self.lm_head = nn.Linear(config.hidden_size, config.vocab_size, bias=False)
+
+                  # Tie weights
+                  self.lm_head.weight = self.token_embedding.weight
+
+                  self.apply(self._init_weights)
+
+              def _init_weights(self, module):
+                  if isinstance(module, nn.Linear):
+                      torch.nn.init.normal_(module.weight, mean=0.0, std=0.02)
+                      if module.bias is not None:
+                          torch.nn.init.zeros_(module.bias)
+                  elif isinstance(module, nn.Embedding):
+                      torch.nn.init.normal_(module.weight, mean=0.0, std=0.02)
+                  elif isinstance(module, nn.LayerNorm):
+                      torch.nn.init.zeros_(module.bias)
+                      torch.nn.init.ones_(module.weight)
+
+              def forward(self, input_ids, attention_mask=None, language_ids=None, labels=None):
+                  batch_size, seq_len = input_ids.shape
+
+                  # Token embeddings
+                  token_embeds = self.token_embedding(input_ids)
+
+                  # Position embeddings
+                  position_ids = torch.arange(seq_len, dtype=torch.long, device=input_ids.device)
+                  position_ids = position_ids.unsqueeze(0).expand(batch_size, -1)
+                  position_embeds = self.position_embedding(position_ids)
+
+                  # Combine embeddings
+                  hidden_states = token_embeds + position_embeds
+
+                  # Add language embedding if provided
+                  if language_ids is not None:
+                      lang_embeds = self.language_embedding(language_ids).unsqueeze(1)
+                      hidden_states = hidden_states + lang_embeds
+
+                  hidden_states = self.dropout(hidden_states)
+
+                  # Causal mask
+                  causal_mask = nn.Transformer.generate_square_subsequent_mask(seq_len).to(input_ids.device)
+
+                  # Transformer
+                  hidden_states = self.transformer(hidden_states, mask=causal_mask)
+
+                  # Output
+                  hidden_states = self.ln_f(hidden_states)
+                  logits = self.lm_head(hidden_states)
+
+                  # Loss
+                  loss = None
+                  if labels is not None:
+                      shift_logits = logits[..., :-1, :].contiguous()
+                      shift_labels = labels[..., 1:].contiguous()
+
+                      loss = F.cross_entropy(
+                          shift_logits.view(-1, self.config.vocab_size),
+                          shift_labels.view(-1),
+                          ignore_index=-100
+                      )
+
+                  return {'loss': loss, 'logits': logits}
+
+          def load_multilingual_datasets(config: MultilingualConfig, tokenizer):
+              """Load and combine multilingual datasets"""
+              all_datasets = []
+
+              for lang_name, dataset_config in config.datasets.items():
+                  try:
+                      logger.info(f"Loading {lang_name} dataset...")
+
+                      if dataset_config["name"] == "wikipedia":
+                          # Wikipedia requires language config
+                          dataset = load_dataset(
+                              dataset_config["name"],
+                              dataset_config["config"],
+                              cache_dir='/fast/huggingface',
+                              split=dataset_config["split"],
+                              trust_remote_code=True
+                          )
+                          text_column = "text"
+                      elif dataset_config["name"] == "codeparrot/github-code":
+                          dataset = load_dataset(
+                              dataset_config["name"],
+                              data_dir=dataset_config["config"],
+                              cache_dir='/fast/huggingface',
+                              split=dataset_config["split"],
+                              trust_remote_code=True
+                          )
+                          text_column = "code"
+                      else:
+                          dataset = load_dataset(
+                              dataset_config["name"],
+                              dataset_config["config"],
+                              cache_dir='/fast/huggingface',
+                              split=dataset_config["split"]
+                          )
+                          text_column = "text"
+
+                      logger.info(f"{lang_name}: {len(dataset)} examples loaded")
+
+                      # Add language identifier
+                      lang_id = list(config.datasets.keys()).index(lang_name)
+
+                      def preprocess_function(examples):
+                          # Get text from appropriate column
+                          texts = examples.get(text_column, examples.get("content", []))
+
+                          # Tokenize
+                          tokenized = tokenizer(
+                              texts,
+                              padding='max_length',
+                              truncation=True,
+                              max_length=config.max_length,
+                              return_tensors='pt'
+                          )
+
+                          # Add language ID
+                          batch_size = len(texts)
+                          tokenized['language_ids'] = [lang_id] * batch_size
+
+                          # Create labels
+                          tokenized['labels'] = tokenized['input_ids'].clone()
+
+                          return tokenized
+
+                      # Process dataset
+                      processed = dataset.map(
+                          preprocess_function,
+                          batched=True,
+                          remove_columns=dataset.column_names,
+                          desc=f"Processing {lang_name}"
+                      )
+
+                      # Sample based on weight
+                      num_samples = int(len(processed) * dataset_config["weight"])
+                      if num_samples < len(processed):
+                          processed = processed.select(range(num_samples))
+
+                      all_datasets.append(processed)
+
+                  except Exception as e:
+                      logger.warning(f"Failed to load {lang_name}: {e}")
+                      continue
+
+              # Combine all datasets
+              if all_datasets:
+                  combined_dataset = concatenate_datasets(all_datasets)
+                  combined_dataset = combined_dataset.shuffle(seed=42)
+                  logger.info(f"Total combined dataset: {len(combined_dataset)} examples")
+                  return combined_dataset
+              else:
+                  raise ValueError("No datasets could be loaded!")
+
+          def train_multilingual():
+              config = MultilingualConfig()
+
+              # Get tokenizer
+              tokenizer = get_multilingual_tokenizer(config)
+              config.vocab_size = tokenizer.vocab_size  # Update with actual size
+
+              # Load datasets
+              train_dataset = load_multilingual_datasets(config, tokenizer)
+
+              # Create dataloader
+              from torch.utils.data import DataLoader
+              train_dataloader = DataLoader(
+                  train_dataset,
+                  batch_size=config.batch_size,
+                  shuffle=True,
+                  num_workers=2,
+                  pin_memory=True if device.type == "cuda" else False
+              )
+
+              # Initialize model
+              logger.info("Initializing multilingual model...")
+              model = MultilingualSEDDModel(config).to(device)
+
+              # Count parameters
+              total_params = sum(p.numel() for p in model.parameters())
+              logger.info(f"Total parameters: {total_params:,}")
+
+              # Optimizer
+              optimizer = torch.optim.AdamW(
+                  model.parameters(),
+                  lr=config.learning_rate,
+                  weight_decay=0.01
+              )
+
+              # Scheduler
+              from transformers import get_linear_schedule_with_warmup
+              scheduler = get_linear_schedule_with_warmup(
+                  optimizer,
+                  num_warmup_steps=config.warmup_steps,
+                  num_training_steps=config.num_steps
+              )
+
+              # Mixed precision
+              scaler = torch.cuda.amp.GradScaler() if config.use_amp and device.type == "cuda" else None
+
+              # Training
+              with mlflow.start_run():
+                  # Log params
+                  mlflow.log_params({
+                      "model_type": "Multilingual-SEDD",
+                      "tokenizer": config.tokenizer_type,
+                      "vocab_size": config.vocab_size,
+                      "languages": len(config.datasets),
+                      "hidden_size": config.hidden_size,
+                      "num_layers": config.num_layers,
+                      "device": str(device),
+                      "total_params": total_params
+                  })
+
+                  global_step = 0
+                  best_loss = float('inf')
+                  data_iter = iter(train_dataloader)
+
+                  logger.info("Starting multilingual training...")
+                  start_time = time.time()
+
+                  model.train()
+                  while global_step < config.num_steps:
+                      # Get batch (cycle through dataset)
+                      try:
+                          batch = next(data_iter)
+                      except StopIteration:
+                          data_iter = iter(train_dataloader)
+                          batch = next(data_iter)
+
+                      # Move to device
+                      batch = {k: v.to(device) if isinstance(v, torch.Tensor) else v
+                              for k, v in batch.items()}
+
+                      # Forward pass
+                      if config.use_amp and scaler is not None:
+                          with torch.cuda.amp.autocast():
+                              outputs = model(**batch)
+                              loss = outputs['loss'] / config.gradient_accumulation_steps
+
+                          scaler.scale(loss).backward()
+                      else:
+                          outputs = model(**batch)
+                          loss = outputs['loss'] / config.gradient_accumulation_steps
+                          loss.backward()
+
+                      # Gradient accumulation
+                      if (global_step + 1) % config.gradient_accumulation_steps == 0:
+                          if scaler is not None:
+                              scaler.unscale_(optimizer)
+                              torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                              scaler.step(optimizer)
+                              scaler.update()
+                          else:
+                              torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                              optimizer.step()
+
+                          scheduler.step()
+                          optimizer.zero_grad()
+
+                      # Logging
+                      if global_step % config.logging_steps == 0:
+                          loss_val = loss.item() * config.gradient_accumulation_steps
+                          perplexity = torch.exp(torch.tensor(loss_val))
+
+                          logger.info(
+                              f"Step {global_step}/{config.num_steps} | "
+                              f"Loss: {loss_val:.4f} | "
+                              f"PPL: {perplexity:.2f} | "
+                              f"LR: {scheduler.get_last_lr()[0]:.2e}"
+                          )
+
+                          mlflow.log_metrics({
+                              "train_loss": loss_val,
+                              "perplexity": perplexity.item(),
+                              "learning_rate": scheduler.get_last_lr()[0]
+                          }, step=global_step)
+
+                          if loss_val < best_loss:
+                              best_loss = loss_val
+
+                      # Save checkpoint
+                      if global_step % config.save_steps == 0 and global_step > 0:
+                          checkpoint_path = f"/fast/checkpoints/multilingual_step_{global_step}.pt"
+                          os.makedirs(os.path.dirname(checkpoint_path), exist_ok=True)
+                          torch.save({
+                              'model_state_dict': model.state_dict(),
+                              'config': config.__dict__,
+                              'step': global_step,
+                              'best_loss': best_loss
+                          }, checkpoint_path)
+                          logger.info(f"Checkpoint saved: {checkpoint_path}")
+
+                      global_step += 1
+
+                      # Memory cleanup
+                      if global_step % 100 == 0:
+                          if device.type == "cuda":
+                              torch.cuda.empty_cache()
+                          gc.collect()
+
+                  # Training complete
+                  training_time = time.time() - start_time
+                  logger.info(f"\n{'='*50}")
+                  logger.info(f"MULTILINGUAL TRAINING COMPLETE!")
+                  logger.info(f"Training time: {training_time/60:.1f} minutes")
+                  logger.info(f"Best loss: {best_loss:.4f}")
+                  logger.info(f"Best perplexity: {torch.exp(torch.tensor(best_loss)):.2f}")
+
+                  # Test generation in multiple languages
+                  logger.info("\nTesting multilingual generation...")
+                  model.eval()
+                  test_prompts = [
+                      ("The future of AI is", 0),  # English
+                      ("def fibonacci(n):", 2),     # Code
+                      ("人工智能的未来", 3),           # Chinese
+                      ("El futuro de la IA", 4)     # Spanish
+                  ]
+
+                  with torch.no_grad():
+                      for prompt, lang_id in test_prompts:
+                          inputs = tokenizer(prompt, return_tensors='pt').to(device)
+                          inputs['language_ids'] = torch.tensor([lang_id]).to(device)
+
+                          # Generate
+                          generated_ids = inputs['input_ids']
+                          for _ in range(30):
+                              outputs = model(generated_ids, language_ids=inputs['language_ids'])
+                              next_token_logits = outputs['logits'][:, -1, :]
+                              next_token_id = torch.multinomial(F.softmax(next_token_logits / 0.8, dim=-1), 1)
+                              generated_ids = torch.cat([generated_ids, next_token_id], dim=1)
+
+                          generated_text = tokenizer.decode(generated_ids[0], skip_special_tokens=True)
+                          logger.info(f"Lang {lang_id}: {generated_text[:100]}...")
+
+          if __name__ == "__main__":
+              train_multilingual()
+
+        env:
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        - name: CUDA_VISIBLE_DEVICES
+          value: "0"
+
+        resources:
+          requests:
+            nvidia.com/gpu: 1
+            memory: "16Gi"  # More memory for multiple datasets
+            cpu: "2"
+          limits:
+            nvidia.com/gpu: 1
+            memory: "24Gi"
+            cpu: "4"
+
+        volumeMounts:
+        - name: fast-cache
+          mountPath: /fast
+
+      volumes:
+      - name: fast-cache
+        hostPath:
+          path: /fast
+          type: Directory
+
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 7200

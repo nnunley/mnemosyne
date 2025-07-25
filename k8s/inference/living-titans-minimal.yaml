@@ -1,0 +1,350 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: titans-living-memory
+  namespace: ray-cluster
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 50Gi  # For persistent memory storage
+  storageClassName: local-path
+
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: living-titans-learner
+  namespace: ray-cluster
+spec:
+  serviceName: living-titans
+  replicas: 1
+  selector:
+    matchLabels:
+      app: living-titans
+  template:
+    metadata:
+      labels:
+        app: living-titans
+    spec:
+      runtimeClassName: nvidia  # For GPU
+      nodeSelector:
+        kubernetes.io/hostname: ndn-master
+
+      initContainers:
+      # Install Ollama and pull model
+      - name: setup-tutor
+        image: ollama/ollama:latest
+        command:
+        - sh
+        - -c
+        - |
+          ollama pull phi3:mini  # 3.8B model, fast and capable
+          echo "Tutor model ready!"
+        volumeMounts:
+        - name: ollama-models
+          mountPath: /root/.ollama
+
+      containers:
+      # Main living learner
+      - name: titans-learner
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: ["python", "-c"]
+        args:
+          - |
+            import subprocess
+            import sys
+            print("🧠 LIVING TITANS: Self-Directed Learning System")
+            print("=" * 70)
+
+            # Install dependencies
+            subprocess.check_call([
+                sys.executable, "-m", "pip", "install", "-q",
+                "torch==2.0.1", "transformers==4.36.0",
+                "lmdb", "redis", "ollama"
+            ])
+
+            import torch
+            import time
+            import lmdb
+            import json
+            import numpy as np
+            from pathlib import Path
+
+            class PersistentTitansMemory:
+                """Memory that persists across sessions"""
+                def __init__(self, memory_path="/fast/living_memory"):
+                    self.memory_path = Path(memory_path)
+                    self.memory_path.mkdir(exist_ok=True)
+
+                    # LMDB for fast persistent storage
+                    self.env = lmdb.open(
+                        str(self.memory_path / "lmdb"),
+                        map_size=10 * 1024**3  # 10GB
+                    )
+
+                    # In-memory buffers
+                    self.short_term = []
+                    self.surprise_history = []
+
+                def store_interaction(self, input_text, output_text, surprise_score):
+                    """Store an interaction with surprise score"""
+                    timestamp = time.time()
+                    interaction = {
+                        'timestamp': timestamp,
+                        'input': input_text,
+                        'output': output_text,
+                        'surprise': surprise_score
+                    }
+
+                    # Add to short-term
+                    self.short_term.append(interaction)
+
+                    # Persist if surprising
+                    if surprise_score > 0.5:
+                        with self.env.begin(write=True) as txn:
+                            key = f"surprise_{timestamp}".encode()
+                            txn.put(key, json.dumps(interaction).encode())
+
+                    # Track surprise over time
+                    self.surprise_history.append((timestamp, surprise_score))
+
+                def get_high_surprise_memories(self, n=10):
+                    """Retrieve most surprising past interactions"""
+                    memories = []
+                    with self.env.begin() as txn:
+                        cursor = txn.cursor()
+                        for key, value in cursor:
+                            if key.startswith(b"surprise_"):
+                                memory = json.loads(value.decode())
+                                memories.append(memory)
+
+                    # Sort by surprise score
+                    memories.sort(key=lambda x: x['surprise'], reverse=True)
+                    return memories[:n]
+
+                def analyze_learning_progress(self):
+                    """Analyze how surprise changes over time"""
+                    if len(self.surprise_history) < 10:
+                        return "Too early to analyze"
+
+                    recent = [s for _, s in self.surprise_history[-100:]]
+                    older = [s for _, s in self.surprise_history[-200:-100]]
+
+                    if older:
+                        avg_recent = np.mean(recent)
+                        avg_older = np.mean(older)
+
+                        if avg_recent < avg_older * 0.8:
+                            return f"Learning! Surprise decreased from {avg_older:.3f} to {avg_recent:.3f}"
+                        else:
+                            return f"Still exploring. Surprise level: {avg_recent:.3f}"
+
+                    return f"Current surprise level: {np.mean(recent):.3f}"
+
+            class MinimalLivingTitans:
+                """Minimal implementation to test the concept"""
+                def __init__(self):
+                    print("Initializing Living Titans...")
+                    self.memory = PersistentTitansMemory()
+                    self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+                    # For this test, use a simple model
+                    # In production, load your trained Titans+TTRL model
+                    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+                    print("Loading base model...")
+                    self.tokenizer = AutoTokenizer.from_pretrained("microsoft/phi-2")
+                    self.model = AutoModelForCausalLM.from_pretrained(
+                        "microsoft/phi-2",
+                        torch_dtype=torch.float16,
+                        device_map="auto"
+                    )
+
+                    # Simple surprise computation (perplexity-based)
+                    self.baseline_perplexity = 50.0  # Will adapt
+
+                def compute_surprise(self, input_text, output_text):
+                    """Compute surprise as deviation from expected perplexity"""
+                    inputs = self.tokenizer(input_text + output_text, return_tensors="pt")
+
+                    with torch.no_grad():
+                        outputs = self.model(**inputs, labels=inputs["input_ids"])
+                        perplexity = torch.exp(outputs.loss).item()
+
+                    # Surprise = how much this deviates from baseline
+                    surprise = abs(perplexity - self.baseline_perplexity) / self.baseline_perplexity
+
+                    # Update baseline (moving average)
+                    self.baseline_perplexity = 0.95 * self.baseline_perplexity + 0.05 * perplexity
+
+                    return min(surprise, 1.0)  # Cap at 1.0
+
+                def generate_response(self, input_text):
+                    """Generate a response"""
+                    # Add context from high-surprise memories
+                    memories = self.memory.get_high_surprise_memories(3)
+
+                    context = "Previous interesting exchanges:\\n"
+                    for m in memories:
+                        context += f"Q: {m['input']}\\nA: {m['output']}\\n"
+
+                    prompt = context + f"\\nCurrent question: {input_text}\\nAnswer:"
+
+                    inputs = self.tokenizer(prompt, return_tensors="pt", max_length=512, truncation=True)
+
+                    with torch.no_grad():
+                        outputs = self.model.generate(
+                            **inputs,
+                            max_new_tokens=100,
+                            temperature=0.8,
+                            do_sample=True
+                        )
+
+                    response = self.tokenizer.decode(outputs[0], skip_special_tokens=True)
+                    response = response.split("Answer:")[-1].strip()
+
+                    return response
+
+                def curiosity_question(self):
+                    """Generate a curiosity-driven question based on surprises"""
+                    memories = self.memory.get_high_surprise_memories(5)
+
+                    if not memories:
+                        return "What is something interesting?"
+
+                    # Find patterns in surprising things
+                    topics = [m['input'] for m in memories]
+
+                    prompt = f"Based on these topics that were surprising: {topics}, what would be an interesting related question to explore?"
+
+                    inputs = self.tokenizer(prompt, return_tensors="pt", max_length=256, truncation=True)
+
+                    with torch.no_grad():
+                        outputs = self.model.generate(
+                            **inputs,
+                            max_new_tokens=50,
+                            temperature=0.9,
+                            do_sample=True
+                        )
+
+                    question = self.tokenizer.decode(outputs[0], skip_special_tokens=True)
+                    question = question.split("explore?")[-1].strip()
+
+                    return question
+
+                def live_interaction(self, user_input):
+                    """Main interaction loop"""
+                    print(f"\\n👤 User: {user_input}")
+
+                    # Generate response
+                    response = self.generate_response(user_input)
+                    print(f"🤖 Titans: {response}")
+
+                    # Compute surprise
+                    surprise = self.compute_surprise(user_input, response)
+                    print(f"😮 Surprise level: {surprise:.3f}")
+
+                    # Store interaction
+                    self.memory.store_interaction(user_input, response, surprise)
+
+                    # Generate curiosity question if surprised
+                    if surprise > 0.3:
+                        curiosity = self.curiosity_question()
+                        print(f"🤔 Curious about: {curiosity}")
+                    else:
+                        curiosity = None
+
+                    # Analyze progress
+                    progress = self.memory.analyze_learning_progress()
+                    print(f"📊 Progress: {progress}")
+
+                    return response, surprise, curiosity
+
+            # Test the system
+            def main():
+                print("\\nStarting Living Titans test...")
+                learner = MinimalLivingTitans()
+
+                # Simulate interactions
+                test_queries = [
+                    "What is 2+2?",
+                    "What is 10+10?",
+                    "Why does 2+2 equal 4?",
+                    "What is addition?",
+                    "Can you add three numbers?",
+                    "What is 2+2+2?",
+                    "Is addition like counting?",
+                    "What's the biggest number you can add?",
+                ]
+
+                for query in test_queries:
+                    learner.live_interaction(query)
+                    time.sleep(1)  # Pause between interactions
+                    print("-" * 50)
+
+                # Show what it learned
+                print("\\n🎓 High surprise memories:")
+                for mem in learner.memory.get_high_surprise_memories():
+                    print(f"  Q: {mem['input']}")
+                    print(f"  A: {mem['output']}")
+                    print(f"  Surprise: {mem['surprise']:.3f}\\n")
+
+            if __name__ == "__main__":
+                main()
+
+                # Keep running for live interactions
+                print("\\n💬 Enter 'quit' to stop, or type questions:")
+                learner = MinimalLivingTitans()
+
+                while True:
+                    user_input = input("\\n> ")
+                    if user_input.lower() == 'quit':
+                        break
+                    learner.live_interaction(user_input)
+
+        env:
+        - name: CUDA_VISIBLE_DEVICES
+          value: "0"
+        - name: TRANSFORMERS_CACHE
+          value: "/fast/huggingface"
+
+        resources:
+          requests:
+            nvidia.com/gpu: 1
+            cpu: "2"
+            memory: "8Gi"
+          limits:
+            nvidia.com/gpu: 1
+            cpu: "4"
+            memory: "16Gi"
+
+        volumeMounts:
+        - name: fast-cache
+          mountPath: /fast
+        - name: living-memory
+          mountPath: /fast/living_memory
+
+      # Local tutor sidecar
+      - name: tutor
+        image: ollama/ollama:latest
+        command: ["ollama", "serve"]
+        resources:
+          requests:
+            cpu: "1"
+            memory: "4Gi"
+        volumeMounts:
+        - name: ollama-models
+          mountPath: /root/.ollama
+
+      volumes:
+      - name: fast-cache
+        hostPath:
+          path: /fast
+          type: Directory
+      - name: living-memory
+        persistentVolumeClaim:
+          claimName: titans-living-memory
+      - name: ollama-models
+        emptyDir: {}

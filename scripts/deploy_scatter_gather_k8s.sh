@@ -39,38 +39,38 @@ data:
     import sys
     import logging
     import time
-    
+
     logging.basicConfig(level=logging.INFO)
     logger = logging.getLogger(__name__)
-    
+
     # Install dependencies
     logger.info("Installing dependencies...")
     subprocess.check_call([
         sys.executable, "-m", "pip", "install", "-q",
         "torch", "transformers", "mlflow", "numpy", "psutil"
     ])
-    
+
     # Connect to Ray
     logger.info("Connecting to Ray cluster...")
     ray.init(address='ray://ray-head-service.ray-cluster.svc.cluster.local:10001')
     logger.info(f"Connected! Nodes: {len(ray.nodes())}")
-    
+
     # Submit job to run scatter/gather training
     @ray.remote(num_cpus=2, num_gpus=0.1)
     def run_training():
         # This function runs on Ray cluster
         import os
         os.environ['TOKENIZERS_PARALLELISM'] = 'false'
-        
+
         # Execute the scatter/gather script
         exec(open('/app/scatter_gather_main.py').read())
-        
+
     # Run the job
     logger.info("Submitting scatter/gather job...")
     start = time.time()
-    
+
     result = ray.get(run_training.remote())
-    
+
     logger.info(f"Job completed in {time.time() - start:.1f}s")
     ray.shutdown()
 EOF
@@ -105,27 +105,27 @@ spec:
         - |
           import subprocess
           import sys
-          
+
           # Install dependencies
           print("Installing dependencies...")
           subprocess.check_call([sys.executable, "-m", "pip", "install", "-q",
                                "torch", "transformers", "mlflow", "numpy", "psutil"])
-          
+
           # Import and run scatter/gather
           import ray
           ray.init(address='auto')
-          
+
           # Create inline scatter/gather job
           from ray import remote
           import time
-          
+
           print("Starting scatter/gather PMA training...")
           print("This is a realistic task with:")
-          print("- 4 parallel workers")  
+          print("- 4 parallel workers")
           print("- 300 total training steps")
           print("- Professional tokenizer")
           print("- MLflow tracking")
-          
+
           # Simulate the training (simplified for deployment test)
           @ray.remote(num_gpus=0.5)
           class Worker:
@@ -138,26 +138,26 @@ spec:
                       'loss': np.random.random(),
                       'perplexity': 100 + np.random.random() * 50
                   }
-          
+
           # Create workers
           workers = [Worker.remote() for _ in range(4)]
-          
+
           # Run 3 generations as a test
           for gen in range(3):
               print(f"\nGeneration {gen + 1}/3")
-              
+
               # Scatter
               futures = [w.train.remote(gen) for w in workers]
-              
+
               # Gather
               results = ray.get(futures)
-              
+
               avg_ppl = np.mean([r['perplexity'] for r in results])
               print(f"Average perplexity: {avg_ppl:.2f}")
-          
+
           print("\n✅ Scatter/Gather test completed successfully!")
           print("Ready for full production deployment")
-          
+
         resources:
           requests:
             memory: "2Gi"

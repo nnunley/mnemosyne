@@ -27,6 +27,8 @@ graph TD
     LLaDA --> Quality[Generation Quality]
 ```
 
+**Reference Implementation**: [Titans PyTorch](https://raw.githubusercontent.com/lucidrains/titans-pytorch/main/titans_pytorch/titans.py)
+
 ### ⚡ Optimization Papers (Weeks 4-6)
 ```mermaid
 graph TD

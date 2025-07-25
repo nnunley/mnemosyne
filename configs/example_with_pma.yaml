@@ -37,12 +37,12 @@ training:
   lr_min: 1e-6
   weight_decay: 0.01
   grad_clip: 1.0
-  
+
   # Logging and checkpointing
   log_every: 50
   save_every: 500
   eval_every: 500
-  
+
   # ByteDance PMA Configuration
   pma:
     enabled: true
@@ -65,7 +65,7 @@ training:
     enable_recovery: true
     recovery_checkpoint_interval: 500
     checkpoint_dir: "/tmp/pma_checkpoints"
-  
+
   # Perplexity Monitoring Configuration
   perplexity_monitor:
     enabled: true

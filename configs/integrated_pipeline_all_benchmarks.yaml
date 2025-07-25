@@ -121,23 +121,23 @@ benchmark_config:
   enable_mbpp: true
   enable_gsm8k: true
   enable_mmlu: true
-  
+
   # Task counts per benchmark (reduced for training efficiency)
   swe_bench_tasks: 3       # Software engineering tasks
   humaneval_problems: 5     # Code generation problems
   mbpp_problems: 5          # Basic programming problems
   gsm8k_problems: 5         # Math word problems
   mmlu_questions: 10        # General knowledge questions
-  
+
   # Benchmark-specific settings
   gsm8k_use_cot: true       # Use chain-of-thought for math
   mmlu_use_few_shot: true   # Use few-shot examples for MMLU
-  
+
   # General settings
   temperature: 0.8          # Generation temperature
   max_generation_length: 512
   timeout: 5                # Timeout per problem in seconds
-  
+
   # MLflow integration
   log_to_mlflow: true
   mlflow_nested_run: true
@@ -145,7 +145,7 @@ benchmark_config:
 # Hyperparameter optimization
 hyperopt_enabled: false
 hyperopt_config:
-  learning_rate: 
+  learning_rate:
     type: "loguniform"
     min: 1.0e-5
     max: 1.0e-3

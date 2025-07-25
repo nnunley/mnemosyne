@@ -111,10 +111,10 @@ class TTRLTitansMoEOptimizer:
     def test_time_update(self, prompts, n_samples=8):
         # Generate with expert-memory system
         completions = self.titans_moe_generate(prompts, n_samples)
-        
+
         # Memory-aware reward calculation
         rewards = self.compute_expert_memory_reward(completions)
-        
+
         # Update both policy and expert routing
         if rewards.mean() < 0.5:
             self.update_policy_and_experts(completions, rewards)
@@ -130,7 +130,7 @@ def mercury_titans_generate(self, prompt, target_speed=1000):
         # Speed experts: parallel 8-token generation
         return self.moe_parallel_generate(prompt, expert_type="speed")
     else:
-        # Quality experts: memory-guided fine generation  
+        # Quality experts: memory-guided fine generation
         return self.moe_memory_generate(prompt, expert_type="quality")
 ```
 
@@ -194,7 +194,7 @@ PRODUCTION_FEATURES = {
     # Definitely ready:
     "model": "sedd_titans_moe_v1",
     "training": "bytedance_pma",
-    "memory": "titans_2m_tokens", 
+    "memory": "titans_2m_tokens",
     "experts": "16_experts_top2_routing",
     "stages": "smollm3",
 
@@ -287,7 +287,7 @@ python scripts/benchmark_expert_specialization.py \
 
 ### 4. Complete SEDD + Titans Integration
 ```bash
-# Enhance SEDD with memory-guided diffusion  
+# Enhance SEDD with memory-guided diffusion
 python scripts/integrate_sedd_titans.py \
   --memory-guided-sampling \
   --expert-specialized-diffusion

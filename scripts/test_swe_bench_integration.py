@@ -20,7 +20,7 @@ from src.validation.swe_bench_validator import SWEBenchTask, create_swe_bench_va
 def test_swe_bench_validator():
     """Test basic SWE-bench validator functionality."""
     print("Testing SWE-bench validator...")
-    
+
     # Create simple model and tokenizer
     config = SEDDConfig(
         vocab_size=50257,
@@ -28,14 +28,14 @@ def test_swe_bench_validator():
         num_layers=2,
         num_heads=4,
     )
-    
+
     model = SEDDModel(config)
     tokenizer = AutoTokenizer.from_pretrained("gpt2")
     tokenizer.pad_token = tokenizer.eos_token
-    
+
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = model.to(device)
-    
+
     # Create validator
     validator = create_swe_bench_validator(
         model=model,
@@ -44,7 +44,7 @@ def test_swe_bench_validator():
         temperature=0.8,
         max_generation_length=256,
     )
-    
+
     # Test with a single task
     test_task = SWEBenchTask(
         task_id="test-001",
@@ -57,36 +57,40 @@ def test_swe_bench_validator():
         language="python",
         difficulty="easy",
     )
-    
+
     # Generate solution
     print("Generating solution...")
     patch, gen_time = validator.generate_solution(test_task)
     print(f"Generated patch: {patch[:100]}...")
     print(f"Generation time: {gen_time:.2f}s")
-    
+
     # Evaluate
     print("Evaluating solution...")
     result = validator.evaluate_solution(test_task, patch)
     print(f"Success: {result.success}")
     print(f"Solution quality: {result.solution_quality:.2f}")
-    
+
     # Run full validation
     print("\nRunning full validation on 3 tasks...")
     metrics = validator.validate(num_tasks=3)
-    
+
     print("\nValidation Results:")
     for key, value in metrics.items():
         print(f"  {key}: {value}")
-    
+
     print("\n✅ SWE-bench validator test passed!")
 
 
 def test_integrated_training():
     """Test that SWE-bench is integrated into training."""
     print("\nTesting integrated training with SWE-bench...")
-    
-    from scripts.train_integrated_pipeline import IntegratedTrainingConfig, IntegratedModel, IntegratedTrainer
-    
+
+    from scripts.train_integrated_pipeline import (
+        IntegratedModel,
+        IntegratedTrainer,
+        IntegratedTrainingConfig,
+    )
+
     # Create config with SWE-bench enabled
     config = IntegratedTrainingConfig(
         # Small config for testing
@@ -106,24 +110,24 @@ def test_integrated_training():
         enable_ttrl=False,  # Disable for quick test
         enable_mercury_optimization=False,  # Disable for quick test
     )
-    
+
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    
+
     # Create model and trainer
     model = IntegratedModel(config)
     trainer = IntegratedTrainer(config, model, device)
-    
+
     # Verify SWE-bench validator was created
     assert trainer.swe_bench_validator is not None, "SWE-bench validator not initialized"
-    
+
     # Test SWE-bench validation method
     print("Testing SWE-bench validation method...")
     swe_metrics = trainer.run_swe_bench_validation()
-    
+
     print("SWE-bench metrics:")
     for key, value in swe_metrics.items():
         print(f"  {key}: {value}")
-    
+
     print("\n✅ Integrated training test passed!")
 
 
@@ -132,13 +136,13 @@ def main():
     print("=" * 60)
     print("SWE-bench Integration Tests")
     print("=" * 60)
-    
+
     # Test 1: Basic validator
     test_swe_bench_validator()
-    
+
     # Test 2: Integration with training
     test_integrated_training()
-    
+
     print("\n" + "=" * 60)
     print("All tests passed! ✅")
     print("SWE-bench validation is ready for use in training.")

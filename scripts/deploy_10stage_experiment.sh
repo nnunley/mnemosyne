@@ -35,11 +35,11 @@ if [ -z "$POD_NAME" ]; then
     kubectl describe job single-10stage-experiment -n ray-cluster | grep -A 10 Events
 else
     echo "✅ Pod created: $POD_NAME"
-    
+
     # Watch pod status
     echo -e "\n📊 Pod status:"
     kubectl get pod $POD_NAME -n ray-cluster -o wide
-    
+
     # Follow logs
     echo -e "\n📜 Following logs (Ctrl+C to stop)..."
     kubectl logs -f $POD_NAME -n ray-cluster

@@ -19,14 +19,14 @@ embedding_variants:
   baseline:
     use_enhanced: false
     description: "Standard GPT-2 embeddings (control)"
-    
+
   time_adaptive_frozen:
     use_enhanced: true
     use_time_adaptive_embeddings: true
     freeze_base_embeddings: true
     diffusion_dropout: 0.15
     description: "Time-adaptive with frozen pre-trained base"
-    
+
   time_adaptive_finetune:
     use_enhanced: true
     use_time_adaptive_embeddings: true
@@ -35,7 +35,7 @@ embedding_variants:
     adaptation_warmup_steps: 500
     embedding_lr_multiplier: 0.1
     description: "Time-adaptive with gradual fine-tuning"
-    
+
   full_enhanced:
     use_enhanced: true
     use_time_adaptive_embeddings: true
@@ -53,13 +53,13 @@ training:
   warmup_steps: 200
   gradient_clip: 1.0
   mixed_precision: true
-  
+
 # Evaluation settings
 evaluation:
   eval_steps: 100
   save_steps: 500
   benchmark_frequency: 500  # Run full benchmarks every N steps
-  
+
 # Benchmark configuration
 benchmarks:
   enable_humaneval: true
@@ -105,7 +105,7 @@ mlflow:
   tracking_uri: "http://<gpu-host>:30500"
   experiment_name: "sedd-enhanced-embeddings"
   artifact_location: "s3://mlflow/artifacts"
-  
+
 # Metrics to track
 metrics_tracking:
   train_metrics:
@@ -113,13 +113,13 @@ metrics_tracking:
     - "learning_rate"
     - "embedding_learning_rate"
     - "gradient_norm"
-  
+
   eval_metrics:
     - "perplexity"
     - "loss"
     - "generation_quality"
     - "tokens_per_second"
-  
+
   benchmark_metrics:
     - "humaneval_pass_at_1"
     - "mbpp_solve_rate"
@@ -132,7 +132,7 @@ analysis:
   significance_threshold: 0.05  # 5% improvement to be considered significant
   primary_metric: "overall_benchmark_score"
   secondary_metrics: ["val_perplexity", "generation_speed"]
-  
+
 # Output settings
 output:
   results_dir: "results/enhanced_embeddings_experiment"

@@ -1,0 +1,142 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: stage2-real-data-test
+  namespace: ray-cluster
+  labels:
+    app: sedd-mercury
+    experiment: stage2-test
+    stage: "2"
+spec:
+  template:
+    spec:
+      runtimeClassName: nvidia  # CRITICAL: GPU support
+      restartPolicy: Never
+      containers:
+      - name: stage2-test
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: ["python", "-c"]
+        args:
+        - |
+          import subprocess
+          import sys
+          import os
+
+          print("🧪 STAGE 2 TEST: Real Data Loading Validation")
+          print("=" * 70)
+
+          # Quick dependency install
+          print("Installing minimal dependencies...")
+          subprocess.check_call([
+              sys.executable, "-m", "pip", "install", "-q",
+              "--cache-dir", "/fast/pip-cache",
+              "torch", "transformers", "datasets"
+          ])
+
+          import torch
+          from transformers import GPT2Tokenizer
+          from datasets import load_dataset
+
+          # Check GPU
+          device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+          print(f"\n✅ Device: {device}")
+          if torch.cuda.is_available():
+              print(f"   GPU: {torch.cuda.get_device_name(0)}")
+              print(f"   Memory: {torch.cuda.get_device_properties(0).total_memory / 1024**3:.1f} GB")
+
+          # Test tokenizer
+          print("\n📝 Testing GPT-2 tokenizer...")
+          tokenizer = GPT2Tokenizer.from_pretrained('gpt2', cache_dir='/fast/huggingface')
+          tokenizer.pad_token = tokenizer.eos_token
+
+          test_text = "The quick brown fox jumps over the lazy dog."
+          tokens = tokenizer(test_text, return_tensors='pt')
+          print(f"   Text: {test_text}")
+          print(f"   Tokens: {tokens['input_ids'].shape}")
+          print(f"   Decoded: {tokenizer.decode(tokens['input_ids'][0])}")
+
+          # Test dataset loading
+          print("\n📚 Testing WikiText-103 dataset loading...")
+          dataset = load_dataset(
+              'wikitext',
+              'wikitext-103-v1',
+              cache_dir='/fast/huggingface',
+              split='train[:100]'  # Just first 100 examples for test
+          )
+
+          print(f"   Loaded {len(dataset)} examples")
+          print(f"   First example length: {len(dataset[0]['text'])} chars")
+          print(f"   First 200 chars: {dataset[0]['text'][:200]}...")
+
+          # Test tokenization
+          print("\n🔧 Testing batch tokenization...")
+          def tokenize_function(examples):
+              return tokenizer(
+                  examples['text'],
+                  padding='max_length',
+                  truncation=True,
+                  max_length=512,
+                  return_tensors='pt'
+              )
+
+          tokenized = dataset.map(tokenize_function, batched=True, batch_size=10)
+          print(f"   Tokenized dataset: {tokenized}")
+          print(f"   First tokenized shape: {tokenized[0]['input_ids'].shape}")
+
+          # Test model forward pass
+          print("\n🧠 Testing simple model forward pass...")
+          test_model = torch.nn.Embedding(50257, 768).to(device)
+          test_input = torch.randint(0, 50257, (4, 128)).to(device)
+          with torch.cuda.amp.autocast():
+              output = test_model(test_input)
+              print(f"   Input shape: {test_input.shape}")
+              print(f"   Output shape: {output.shape}")
+              print(f"   Memory used: {torch.cuda.memory_allocated() / 1024**3:.2f} GB")
+
+          # Check cache directory
+          print("\n💾 Checking cache directories...")
+          cache_dirs = ['/fast', '/fast/huggingface', '/fast/pip-cache', '/fast/checkpoints']
+          for dir_path in cache_dirs:
+              if os.path.exists(dir_path):
+                  size = sum(os.path.getsize(os.path.join(dirpath, filename))
+                            for dirpath, dirnames, filenames in os.walk(dir_path)
+                            for filename in filenames) / 1024**3
+                  print(f"   {dir_path}: {size:.2f} GB")
+              else:
+                  print(f"   {dir_path}: Not found")
+
+          print("\n✅ Stage 2 test complete! Ready for full training.")
+          print("   - GPU detected and working")
+          print("   - Tokenizer loaded successfully")
+          print("   - WikiText dataset accessible")
+          print("   - Cache directories available")
+          print("   - Mixed precision working")
+
+        env:
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        - name: CUDA_VISIBLE_DEVICES
+          value: "0"
+
+        resources:
+          requests:
+            nvidia.com/gpu: 1
+            memory: "8Gi"
+            cpu: "1"
+          limits:
+            nvidia.com/gpu: 1
+            memory: "12Gi"
+            cpu: "2"
+
+        volumeMounts:
+        - name: fast-cache
+          mountPath: /fast
+
+      volumes:
+      - name: fast-cache
+        hostPath:
+          path: /fast
+          type: Directory
+
+  backoffLimit: 1
+  ttlSecondsAfterFinished: 600

@@ -112,7 +112,7 @@ swe_bench_eval_frequency: 5       # Run every 5th evaluation (every 2500 steps)
 # Hyperparameter optimization
 hyperopt_enabled: false
 hyperopt_config:
-  learning_rate: 
+  learning_rate:
     type: "loguniform"
     min: 1.0e-5
     max: 1.0e-3

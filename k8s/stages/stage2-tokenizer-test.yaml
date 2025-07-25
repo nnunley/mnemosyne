@@ -1,0 +1,181 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: stage2-tokenizer-test
+  namespace: ray-cluster
+  labels:
+    app: sedd-mercury
+    experiment: tokenizer-comparison
+    stage: "2"
+spec:
+  template:
+    spec:
+      runtimeClassName: nvidia
+      restartPolicy: Never
+      containers:
+      - name: tokenizer-test
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: ["python", "-c"]
+        args:
+        - |
+          import subprocess
+          import sys
+          import time
+
+          print("🧪 TOKENIZER COMPARISON TEST")
+          print("=" * 50)
+
+          # Install dependencies
+          subprocess.check_call([
+              sys.executable, "-m", "pip", "install", "-q",
+              "transformers", "datasets", "torch"
+          ])
+
+          from transformers import AutoTokenizer
+          import torch
+
+          # Test sentences in different languages
+          test_texts = {
+              "English": "The quick brown fox jumps over the lazy dog.",
+              "Chinese": "人工智能正在改变我们的生活方式。",
+              "Spanish": "La inteligencia artificial está cambiando nuestras vidas.",
+              "Arabic": "مرحبا بك في عالم الذكاء الاصطناعي.",
+              "Code": "def fibonacci(n): return n if n <= 1 else fibonacci(n-1) + fibonacci(n-2)",
+              "Mixed": "Hello 世界! AI is 素晴らしい, não é? 🌍"
+          }
+
+          # Tokenizers to test
+          tokenizers_to_test = [
+              ("GPT-2", "gpt2"),
+              ("XLM-RoBERTa", "xlm-roberta-base"),
+              ("mBART-50", "facebook/mbart-large-50-many-to-many-mmt"),
+              ("ByT5", "google/byt5-small"),
+              ("mT5", "google/mt5-small")
+          ]
+
+          results = {}
+
+          for name, model_name in tokenizers_to_test:
+              try:
+                  print(f"\n🔧 Testing {name}...")
+                  tokenizer = AutoTokenizer.from_pretrained(model_name)
+
+                  # Ensure pad token
+                  if tokenizer.pad_token is None:
+                      if tokenizer.eos_token:
+                          tokenizer.pad_token = tokenizer.eos_token
+                      else:
+                          tokenizer.add_special_tokens({'pad_token': '[PAD]'})
+
+                  tokenizer_results = {
+                      'vocab_size': len(tokenizer),
+                      'model_name': model_name,
+                      'languages': {}
+                  }
+
+                  for lang, text in test_texts.items():
+                      try:
+                          # Tokenize
+                          tokens = tokenizer.tokenize(text)
+                          token_ids = tokenizer.encode(text)
+
+                          # Calculate efficiency
+                          efficiency = len(text) / len(tokens) if tokens else 0
+
+                          # Check preservation
+                          decoded = tokenizer.decode(token_ids, skip_special_tokens=True)
+                          preserves = decoded.strip() == text.strip()
+
+                          # Count unknown tokens
+                          unk_count = sum(1 for t in tokens if 'unk' in t.lower() or '�' in t)
+
+                          tokenizer_results['languages'][lang] = {
+                              'tokens': len(tokens),
+                              'efficiency': efficiency,
+                              'preserves': preserves,
+                              'unknown_tokens': unk_count
+                          }
+
+                      except Exception as e:
+                          tokenizer_results['languages'][lang] = {
+                              'error': str(e)
+                          }
+
+                  results[name] = tokenizer_results
+                  print(f"✅ {name}: vocab_size={len(tokenizer):,}")
+
+              except Exception as e:
+                  print(f"❌ {name}: Failed to load - {e}")
+                  results[name] = {'error': str(e)}
+
+          # Print comparison table
+          print("\n" + "="*80)
+          print("TOKENIZER COMPARISON RESULTS")
+          print("="*80)
+
+          # Header
+          print(f"{'Language':<12} {'GPT-2':<8} {'XLM-R':<8} {'mBART':<8} {'ByT5':<8} {'mT5':<8}")
+          print("-" * 80)
+
+          for lang in test_texts.keys():
+              row = f"{lang:<12}"
+              for name in ["GPT-2", "XLM-RoBERTa", "mBART-50", "ByT5", "mT5"]:
+                  if name in results and 'languages' in results[name]:
+                      lang_data = results[name]['languages'].get(lang, {})
+                      if 'efficiency' in lang_data:
+                          eff = lang_data['efficiency']
+                          row += f" {eff:>6.1f}"
+                      else:
+                          row += f" {'ERR':>6}"
+                  else:
+                      row += f" {'N/A':>6}"
+              print(row)
+
+          # Recommendations
+          print("\n" + "="*80)
+          print("RECOMMENDATIONS")
+          print("="*80)
+
+          print("\n🏆 BEST CHOICES:")
+          print("\n1. For English-only:")
+          print("   → GPT-2 (fastest, most efficient for English)")
+          print("   → Deploy: kubectl apply -f k8s/stages/stage2-real-data-fixed.yaml")
+
+          print("\n2. For truly multilingual (any language):")
+          print("   → ByT5 (byte-level, works for ALL languages)")
+          print("   → Deploy: stage2-generic-multilingual.yaml with tokenizer_name='google/byt5-small'")
+
+          print("\n3. For major languages (production):")
+          print("   → mBART-50 (optimized for 50 major languages)")
+          print("   → Deploy: stage2-generic-multilingual.yaml with tokenizer_name='facebook/mbart-large-50-many-to-many-mmt'")
+
+          print("\n4. For research/academic:")
+          print("   → XLM-RoBERTa (most papers use this)")
+          print("   → Deploy: stage2-generic-multilingual.yaml with tokenizer_name='xlm-roberta-base'")
+
+          # Memory usage estimates
+          print("\n📊 MEMORY ESTIMATES:")
+          for name, data in results.items():
+              if 'vocab_size' in data:
+                  vocab_size = data['vocab_size']
+                  embedding_params = vocab_size * 768 * 2  # Input + output embeddings
+                  total_params = 100_000_000 + embedding_params  # 100M base + embeddings
+                  memory_gb = (total_params * 4) / (1024**3)  # 4 bytes per param
+                  print(f"   {name}: {total_params:,} params = {memory_gb:.1f} GB GPU memory")
+
+          print(f"\n✅ Test complete! Choose your tokenizer and deploy Stage 2.")
+
+        env:
+        - name: PYTHONUNBUFFERED
+          value: "1"
+
+        resources:
+          requests:
+            memory: "4Gi"
+            cpu: "1"
+          limits:
+            memory: "8Gi"
+            cpu: "2"
+
+  backoffLimit: 1
+  ttlSecondsAfterFinished: 600

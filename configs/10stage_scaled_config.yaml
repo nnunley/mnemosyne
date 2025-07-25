@@ -25,11 +25,11 @@ stage_config:
   batches_per_stage: 10000  # Increased from 500 (20x)
   evaluation_frequency: 500   # Increased from 50
   save_frequency: 1000       # Increased from 100
-  
+
   # Per-stage sample counts
   samples_per_stage: 2560000  # 10000 × 256
   tokens_per_stage: 696320000  # ~696M tokens per stage (avg 272 tokens/sample)
-  
+
   # Total training
   total_stages: 10
   total_samples: 25600000  # 25.6M samples
@@ -57,7 +57,7 @@ data:
     - "bigcode/the-stack-v2"        # Code data
     - "wikipedia"                   # Reference text
     - "arxiv"                       # Scientific papers
-  
+
   # Dataset mixing ratios
   mixing_ratios:
     fineweb-edu: 0.4
@@ -77,7 +77,7 @@ infrastructure:
   experiment_name: "10stage-scaled-7B-tokens"
   use_ray: true
   num_workers: 2
-  
+
   # Memory management - more aggressive for larger scale
   max_memory_usage: 0.90
   cleanup_frequency: 500
@@ -90,7 +90,7 @@ pma:
   checkpoint_interval: 1000
   checkpoint_dir: "/fast/pma_checkpoints_scaled"
   merge_strategy: "exponential"
-  
+
 # Hardware optimization
 hardware:
   mixed_precision: true
@@ -112,7 +112,7 @@ checkpointing:
   keep_last_n_checkpoints: 5
   save_best_n_checkpoints: 3
   metric_for_best: "perplexity"
-  
+
 # Early stopping (in addition to perplexity monitoring)
 early_stopping:
   enabled: true

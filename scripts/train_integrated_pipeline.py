@@ -3,7 +3,7 @@
 Integrated Training Pipeline: All Components Combined
 
 UPDATED: Comprehensive training system integrating ALL completed components:
-- ✅ SEDD with temperature scaling T=0.8-1.0 (target: 25-75% perplexity reduction) 
+- ✅ SEDD with temperature scaling T=0.8-1.0 (target: 25-75% perplexity reduction)
 - ✅ Neurosymbolic reasoning (target: 88.6% lower loss, 15.4× better problem solving)
 - ✅ Mnemosyne memory scaled to 1.5M+ tokens (target: 2M+ token contexts)
 - ✅ Mercury optimized generation (target: 100+ tokens/sec generation)
@@ -16,13 +16,13 @@ Based on 14 research papers with validated performance targets.
 Usage:
     # Standard training with all optimizations
     python scripts/train_integrated_pipeline.py --config configs/integrated_pipeline.yaml
-    
+
     # Distributed training on Ray cluster
     python scripts/train_integrated_pipeline.py --distributed --ray-cluster
-    
+
     # Resume from checkpoint
     python scripts/train_integrated_pipeline.py --resume-from checkpoint.pt
-    
+
     # Benchmark mode - validate paper targets
     python scripts/train_integrated_pipeline.py --benchmark-only
 """
@@ -37,6 +37,9 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+# MLflow integration
+import mlflow
+import mlflow.pytorch
 import numpy as np
 import torch
 import torch.distributed as dist
@@ -44,28 +47,26 @@ import torch.nn as nn
 import torch.nn.functional as F
 import torch.optim as optim
 import yaml
+from mlflow.tracking import MlflowClient
 from torch.nn.parallel import DistributedDataParallel as DDP
 from torch.utils.data import DataLoader, DistributedSampler
 from transformers import AutoTokenizer
 
-# MLflow integration
-import mlflow
-import mlflow.pytorch
-from mlflow.tracking import MlflowClient
-
 # Prometheus metrics
 try:
     from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, push_to_gateway
+
     PROMETHEUS_AVAILABLE = True
 except ImportError:
     PROMETHEUS_AVAILABLE = False
     logger.warning("Prometheus client not available. Metrics will not be exported.")
 
-# Ray Tune for hyperparameter optimization  
+# Ray Tune for hyperparameter optimization
 try:
     import ray
     from ray import tune
     from ray.tune.schedulers import ASHAScheduler
+
     RAY_AVAILABLE = True
 except ImportError:
     RAY_AVAILABLE = False
@@ -86,10 +87,7 @@ from src.models.ttrl_test_time_rl import TTRLTrainer, create_ttrl_system
 from src.training.checkpoint_manager import SeaweedFSCheckpointManager
 from src.training.temperature_scheduler import TemperatureScheduler
 from src.validation.swe_bench_validator import create_swe_bench_validator
-from src.validation.unified_benchmark_validator import (
-    BenchmarkConfig,
-    create_unified_validator,
-)
+from src.validation.unified_benchmark_validator import BenchmarkConfig, create_unified_validator
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -154,31 +152,31 @@ class IntegratedTrainingConfig:
     eval_steps: int = 500
     track_memory_usage: bool = True
     track_generation_speed: bool = True
-    
+
     # MLflow configuration
     mlflow_experiment_name: str = "integrated-training"
     mlflow_tracking_uri: str = "http://<gpu-host>:30500"  # Kubernetes MLflow
     auto_log_parameters: bool = True
     auto_log_metrics: bool = True
-    
+
     # Prometheus configuration
     prometheus_gateway: str = "<gpu-host>:30090"  # Kubernetes Prometheus
     prometheus_job_name: str = "integrated-training"
     export_metrics_interval: int = 30  # seconds
-    
+
     # ArgoCD GitOps
     argocd_app_name: str = "diffusion-model-training"
     auto_deploy_checkpoints: bool = False  # Enable for production
-    
+
     # Hyperparameter optimization
     hyperopt_enabled: bool = False
     hyperopt_config: Dict = None
-    
+
     # SWE-bench validation (legacy - kept for compatibility)
     enable_swe_bench_validation: bool = True
     swe_bench_tasks_per_eval: int = 5  # Number of tasks to evaluate
     swe_bench_eval_frequency: int = 5  # Run every N evaluation steps
-    
+
     # Unified benchmark validation
     enable_unified_benchmarks: bool = True
     benchmark_eval_frequency: int = 10  # Run every N evaluation steps
@@ -235,7 +233,7 @@ class IntegratedTrainingConfig:
                 "target_improvement": self.target_ttrl_improvement,
                 "adaptation_steps": 100,
             }
-            
+
         # Set default hyperparameter optimization config
         if self.hyperopt_config is None:
             self.hyperopt_config = {
@@ -246,7 +244,7 @@ class IntegratedTrainingConfig:
                 "num_samples": 10,  # Number of hyperparameter combinations to try
                 "max_epochs_per_trial": 1,  # Early stopping per trial
             }
-            
+
         # Set default benchmark config
         if self.benchmark_config is None:
             self.benchmark_config = {
@@ -514,9 +512,13 @@ class IntegratedModel(nn.Module):
         if "ttrl_improvement" in metrics:
             self.performance_metrics["ttrl_improvement_history"].append(metrics["ttrl_improvement"])
         if "swe_bench_success_rate" in metrics:
-            self.performance_metrics["swe_bench_success_history"].append(metrics["swe_bench_success_rate"])
+            self.performance_metrics["swe_bench_success_history"].append(
+                metrics["swe_bench_success_rate"]
+            )
         if "swe_bench_avg_solution_quality" in metrics:
-            self.performance_metrics["swe_bench_quality_history"].append(metrics["swe_bench_avg_solution_quality"])
+            self.performance_metrics["swe_bench_quality_history"].append(
+                metrics["swe_bench_avg_solution_quality"]
+            )
 
     def get_performance_summary(self) -> Dict[str, float]:
         """Get summary of performance against paper targets."""
@@ -563,12 +565,12 @@ class IntegratedModel(nn.Module):
             avg_improvement = np.mean(self.performance_metrics["ttrl_improvement_history"])
             summary["avg_ttrl_improvement"] = avg_improvement
             summary["ttrl_target_achieved"] = avg_improvement >= self.config.target_ttrl_improvement
-        
+
         # SWE-bench performance
         if self.performance_metrics["swe_bench_success_history"]:
             avg_success = np.mean(self.performance_metrics["swe_bench_success_history"])
             summary["swe_bench_success_rate"] = avg_success
-        
+
         if self.performance_metrics["swe_bench_quality_history"]:
             avg_quality = np.mean(self.performance_metrics["swe_bench_quality_history"])
             summary["swe_bench_avg_solution_quality"] = avg_quality
@@ -619,10 +621,10 @@ class IntegratedTrainer:
         # Initialize monitoring infrastructure
         self.setup_mlflow()
         self.setup_prometheus()
-        
+
         # Initialize TTRL after model setup
         self.model.initialize_ttrl(device)
-        
+
         # Initialize SWE-bench validator if enabled (legacy)
         self.swe_bench_validator = None
         if config.enable_swe_bench_validation and not config.enable_unified_benchmarks:
@@ -634,7 +636,7 @@ class IntegratedTrainer:
                 max_generation_length=1024,
             )
             logger.info("SWE-bench validator initialized (legacy mode)")
-        
+
         # Initialize unified benchmark validator if enabled
         self.unified_validator = None
         if config.enable_unified_benchmarks:
@@ -646,7 +648,7 @@ class IntegratedTrainer:
                 config=benchmark_config,
             )
             logger.info("Unified benchmark validator initialized")
-        
+
         # Track evaluation count for benchmark frequency
         self.eval_count = 0
 
@@ -657,13 +659,10 @@ class IntegratedTrainer:
         try:
             mlflow.set_tracking_uri(self.config.mlflow_tracking_uri)
             mlflow.set_experiment(self.config.mlflow_experiment_name)
-            
+
             # Start MLflow run
-            mlflow.start_run(
-                run_name=f"integrated-run-{int(time.time())}", 
-                nested=True
-            )
-            
+            mlflow.start_run(run_name=f"integrated-run-{int(time.time())}", nested=True)
+
             # Auto-log parameters if enabled
             if self.config.auto_log_parameters:
                 # Log configuration parameters
@@ -671,15 +670,15 @@ class IntegratedTrainer:
                 for key, value in config_dict.items():
                     if not isinstance(value, (dict, list)) and value is not None:
                         mlflow.log_param(key, value)
-                
+
                 # Log model architecture parameters
                 total_params = sum(p.numel() for p in self.model.parameters())
                 mlflow.log_param("total_parameters", total_params)
                 mlflow.log_param("model_architecture", "SEDD+Neurosymbolic+Mercury+TTRL")
-                
+
             logger.info(f"MLflow tracking initialized: {self.config.mlflow_tracking_uri}")
             self.mlflow_enabled = True
-            
+
         except Exception as e:
             logger.warning(f"MLflow initialization failed: {e}")
             self.mlflow_enabled = False
@@ -689,59 +688,57 @@ class IntegratedTrainer:
         if not PROMETHEUS_AVAILABLE:
             self.prometheus_enabled = False
             return
-            
+
         try:
             # Create custom registry
             self.prometheus_registry = CollectorRegistry()
-            
+
             # Define metrics
             self.prometheus_metrics = {
                 "training_loss": Gauge(
-                    "training_loss", 
-                    "Current training loss", 
-                    registry=self.prometheus_registry
+                    "training_loss", "Current training loss", registry=self.prometheus_registry
                 ),
                 "validation_perplexity": Gauge(
                     "validation_perplexity",
                     "Current validation perplexity",
-                    registry=self.prometheus_registry
+                    registry=self.prometheus_registry,
                 ),
                 "generation_speed": Gauge(
                     "generation_speed_tokens_per_sec",
                     "Current generation speed in tokens/sec",
-                    registry=self.prometheus_registry
+                    registry=self.prometheus_registry,
                 ),
                 "memory_usage": Gauge(
                     "memory_usage_mb",
                     "Current memory usage in MB",
-                    registry=self.prometheus_registry
+                    registry=self.prometheus_registry,
                 ),
                 "temperature": Gauge(
                     "current_temperature",
                     "Current temperature parameter",
-                    registry=self.prometheus_registry
+                    registry=self.prometheus_registry,
                 ),
                 "ttrl_improvement": Gauge(
                     "ttrl_improvement_factor",
                     "Current TTRL improvement factor",
-                    registry=self.prometheus_registry
+                    registry=self.prometheus_registry,
                 ),
                 "training_steps": Counter(
                     "training_steps_total",
                     "Total number of training steps",
-                    registry=self.prometheus_registry
+                    registry=self.prometheus_registry,
                 ),
                 "step_duration": Histogram(
                     "training_step_duration_seconds",
                     "Duration of training steps",
-                    registry=self.prometheus_registry
+                    registry=self.prometheus_registry,
                 ),
             }
-            
+
             logger.info(f"Prometheus metrics initialized: {self.config.prometheus_gateway}")
             self.prometheus_enabled = True
             self.last_prometheus_export = time.time()
-            
+
         except Exception as e:
             logger.warning(f"Prometheus initialization failed: {e}")
             self.prometheus_enabled = False
@@ -750,7 +747,7 @@ class IntegratedTrainer:
         """Log metrics to all monitoring systems."""
         if step is None:
             step = self.global_step
-            
+
         # MLflow logging
         if self.mlflow_enabled and self.config.auto_log_metrics:
             try:
@@ -759,7 +756,7 @@ class IntegratedTrainer:
                         mlflow.log_metric(key, value, step=step)
             except Exception as e:
                 logger.warning(f"MLflow metric logging failed: {e}")
-        
+
         # Prometheus metrics
         if self.prometheus_enabled:
             try:
@@ -776,48 +773,52 @@ class IntegratedTrainer:
                     self.prometheus_metrics["temperature"].set(metrics["temperature"])
                 if "ttrl_improvement" in metrics:
                     self.prometheus_metrics["ttrl_improvement"].set(metrics["ttrl_improvement"])
-                
+
                 # Update counter
                 self.prometheus_metrics["training_steps"].inc()
-                
+
                 # Push to Prometheus gateway periodically
                 current_time = time.time()
-                if current_time - self.last_prometheus_export >= self.config.export_metrics_interval:
+                if (
+                    current_time - self.last_prometheus_export
+                    >= self.config.export_metrics_interval
+                ):
                     push_to_gateway(
                         self.config.prometheus_gateway,
                         job=self.config.prometheus_job_name,
-                        registry=self.prometheus_registry
+                        registry=self.prometheus_registry,
                     )
                     self.last_prometheus_export = current_time
-                    
+
             except Exception as e:
                 logger.warning(f"Prometheus metric export failed: {e}")
 
     def track_system_metrics(self) -> Dict[str, float]:
         """Track system-level metrics (memory, GPU usage)."""
         metrics = {}
-        
+
         try:
             # Memory usage
             if torch.cuda.is_available():
-                gpu_memory = torch.cuda.memory_allocated(self.device) / (1024 ** 2)  # MB
-                gpu_memory_reserved = torch.cuda.memory_reserved(self.device) / (1024 ** 2)  # MB
+                gpu_memory = torch.cuda.memory_allocated(self.device) / (1024**2)  # MB
+                gpu_memory_reserved = torch.cuda.memory_reserved(self.device) / (1024**2)  # MB
                 metrics["gpu_memory_allocated_mb"] = gpu_memory
                 metrics["gpu_memory_reserved_mb"] = gpu_memory_reserved
-                
+
             # System memory (if psutil available)
             try:
                 import psutil
+
                 cpu_percent = psutil.cpu_percent()
                 memory_percent = psutil.virtual_memory().percent
                 metrics["cpu_usage_percent"] = cpu_percent
                 metrics["system_memory_percent"] = memory_percent
             except ImportError:
                 pass
-                
+
         except Exception as e:
             logger.warning(f"System metrics collection failed: {e}")
-            
+
         return metrics
 
     def prepare_data(self) -> Tuple[DataLoader, DataLoader]:
@@ -896,7 +897,7 @@ class IntegratedTrainer:
                     input_ids[:, 1:].contiguous().view(-1),
                     ignore_index=self.tokenizer.pad_token_id,
                 )
-        
+
         forward_time = time.time() - forward_start
 
         # Backward pass with timing
@@ -937,7 +938,7 @@ class IntegratedTrainer:
 
         # Calculate perplexity
         metrics["perplexity"] = torch.exp(loss).item()
-        
+
         # Add system metrics periodically
         if self.global_step % 10 == 0:  # Every 10 steps to avoid overhead
             system_metrics = self.track_system_metrics()
@@ -945,7 +946,7 @@ class IntegratedTrainer:
 
         # Log metrics to monitoring systems
         self.log_metrics(metrics)
-        
+
         # Update Prometheus histogram
         if self.prometheus_enabled:
             self.prometheus_metrics["step_duration"].observe(time.time() - step_start_time)
@@ -1023,44 +1024,44 @@ class IntegratedTrainer:
             "generation_speed": avg_speed,
             "mercury_target_achieved": avg_speed >= self.config.target_tokens_per_sec,
         }
-    
+
     def run_swe_bench_validation(self) -> Dict[str, float]:
         """Run SWE-bench validation and return metrics."""
         if not self.swe_bench_validator:
             return {}
-        
+
         logger.info("Running SWE-bench validation...")
-        
+
         # Run validation on subset of tasks
         swe_metrics = self.swe_bench_validator.validate(
             num_tasks=self.config.swe_bench_tasks_per_eval,
             log_failures=False,  # Don't log individual failures during training
         )
-        
+
         # Log to MLflow
         if self.mlflow_enabled:
             for key, value in swe_metrics.items():
                 if isinstance(value, (int, float)):
                     mlflow.log_metric(f"validation/{key}", value, step=self.global_step)
-        
+
         # Log summary
         logger.info(
             f"SWE-bench: success_rate={swe_metrics.get('swe_bench_success_rate', 0)*100:.1f}%, "
             f"quality={swe_metrics.get('swe_bench_avg_solution_quality', 0)*100:.1f}%"
         )
-        
+
         return swe_metrics
-    
+
     def run_unified_benchmarks(self) -> Dict[str, float]:
         """Run unified benchmark validation."""
         if not self.unified_validator:
             return {}
-        
+
         logger.info("Running unified benchmark validation...")
-        
+
         # Run all benchmarks
         benchmark_metrics = self.unified_validator.run_all_benchmarks()
-        
+
         # Update performance tracking
         if "overall_benchmark_score" in benchmark_metrics:
             if "benchmark_score_history" not in self.model.performance_metrics:
@@ -1068,12 +1069,14 @@ class IntegratedTrainer:
             self.model.performance_metrics["benchmark_score_history"].append(
                 benchmark_metrics["overall_benchmark_score"]
             )
-        
+
         # Save detailed results
         if self.config.checkpoint_dir:
-            results_path = f"{self.config.checkpoint_dir}/benchmark_results_step_{self.global_step}.json"
+            results_path = (
+                f"{self.config.checkpoint_dir}/benchmark_results_step_{self.global_step}.json"
+            )
             self.unified_validator.save_results(results_path)
-        
+
         return benchmark_metrics
 
     def train(self):
@@ -1133,17 +1136,21 @@ class IntegratedTrainer:
                     logger.info(
                         f"Generation speed: {gen_metrics['generation_speed']:.1f} tokens/sec"
                     )
-                    
+
                     # Run SWE-bench validation at specified frequency (legacy)
-                    if (self.config.enable_swe_bench_validation and 
-                        not self.config.enable_unified_benchmarks and
-                        self.eval_count % self.config.swe_bench_eval_frequency == 0):
+                    if (
+                        self.config.enable_swe_bench_validation
+                        and not self.config.enable_unified_benchmarks
+                        and self.eval_count % self.config.swe_bench_eval_frequency == 0
+                    ):
                         swe_metrics = self.run_swe_bench_validation()
                         val_metrics.update(swe_metrics)
-                    
+
                     # Run unified benchmarks at specified frequency
-                    if (self.config.enable_unified_benchmarks and
-                        self.eval_count % self.config.benchmark_eval_frequency == 0):
+                    if (
+                        self.config.enable_unified_benchmarks
+                        and self.eval_count % self.config.benchmark_eval_frequency == 0
+                    ):
                         benchmark_metrics = self.run_unified_benchmarks()
                         val_metrics.update(benchmark_metrics)
 
@@ -1193,17 +1200,17 @@ class IntegratedTrainer:
             torch.save(checkpoint, checkpoint_path)
 
         logger.info(f"Checkpoint saved: {checkpoint_path}")
-        
+
         # Log to MLflow
         if self.mlflow_enabled:
             try:
                 # Log the checkpoint as an artifact
                 mlflow.log_artifact(checkpoint_path.replace(self.config.checkpoint_dir + "/", ""))
-                
+
                 # Log model if it's a significant checkpoint
                 if self.global_step % (self.config.save_steps * 5) == 0:  # Every 5th checkpoint
                     performance_summary = self.model.get_performance_summary()
-                    
+
                     # Save model with performance metadata
                     mlflow.pytorch.log_model(
                         pytorch_model=self.model,
@@ -1214,12 +1221,12 @@ class IntegratedTrainer:
                             "epoch": self.current_epoch,
                             "performance": performance_summary,
                             "architecture": "SEDD+Neurosymbolic+Mercury+TTRL+Mnemosyne",
-                        }
+                        },
                     )
-                    
+
             except Exception as e:
                 logger.warning(f"MLflow checkpoint logging failed: {e}")
-        
+
         # ArgoCD GitOps integration (if enabled)
         if self.config.auto_deploy_checkpoints:
             self.trigger_argocd_deployment(checkpoint_path)
@@ -1234,19 +1241,19 @@ class IntegratedTrainer:
                 "timestamp": int(time.time()),
                 "performance": self.model.get_performance_summary(),
             }
-            
+
             # Write to GitOps repo (would be actual git operations in production)
             gitops_file = f"/tmp/argocd-update-{self.global_step}.json"
-            with open(gitops_file, 'w') as f:
+            with open(gitops_file, "w") as f:
                 json.dump(manifest_update, f, indent=2)
-            
+
             logger.info(f"ArgoCD deployment trigger prepared: {gitops_file}")
-            
+
             # In production, this would:
             # 1. Commit to GitOps repo
             # 2. ArgoCD detects change
             # 3. Automatically deploys new model
-            
+
         except Exception as e:
             logger.warning(f"ArgoCD deployment trigger failed: {e}")
 
@@ -1302,7 +1309,7 @@ class IntegratedTrainer:
                 f"🔧 SWE-bench: {success_rate:.1f}% success rate, "
                 f"{quality:.1f}% solution quality"
             )
-        
+
         # Unified Benchmark Performance
         if "overall_benchmark_score" in summary:
             overall_score = summary.get("overall_benchmark_score", 0) * 100
@@ -1335,65 +1342,61 @@ def hyperparameter_optimization(base_config: IntegratedTrainingConfig) -> Integr
     if not RAY_AVAILABLE:
         logger.warning("Ray not available. Skipping hyperparameter optimization.")
         return base_config
-        
+
     def train_trial(config_updates):
         """Single trial for hyperparameter optimization."""
         # Update config with trial parameters
         trial_config = base_config
         for key, value in config_updates.items():
             setattr(trial_config, key, value)
-        
+
         # Quick training run for hyperparameter search
         trial_config.max_steps = min(1000, base_config.max_steps)  # Limit steps for trials
         trial_config.eval_steps = 100
-        
+
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         model = IntegratedModel(trial_config)
         trainer = IntegratedTrainer(trial_config, model, device)
-        
+
         try:
             # Short training run
             train_loader, val_loader = trainer.prepare_data()
-            
-            best_perplexity = float('inf')
+
+            best_perplexity = float("inf")
             for step, batch in enumerate(train_loader):
                 if step >= trial_config.max_steps:
                     break
-                    
+
                 metrics = trainer.train_step(batch)
-                
+
                 # Validation every eval_steps
                 if step % trial_config.eval_steps == 0 and step > 0:
                     val_metrics = trainer.validate(val_loader)
                     perplexity = val_metrics["val_perplexity"]
-                    
+
                     if perplexity < best_perplexity:
                         best_perplexity = perplexity
-                    
+
                     # Report to Ray Tune
-                    tune.report(
-                        perplexity=perplexity,
-                        loss=metrics["loss"],
-                        step=step
-                    )
-            
+                    tune.report(perplexity=perplexity, loss=metrics["loss"], step=step)
+
             return best_perplexity
-            
+
         except Exception as e:
             logger.error(f"Trial failed: {e}")
-            return float('inf')
-    
+            return float("inf")
+
     logger.info("Starting hyperparameter optimization...")
-    
+
     # Configure Ray Tune
     scheduler = ASHAScheduler(
         metric="perplexity",
         mode="min",
         max_t=base_config.hyperopt_config.get("max_epochs_per_trial", 1),
         grace_period=1,
-        reduction_factor=2
+        reduction_factor=2,
     )
-    
+
     # Run optimization
     try:
         analysis = tune.run(
@@ -1402,23 +1405,23 @@ def hyperparameter_optimization(base_config: IntegratedTrainingConfig) -> Integr
             num_samples=base_config.hyperopt_config.get("num_samples", 10),
             scheduler=scheduler,
             resources_per_trial={"cpu": 2, "gpu": 0.5},
-            local_dir="./ray_results"
+            local_dir="./ray_results",
         )
-        
+
         # Get best configuration
         best_config = analysis.get_best_config(metric="perplexity", mode="min")
-        
+
         logger.info(f"Best hyperparameters found: {best_config}")
-        
+
         # Update base config with best parameters
         for key, value in best_config.items():
             setattr(base_config, key, value)
-            
+
         # Log to MLflow
         mlflow.log_params({f"best_{k}": v for k, v in best_config.items()})
-        
+
         return base_config
-        
+
     except Exception as e:
         logger.warning(f"Hyperparameter optimization failed: {e}")
         return base_config
@@ -1426,10 +1429,16 @@ def hyperparameter_optimization(base_config: IntegratedTrainingConfig) -> Integr
 
 def main():
     parser = argparse.ArgumentParser(description="Integrated training pipeline with all components")
-    parser.add_argument("--config", type=str, default="configs/integrated_pipeline.yaml", help="Path to config file")
+    parser.add_argument(
+        "--config", type=str, default="configs/integrated_pipeline.yaml", help="Path to config file"
+    )
     parser.add_argument("--distributed", action="store_true", help="Enable distributed training")
-    parser.add_argument("--ray-cluster", action="store_true", help="Use Ray cluster for distributed training")
-    parser.add_argument("--benchmark-only", action="store_true", help="Run benchmark validation only")
+    parser.add_argument(
+        "--ray-cluster", action="store_true", help="Use Ray cluster for distributed training"
+    )
+    parser.add_argument(
+        "--benchmark-only", action="store_true", help="Run benchmark validation only"
+    )
     parser.add_argument("--hyperopt", action="store_true", help="Run hyperparameter optimization")
     parser.add_argument(
         "--local-rank", type=int, default=0, help="Local rank for distributed training"
@@ -1441,7 +1450,7 @@ def main():
     # Load configuration
     config = load_config(args.config)
     config.distributed = args.distributed
-    
+
     # Run hyperparameter optimization if requested
     if args.hyperopt:
         logger.info("Running hyperparameter optimization before training...")
@@ -1452,6 +1461,7 @@ def main():
     if args.ray_cluster:
         try:
             import ray
+
             ray.init(address="ray://<gpu-host>:31010")
             logger.info("Connected to Ray cluster successfully")
         except Exception as e:
@@ -1486,22 +1496,22 @@ def main():
     # Handle benchmark-only mode
     if args.benchmark_only:
         logger.info("Running comprehensive benchmark validation...")
-        
+
         # Run generation benchmarks
         gen_metrics = trainer.benchmark_generation()
         logger.info(f"Generation speed: {gen_metrics['generation_speed']:.1f} tokens/sec")
-        
+
         # Run validation
         trainer.prepare_data()
         val_loader = trainer.prepare_data()[1]  # Get validation loader
         val_metrics = trainer.validate(val_loader)
         logger.info(f"Validation perplexity: {val_metrics['val_perplexity']:.2f}")
-        
+
         # Print performance summary
         trainer.model.update_performance_metrics(gen_metrics)
         trainer.model.update_performance_metrics(val_metrics)
         trainer.print_performance_summary()
-        
+
         logger.info("Benchmark validation completed!")
         return
 

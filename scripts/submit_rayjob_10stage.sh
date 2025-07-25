@@ -38,10 +38,10 @@ SUBMITTER_POD=$(kubectl get pods -n ray-cluster -l app=rayjob-10stage-submitter 
 if [ -n "$SUBMITTER_POD" ]; then
     echo -e "\n📝 Submitter pod: $SUBMITTER_POD"
     echo "Waiting for submission..."
-    
+
     # Wait for submitter to complete
     kubectl wait --for=condition=Ready pod/$SUBMITTER_POD -n ray-cluster --timeout=30s 2>/dev/null || true
-    
+
     # Check submitter logs
     echo -e "\n📜 Submitter logs:"
     kubectl logs $SUBMITTER_POD -n ray-cluster | tail -20

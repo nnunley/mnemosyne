@@ -16,9 +16,9 @@ submit_job() {
     local stage=$1
     local threshold=$2
     local tag=$3
-    
+
     echo "📤 Submitting: Stage $stage, Threshold $threshold% ($tag)"
-    
+
     ray job submit \
         --address "$RAY_ADDRESS" \
         --num-gpus 1 \
