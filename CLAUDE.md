@@ -4,6 +4,16 @@
 
 This is my primary reference for working on the diffusion model project. Always check this document before making decisions or deployments.
 
+### 🎯 SCOPE CREEP REMINDER
+**FOCUS**: We are building a SmolLM → SEDD brain transplant demo in 2 weeks.
+- ❌ NO hierarchical diffusion yet
+- ❌ NO custom tokenizers yet
+- ❌ NO TIM integration yet
+- ❌ NO parallel branches yet
+- ✅ YES to basic SmolLM + diffusion head + web demo
+- See `/docs/FOCUSED_ROADMAP.md` for the plan
+- If I suggest feature creep, redirect me to the roadmap!
+
 ### Essential Context
 - **Cluster**: k3s on Linux workstation (<gpu-host>)
 - **GPUs**: RTX 4070 Ti (12GB, GPU 0) + RTX 3090 (24GB, GPU 1)
@@ -428,3 +438,100 @@ kubectl exec POD_NAME -- nvidia-smi
 kubectl top nodes
 kubectl top pods -A
 ```
+
+## 📚 Implemented Components Inventory
+
+### Core Models
+
+#### SEDD (Score Entropy Discrete Diffusion)
+- **SEDDModel**: Main model with HuggingFace integration (`src/models/sedd_model.py`)
+- **RefactoredSEDDModel**: Improved modular version (`src/models/refactored_sedd.py`)
+- **SEDDNeuroSymbolicModel**: Symbolic reasoning integration (`src/models/sedd_neurosymbolic_integration.py`)
+- **SmolLMSEDD**: Brain transplant from SmolLM (`models/smollm_sedd.py`)
+- **SmolLM3SEDDModel**: SmolLM3 integration (`src/models/smollm3_sedd.py`)
+
+#### Mercury (Parallel Generation)
+- **MercuryModel**: Base parallel generation model (`src/models/mercury.py`)
+- **MercuryTransformer**: Transformer implementation (`src/models/transformer.py`)
+- **MercuryParallelDecoder**: Parallel decoding architecture (`src/models/mercury_parallel_generation.py`)
+- **OptimizedMercuryGenerator**: Production-optimized version (`src/models/mercury_optimized.py`)
+
+#### Memory Systems
+- **TitansMemoryBank**: Surprise-based memory with chunking (`scripts/titans_memory.py`)
+- **AdaptiveTitansModel**: GPU-adaptive version (`scripts/heterogeneous_gpu_worker.py`)
+- **HierarchicalTitansMemory**: Multi-level memory hierarchy (`src/models/mnemosyne_memory_integrated.py`)
+- **MnemosyneModel**: Advanced memory-augmented architecture (`src/models/mnemosyne_model.py`)
+- **MnemosyneWithDiffusion**: Diffusion-integrated memory model (`src/models/mnemosyne_model.py`)
+
+### Training Components
+
+#### Schedulers & Optimizers
+- **AdaptiveTrainingScheduler**: Dynamic LR based on perplexity (`scripts/train_adaptive.py`)
+- **AdaptiveStepSizeScheduler**: Diffusion step size adaptation (`scripts/train_adaptive.py`)
+- **MnemosyneTrainingSchedule**: Memory-aware training schedule (`src/training/mnemosyne_training_schedule.py`)
+- **TemperatureScheduler**: Adaptive temperature scheduling (`src/training/temperature_scheduler.py`)
+
+#### Training Infrastructure
+- **SEDDTrainer**: Base trainer with MLflow integration (`src/training/trainer.py`)
+- **CompleteSEDDTrainer**: Full-featured training pipeline (`scripts/train_sedd_complete.py`)
+- **HybridTitansTrainer**: Multi-architecture training (`scripts/hybrid_titans_training.py`)
+- **SEDDDistributedTrainer**: Distributed training support (`infrastructure/distributed_training_setup.py`)
+
+### Advanced Features
+
+#### Sampling & Generation
+- **SEDDSampler**: Advanced sampling strategies (`src/models/sedd_sampling.py`)
+- **SEDDTextGenerator**: Text generation interface (`src/generation/text_generation.py`)
+- **ConversationGenerator**: Multi-turn dialogue support (`src/generation/text_generation.py`)
+- **Progressive Token Sampling**: Adaptive quality sampling (tests show implementation)
+
+#### Loss Functions
+- **DiffusionWeightedScoreEntropyLoss**: SEDD score entropy loss (`src/models/sedd_losses.py`)
+- **Enhanced loss implementations**: Various specialized losses (`tests/test_enhanced_sedd.py`)
+
+#### Noise Schedules
+- **SEDDNoiseSchedule**: Base noise scheduling (`src/models/refactored_sedd.py`)
+- **Cosine Beta Schedule**: Smooth noise scheduling (implemented in multiple models)
+- **Adaptive schedules**: Based on content difficulty (partial implementation)
+
+### Integration Components
+
+#### MLflow & Tracking
+- **SEDDMLflowTracker**: Comprehensive metrics tracking (`src/training/sedd_mlflow_metrics.py`)
+- **MnemosyneMLflowTracker**: Memory-aware tracking (`src/tracking/mlflow_enhanced.py`)
+- **SEDDMetrics**: LLM-specific metrics collection (`src/training/sedd_mlflow_metrics.py`)
+
+#### Multi-Model Integration
+- **ARToDiffusionAdapter**: Autoregressive to diffusion adapter (`src/models/ar_to_diffusion_adapter.py`)
+- **AdvancedPWACoordinator**: Progressive Weight Averaging (`scripts/advanced_pwa_coordinator.py`)
+
+### Testing & Validation
+- **SEDDValidator**: Model validation framework (`scripts/validate_sedd.py`)
+- **SEDDTestFixtures**: Comprehensive test utilities (`tests/fixtures/sedd_fixtures.py`)
+- **MnemosyneBenchmarkSuite**: Performance benchmarking (`src/evaluation/benchmark_suite.py`)
+
+### Configuration Management
+- **SEDDConfig**: Model configuration (`src/config/training_config.py`)
+- **DiffusionConfig**: Diffusion-specific settings (`src/config/training_config.py`)
+- **MnemosyneConfig**: Memory system configuration (`src/models/mnemosyne_model.py`)
+- **TitansMemoryConfig**: Titans-specific configuration (`scripts/titans_memory.py`)
+
+## 🚧 Components from TIM Design (Not Yet Implemented)
+
+### From TIM-Inspired Innovations (`docs/design/TIM_DIFFUSION_INNOVATIONS.md`):
+1. **Hierarchical Diffusion**: Multi-level abstraction generation
+2. **Selective Denoising**: Intelligent noise reduction based on relevance
+3. **Infinite Generation**: Unlimited sequence length with pruning
+4. **Parallel Branches**: Independent generation paths
+
+### From Synthesis Document (`docs/design/TIM_DISTILLATION_SYNTHESIS.md`):
+1. **HierarchicalDistillationSEDD**: Layer-wise knowledge distillation
+2. **SelectiveDistillationDenoiser**: Focus compute on important regions
+3. **InfiniteCurriculumDistillation**: Adaptive curriculum generation
+4. **ParallelMultiTeacherDistillation**: Multi-teacher knowledge transfer
+
+## 🎯 Current Focus (2-Week Sprint)
+
+**Day 1-2**: ✅ SmolLM-SEDD wrapper created and tested
+**Day 3-4**: 🔄 Implement basic diffusion loop with adaptive scheduling
+**Next**: Use existing `AdaptiveStepSizeScheduler` instead of simple cosine schedule

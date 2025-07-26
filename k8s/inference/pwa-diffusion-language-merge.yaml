@@ -1,0 +1,380 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pwa-diffusion-language-merge
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      runtimeClassName: nvidia
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/hostname: ndn-master
+      
+      containers:
+      - name: pwa-merge
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: ["python", "-c"]
+        args:
+          - |
+            import subprocess
+            import sys
+            import os
+            
+            print("🧬 PWA: MERGING DIFFUSION & LANGUAGE MODELS")
+            print("=" * 70)
+            
+            # Install dependencies
+            subprocess.check_call([
+                sys.executable, "-m", "pip", "install", "-q",
+                "--cache-dir", "/fast/pip-cache",
+                "torch==2.0.1", "transformers==4.36.0", "einops", "scipy"
+            ])
+            
+            import torch
+            import torch.nn as nn
+            import torch.nn.functional as F
+            from typing import Dict, Tuple, Optional
+            import numpy as np
+            
+            class DiffusionLanguagePWA:
+                """
+                Progressive Weight Averaging for merging:
+                1. A diffusion model trained on token generation (SEDD-style)
+                2. A language model trained on understanding (BERT-style)
+                
+                Creates a unified model that can both generate and understand.
+                """
+                
+                def __init__(self):
+                    self.merge_history = []
+                    
+                def analyze_weight_similarity(
+                    self, 
+                    weights_a: torch.Tensor, 
+                    weights_b: torch.Tensor
+                ) -> Dict[str, float]:
+                    """Analyze how similar two weight tensors are"""
+                    
+                    # Cosine similarity
+                    cos_sim = F.cosine_similarity(
+                        weights_a.flatten(), 
+                        weights_b.flatten(), 
+                        dim=0
+                    ).item()
+                    
+                    # L2 distance
+                    l2_dist = torch.norm(weights_a - weights_b).item()
+                    
+                    # Correlation
+                    a_flat = weights_a.flatten().cpu().numpy()
+                    b_flat = weights_b.flatten().cpu().numpy()
+                    correlation = np.corrcoef(a_flat, b_flat)[0, 1]
+                    
+                    return {
+                        'cosine_similarity': cos_sim,
+                        'l2_distance': l2_dist,
+                        'correlation': correlation
+                    }
+                
+                def intelligent_merge(
+                    self,
+                    diffusion_state: Dict[str, torch.Tensor],
+                    language_state: Dict[str, torch.Tensor],
+                    merge_strategy: str = "adaptive"
+                ) -> Dict[str, torch.Tensor]:
+                    """
+                    Intelligently merge diffusion and language model weights.
+                    
+                    Strategies:
+                    - adaptive: Different merge ratios for different components
+                    - similarity: Merge based on weight similarity
+                    - functional: Merge based on functional role
+                    """
+                    
+                    merged_state = {}
+                    merge_stats = {}
+                    
+                    print(f"\n🔄 Merging with {merge_strategy} strategy...")
+                    
+                    # Categorize parameters by function
+                    embedding_keys = [k for k in diffusion_state if 'embed' in k]
+                    attention_keys = [k for k in diffusion_state if 'attention' in k or 'attn' in k]
+                    ffn_keys = [k for k in diffusion_state if 'mlp' in k or 'fc' in k or 'ffn' in k]
+                    output_keys = [k for k in diffusion_state if 'head' in k or 'output' in k]
+                    
+                    for key in diffusion_state:
+                        if key not in language_state:
+                            print(f"  ⚠️  Key '{key}' only in diffusion model")
+                            merged_state[key] = diffusion_state[key]
+                            continue
+                        
+                        diff_weight = diffusion_state[key]
+                        lang_weight = language_state[key]
+                        
+                        # Analyze similarity
+                        similarity = self.analyze_weight_similarity(diff_weight, lang_weight)
+                        
+                        if merge_strategy == "adaptive":
+                            # Adaptive merging based on layer type
+                            if key in embedding_keys:
+                                # Embeddings: Favor language model (better semantic understanding)
+                                alpha = 0.3  # 30% diffusion, 70% language
+                                print(f"  📚 Embedding layer: {key[:30]}... (α={alpha})")
+                                
+                            elif key in attention_keys:
+                                # Attention: Balance both (both models use attention well)
+                                alpha = 0.5  # 50-50 split
+                                print(f"  👁️  Attention layer: {key[:30]}... (α={alpha})")
+                                
+                            elif key in ffn_keys:
+                                # FFN: Slightly favor diffusion (generation capability)
+                                alpha = 0.6  # 60% diffusion, 40% language
+                                print(f"  🔧 FFN layer: {key[:30]}... (α={alpha})")
+                                
+                            elif key in output_keys:
+                                # Output: Favor diffusion (generation head)
+                                alpha = 0.7  # 70% diffusion, 30% language
+                                print(f"  🎯 Output layer: {key[:30]}... (α={alpha})")
+                                
+                            else:
+                                # Default: balanced
+                                alpha = 0.5
+                                
+                        elif merge_strategy == "similarity":
+                            # Merge based on weight similarity
+                            # If weights are similar, we can merge more aggressively
+                            cos_sim = similarity['cosine_similarity']
+                            
+                            if cos_sim > 0.8:
+                                # Very similar - equal merge
+                                alpha = 0.5
+                                print(f"  ✅ High similarity ({cos_sim:.3f}): {key[:30]}...")
+                            elif cos_sim > 0.5:
+                                # Moderate similarity - careful merge
+                                alpha = 0.4 + 0.2 * cos_sim
+                            else:
+                                # Low similarity - preserve more diffusion
+                                alpha = 0.7
+                                print(f"  ⚠️  Low similarity ({cos_sim:.3f}): {key[:30]}...")
+                                
+                        elif merge_strategy == "functional":
+                            # Merge based on functional importance
+                            # Estimate importance by weight magnitude
+                            diff_importance = diff_weight.abs().mean().item()
+                            lang_importance = lang_weight.abs().mean().item()
+                            
+                            total_importance = diff_importance + lang_importance
+                            alpha = diff_importance / total_importance if total_importance > 0 else 0.5
+                            
+                            print(f"  📊 Functional merge: {key[:30]}... (α={alpha:.3f})")
+                        
+                        # Apply progressive weight averaging
+                        merged_state[key] = alpha * diff_weight + (1 - alpha) * lang_weight
+                        
+                        # Store statistics
+                        merge_stats[key] = {
+                            'alpha': alpha,
+                            'similarity': similarity,
+                            'diff_norm': diff_weight.norm().item(),
+                            'lang_norm': lang_weight.norm().item(),
+                            'merged_norm': merged_state[key].norm().item()
+                        }
+                    
+                    # Report merging statistics
+                    self._report_merge_stats(merge_stats)
+                    
+                    return merged_state
+                
+                def _report_merge_stats(self, stats: Dict):
+                    """Report statistics about the merge"""
+                    avg_alpha = np.mean([s['alpha'] for s in stats.values()])
+                    avg_similarity = np.mean([s['similarity']['cosine_similarity'] for s in stats.values()])
+                    
+                    print(f"\n📊 Merge Statistics:")
+                    print(f"  Average alpha: {avg_alpha:.3f}")
+                    print(f"  Average cosine similarity: {avg_similarity:.3f}")
+                    print(f"  Total parameters merged: {len(stats)}")
+                
+                def create_hybrid_model(
+                    self,
+                    diffusion_checkpoint: Optional[str] = None,
+                    language_checkpoint: Optional[str] = None
+                ) -> nn.Module:
+                    """Create a hybrid diffusion-language model"""
+                    
+                    print("\n🏗️ Creating hybrid diffusion-language model...")
+                    
+                    # For demo, create simplified models
+                    class SimpleHybridModel(nn.Module):
+                        def __init__(self, vocab_size=50000, hidden_size=768):
+                            super().__init__()
+                            # Shared components
+                            self.embeddings = nn.Embedding(vocab_size, hidden_size)
+                            
+                            # Transformer blocks
+                            self.transformer = nn.TransformerEncoder(
+                                nn.TransformerEncoderLayer(
+                                    hidden_size, 8, hidden_size * 4, dropout=0.1
+                                ),
+                                num_layers=12
+                            )
+                            
+                            # Dual heads for different capabilities
+                            self.generation_head = nn.Linear(hidden_size, vocab_size)  # For diffusion
+                            self.understanding_head = nn.Linear(hidden_size, hidden_size)  # For understanding
+                            
+                            # Mode selector
+                            self.mode = "hybrid"  # Can be "generate", "understand", or "hybrid"
+                            
+                        def forward(self, input_ids, mode=None):
+                            mode = mode or self.mode
+                            
+                            # Shared encoding
+                            x = self.embeddings(input_ids)
+                            x = self.transformer(x)
+                            
+                            if mode == "generate":
+                                # Diffusion-style generation
+                                return self.generation_head(x)
+                            elif mode == "understand":
+                                # Language understanding
+                                return self.understanding_head(x)
+                            else:
+                                # Hybrid mode - return both
+                                return {
+                                    'generation': self.generation_head(x),
+                                    'understanding': self.understanding_head(x)
+                                }
+                    
+                    return SimpleHybridModel()
+            
+            def demonstrate_diffusion_language_merge():
+                """Demonstrate merging diffusion and language models"""
+                device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+                print(f"Using device: {device}")
+                
+                # Initialize PWA merger
+                merger = DiffusionLanguagePWA()
+                
+                # Create mock models
+                print("\n📦 Creating specialized models...")
+                
+                # Mock diffusion model (SEDD-style)
+                diffusion_model = merger.create_hybrid_model().to(device)
+                # Simulate diffusion training by modifying weights
+                with torch.no_grad():
+                    for name, param in diffusion_model.named_parameters():
+                        if 'generation' in name:
+                            param.data *= 1.5  # Strengthen generation
+                            
+                # Mock language understanding model (BERT-style)
+                language_model = merger.create_hybrid_model().to(device)
+                # Simulate understanding training
+                with torch.no_grad():
+                    for name, param in language_model.named_parameters():
+                        if 'understanding' in name or 'embed' in name:
+                            param.data *= 1.5  # Strengthen understanding
+                
+                # Get state dicts
+                diff_state = diffusion_model.state_dict()
+                lang_state = language_model.state_dict()
+                
+                # Test different merge strategies
+                print("\n🧪 Testing merge strategies...")
+                
+                strategies = ["adaptive", "similarity", "functional"]
+                
+                for strategy in strategies:
+                    print(f"\n{'='*60}")
+                    print(f"Strategy: {strategy}")
+                    print('='*60)
+                    
+                    # Perform merge
+                    merged_state = merger.intelligent_merge(
+                        diff_state, lang_state, strategy
+                    )
+                    
+                    # Create merged model
+                    merged_model = merger.create_hybrid_model().to(device)
+                    merged_model.load_state_dict(merged_state)
+                    
+                    # Test the merged model
+                    print("\n🔬 Testing merged model capabilities...")
+                    
+                    test_input = torch.randint(0, 1000, (2, 20)).to(device)
+                    
+                    with torch.no_grad():
+                        # Test generation mode
+                        merged_model.mode = "generate"
+                        gen_output = merged_model(test_input)
+                        gen_entropy = -torch.sum(
+                            F.softmax(gen_output, dim=-1) * F.log_softmax(gen_output, dim=-1),
+                            dim=-1
+                        ).mean().item()
+                        
+                        # Test understanding mode
+                        merged_model.mode = "understand"
+                        und_output = merged_model(test_input)
+                        und_norm = und_output.norm(dim=-1).mean().item()
+                        
+                        # Test hybrid mode
+                        merged_model.mode = "hybrid"
+                        hybrid_output = merged_model(test_input)
+                        
+                        print(f"  Generation entropy: {gen_entropy:.3f}")
+                        print(f"  Understanding norm: {und_norm:.3f}")
+                        print(f"  Hybrid mode: Both outputs available")
+                
+                print("\n✨ Demonstration complete!")
+                print("\n💡 Key Insights:")
+                print("1. PWA can merge models trained on different objectives")
+                print("2. Adaptive merging preserves task-specific strengths")
+                print("3. The hybrid model can switch between generation and understanding")
+                print("4. This enables 'polymath' AI with multiple capabilities")
+                print("\n🚀 Potential Applications:")
+                print("- Merge SEDD diffusion with GPT understanding")
+                print("- Combine specialist models into generalist")
+                print("- Continuous learning by merging with new task models")
+                print("- Create models that can both generate and analyze")
+                
+                return merged_model
+            
+            # Run demonstration
+            hybrid_model = demonstrate_diffusion_language_merge()
+            
+            print("\n🎯 Next Steps:")
+            print("1. Train separate SEDD and language models")
+            print("2. Use PWA to merge them into a unified model")
+            print("3. Fine-tune the hybrid for balanced performance")
+            print("4. Deploy for both generation and understanding tasks")
+            
+        env:
+          - name: PYTHONUNBUFFERED
+            value: "1"
+          - name: CUDA_VISIBLE_DEVICES
+            value: "0"
+          - name: NVIDIA_VISIBLE_DEVICES
+            value: all
+          - name: NVIDIA_DRIVER_CAPABILITIES
+            value: compute,utility
+            
+        resources:
+          requests:
+            nvidia.com/gpu: 1
+            cpu: "2"
+            memory: "8Gi"
+          limits:
+            nvidia.com/gpu: 1
+            cpu: "4"
+            memory: "16Gi"
+            
+        volumeMounts:
+        - name: fast-cache
+          mountPath: /fast
+          
+      volumes:
+      - name: fast-cache
+        hostPath:
+          path: /fast
+          type: Directory

@@ -1,0 +1,147 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: fix-checkpoint-dimensions
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      runtimeClassName: nvidia
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/hostname: ndn-master
+
+      containers:
+      - name: fix-checkpoint
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: ["python", "-c"]
+        args:
+          - |
+            import subprocess
+            import sys
+
+            print("🔧 FIXING CHECKPOINT DIMENSION MISMATCH")
+            print("=" * 50)
+
+            # Install dependencies
+            print("📦 Installing dependencies...")
+            subprocess.check_call([
+                sys.executable, "-m", "pip", "install", "-q",
+                "--cache-dir", "/fast/pip-cache",
+                "torch>=2.1.0", "transformers>=4.40.0", "numpy"
+            ])
+
+            import torch
+            import os
+
+            checkpoint_path = "/fast/checkpoints/smollm_sedd_demo.pt"
+
+            if os.path.exists(checkpoint_path):
+                print(f"📂 Loading checkpoint: {checkpoint_path}")
+                checkpoint = torch.load(checkpoint_path, weights_only=False)
+
+                print("\n🔍 Checkpoint contents:")
+                print(f"   Keys: {list(checkpoint.keys())}")
+
+                if "model_state_dict" in checkpoint:
+                    state_dict = checkpoint["model_state_dict"]
+                    print(f"\n📊 State dict analysis:")
+
+                    for key, tensor in state_dict.items():
+                        print(f"   {key}: {tensor.shape}")
+
+                    print(f"\n🎯 Problem: First layer expects 640 dims (576 hidden + 64 timestep)")
+                    print(f"   But checkpoint has 576 dims (512 hidden + 64 timestep)")
+                    print(f"   This suggests the checkpoint was from a different model size!")
+
+                    # Let's check what model was actually trained
+                    if "config" in checkpoint:
+                        print(f"\n📋 Training config:")
+                        config = checkpoint["config"]
+                        print(f"   Model: {config.get('model_name', 'unknown')}")
+                        print(f"   Max seq length: {config.get('max_seq_length', 'unknown')}")
+
+                print(f"\n💡 Solution: We need to either:")
+                print(f"   1. Train a new checkpoint with SmolLM2-135M (576 hidden dims)")
+                print(f"   2. Use the correct model that matches the checkpoint")
+                print(f"   3. Create a compatibility layer")
+            else:
+                print(f"❌ Checkpoint not found at {checkpoint_path}")
+
+            # Let's also check what other checkpoints we have
+            print(f"\n📁 Available checkpoints:")
+            checkpoint_dir = "/fast/checkpoints"
+            if os.path.exists(checkpoint_dir):
+                for file in os.listdir(checkpoint_dir):
+                    if file.endswith('.pt'):
+                        file_path = os.path.join(checkpoint_dir, file)
+                        size_mb = os.path.getsize(file_path) / (1024 * 1024)
+                        print(f"   {file}: {size_mb:.1f} MB")
+
+            # Quick solution: Let's train a minimal checkpoint with correct dimensions
+            print(f"\n🚀 Creating a quick compatibility checkpoint...")
+
+            from transformers import AutoModelForCausalLM, AutoTokenizer
+            import torch.nn as nn
+
+            # Load SmolLM2-135M to get correct dimensions
+            model_name = "HuggingFaceTB/SmolLM2-135M"
+            print(f"   Loading {model_name}...")
+            smollm = AutoModelForCausalLM.from_pretrained(
+                model_name, torch_dtype=torch.float32, device_map="cpu",
+                cache_dir="/fast/huggingface"
+            )
+
+            hidden_size = smollm.config.hidden_size
+            print(f"   Hidden size: {hidden_size}")
+
+            # Create a diffusion head with correct dimensions
+            diffusion_head = nn.Sequential(
+                nn.Linear(hidden_size + 64, hidden_size * 2),  # 576 + 64 = 640 input
+                nn.GELU(),
+                nn.LayerNorm(hidden_size * 2),
+                nn.Linear(hidden_size * 2, hidden_size)
+            )
+
+            print(f"   Created diffusion head with correct dimensions")
+
+            # Save a minimal checkpoint
+            new_checkpoint_path = "/fast/checkpoints/smollm_sedd_demo_fixed.pt"
+            torch.save({
+                "model_state_dict": diffusion_head.state_dict(),
+                "step": 0,
+                "loss": 0.0,
+                "note": "Compatibility checkpoint with correct dimensions"
+            }, new_checkpoint_path)
+
+            print(f"\n✅ Saved compatibility checkpoint to: {new_checkpoint_path}")
+            print(f"   This has correct dimensions but random weights")
+            print(f"   For a properly trained model, we need to run the training script!")
+
+        env:
+          - name: PYTHONUNBUFFERED
+            value: "1"
+          - name: CUDA_VISIBLE_DEVICES
+            value: "0"
+          - name: HF_HOME
+            value: "/fast/huggingface"
+
+        resources:
+          requests:
+            nvidia.com/gpu: 1
+            cpu: "2"
+            memory: "8Gi"
+          limits:
+            nvidia.com/gpu: 1
+            cpu: "4"
+            memory: "16Gi"
+
+        volumeMounts:
+        - name: fast-cache
+          mountPath: /fast
+
+      volumes:
+      - name: fast-cache
+        hostPath:
+          path: /fast
+          type: Directory

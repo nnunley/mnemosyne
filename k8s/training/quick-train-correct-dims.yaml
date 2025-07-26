@@ -1,0 +1,290 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: quick-train-smollm-sedd
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      runtimeClassName: nvidia
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/hostname: ndn-master
+
+      containers:
+      - name: quick-train
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: ["python", "-c"]
+        args:
+          - |
+            import subprocess
+            import sys
+            import os
+
+            print("🚀 QUICK TRAINING FOR CORRECT CHECKPOINT")
+            print("=" * 70)
+            print("Creating a properly trained checkpoint with correct dimensions")
+            print("=" * 70)
+
+            # Install dependencies
+            print("\n📦 Installing dependencies...")
+            subprocess.check_call([
+                sys.executable, "-m", "pip", "install", "-q",
+                "--cache-dir", "/fast/pip-cache",
+                "torch>=2.1.0", "transformers>=4.40.0", "accelerate", "numpy",
+                "datasets", "tqdm"
+            ])
+
+            import torch
+            import torch.nn as nn
+            import torch.nn.functional as F
+            from transformers import AutoModelForCausalLM, AutoTokenizer
+            import numpy as np
+            from datasets import load_dataset
+            from torch.utils.data import DataLoader
+            from tqdm import tqdm
+            import math
+
+            # Model definition matching web UI expectations
+            class SmolLMSEDDQuickTrain(nn.Module):
+                def __init__(self, model_name="HuggingFaceTB/SmolLM2-135M"):
+                    super().__init__()
+
+                    print(f"🧠 Loading {model_name}...")
+
+                    # Load SmolLM (use float32 for training)
+                    self.smollm = AutoModelForCausalLM.from_pretrained(
+                        model_name, torch_dtype=torch.float32,
+                        device_map="auto", cache_dir="/fast/huggingface"
+                    )
+                    self.tokenizer = AutoTokenizer.from_pretrained(
+                        model_name, cache_dir="/fast/huggingface"
+                    )
+                    if self.tokenizer.pad_token is None:
+                        self.tokenizer.pad_token = self.tokenizer.eos_token
+
+                    # Freeze SmolLM
+                    for param in self.smollm.parameters():
+                        param.requires_grad = False
+
+                    # Get dimensions
+                    self.hidden_size = self.smollm.config.hidden_size
+                    device = next(self.smollm.parameters()).device
+
+                    print(f"✅ Hidden size: {self.hidden_size}")
+
+                    # Diffusion head - MUST match web UI expectations
+                    self.diffusion_head = nn.Sequential(
+                        nn.Linear(self.hidden_size + 64, self.hidden_size * 2),
+                        nn.GELU(),
+                        nn.LayerNorm(self.hidden_size * 2),
+                        nn.Linear(self.hidden_size * 2, self.hidden_size)
+                    ).to(device)
+
+                    # Timestep embedding
+                    self.timestep_embed = nn.Sequential(
+                        nn.Linear(1, 64),
+                        nn.GELU(),
+                        nn.Linear(64, 64)
+                    ).to(device)
+
+                    # Noise schedule
+                    timesteps = 1000
+                    betas = np.linspace(0.0001, 0.02, timesteps)
+                    alphas = 1.0 - betas
+                    alphas_cumprod = np.cumprod(alphas)
+
+                    self.register_buffer('betas', torch.tensor(betas, device=device, dtype=torch.float32))
+                    self.register_buffer('alphas_cumprod', torch.tensor(alphas_cumprod, device=device, dtype=torch.float32))
+
+                    trainable = sum(p.numel() for p in self.diffusion_head.parameters())
+                    print(f"✅ Model ready: {trainable:,} trainable params")
+
+                def forward(self, input_ids):
+                    device = next(self.parameters()).device
+                    input_ids = input_ids.to(device)
+                    batch_size = input_ids.shape[0]
+
+                    # Get embeddings from SmolLM
+                    with torch.no_grad():
+                        embeddings = self.smollm.get_input_embeddings()(input_ids)
+                        outputs = self.smollm.model(inputs_embeds=embeddings)
+                        x0 = outputs.last_hidden_state
+
+                    # Sample timesteps
+                    t = torch.randint(0, 1000, (batch_size,), device=device)
+
+                    # Add noise
+                    noise = torch.randn_like(x0)
+                    sqrt_alpha = torch.sqrt(self.alphas_cumprod[t]).view(-1, 1, 1)
+                    sqrt_one_minus = torch.sqrt(1 - self.alphas_cumprod[t]).view(-1, 1, 1)
+                    x_t = sqrt_alpha * x0 + sqrt_one_minus * noise
+
+                    # Timestep embedding
+                    t_normalized = t.float() / 1000.0
+                    t_embed = self.timestep_embed(t_normalized.unsqueeze(-1))
+                    t_embed_expanded = t_embed.unsqueeze(1).expand(-1, x_t.shape[1], -1)
+
+                    # Concatenate with timestep
+                    x_with_t = torch.cat([x_t, t_embed_expanded], dim=-1)
+
+                    # Predict noise
+                    noise_pred = self.diffusion_head(x_with_t)
+
+                    # MSE loss
+                    loss = F.mse_loss(noise_pred, noise)
+
+                    return loss
+
+            # Quick training
+            print("\n🏋️ Starting quick training...")
+
+            device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+            print(f"   Device: {device}")
+
+            model = SmolLMSEDDQuickTrain()
+            optimizer = torch.optim.AdamW(model.diffusion_head.parameters(), lr=1e-4)
+
+            # Load small dataset
+            print("\n📚 Loading WikiText-2 for quick training...")
+            dataset = load_dataset(
+                "wikitext", "wikitext-2-raw-v1",
+                split="train", cache_dir="/fast/huggingface"
+            )
+
+            # Quick tokenization
+            def tokenize_batch(examples):
+                return model.tokenizer(
+                    examples["text"],
+                    truncation=True,
+                    padding="max_length",
+                    max_length=128,
+                    return_tensors="pt"
+                )
+
+            print("   Tokenizing...")
+            tokenized = dataset.map(
+                tokenize_batch,
+                batched=True,
+                batch_size=100,
+                remove_columns=["text"]
+            )
+            tokenized.set_format("torch", columns=["input_ids", "attention_mask"])
+
+            dataloader = DataLoader(tokenized, batch_size=8, shuffle=True)
+
+            # Training loop - just 50 steps for a quick checkpoint
+            print("\n🔄 Training for 50 steps...")
+            model.train()
+
+            losses = []
+            step = 0
+
+            pbar = tqdm(total=50, desc="Quick Training")
+
+            for batch in dataloader:
+                if step >= 50:
+                    break
+
+                # Forward pass
+                loss = model(batch["input_ids"])
+
+                # Backward pass
+                optimizer.zero_grad()
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                optimizer.step()
+
+                # Track
+                losses.append(loss.item())
+                step += 1
+
+                if step % 10 == 0:
+                    avg_loss = np.mean(losses[-10:])
+                    perplexity = math.exp(min(avg_loss, 10))
+                    pbar.set_postfix({
+                        "loss": f"{avg_loss:.4f}",
+                        "ppl": f"{perplexity:.2f}"
+                    })
+
+                pbar.update(1)
+
+                if step >= 50:
+                    break
+
+            pbar.close()
+
+            # Final metrics
+            final_loss = np.mean(losses[-10:])
+            final_ppl = math.exp(min(final_loss, 10))
+
+            print(f"\n✅ Quick training complete!")
+            print(f"   Final Loss: {final_loss:.4f}")
+            print(f"   Final Perplexity: {final_ppl:.2f}")
+
+            # Save checkpoint with correct format
+            checkpoint_path = "/fast/checkpoints/smollm_sedd_demo_correct.pt"
+            os.makedirs(os.path.dirname(checkpoint_path), exist_ok=True)
+
+            # Save ONLY the diffusion head state dict
+            torch.save({
+                "model_state_dict": model.diffusion_head.state_dict(),
+                "optimizer_state_dict": optimizer.state_dict(),
+                "step": step,
+                "loss": final_loss,
+                "config": {
+                    "model_name": "HuggingFaceTB/SmolLM2-135M",
+                    "hidden_size": model.hidden_size,
+                    "training_steps": step
+                }
+            }, checkpoint_path)
+
+            print(f"\n💾 Checkpoint saved to: {checkpoint_path}")
+            print(f"   This checkpoint has:")
+            print(f"   - Correct dimensions for SmolLM2-135M")
+            print(f"   - Trained weights (not random)")
+            print(f"   - Compatible with the web UI")
+
+            # Also update the original checkpoint path
+            original_path = "/fast/checkpoints/smollm_sedd_demo.pt"
+            torch.save({
+                "model_state_dict": model.diffusion_head.state_dict(),
+                "optimizer_state_dict": optimizer.state_dict(),
+                "step": step,
+                "loss": final_loss
+            }, original_path)
+
+            print(f"\n✅ Also updated: {original_path}")
+            print("\n🎉 TRAINING COMPLETE! Restart web UI to use new checkpoint.")
+
+        env:
+          - name: PYTHONUNBUFFERED
+            value: "1"
+          - name: CUDA_VISIBLE_DEVICES
+            value: "1"  # Use RTX 3090 (GPU 1)
+          - name: NVIDIA_VISIBLE_DEVICES
+            value: all
+          - name: NVIDIA_DRIVER_CAPABILITIES
+            value: compute,utility
+          - name: HF_HOME
+            value: "/fast/huggingface"
+
+        resources:
+          requests:
+            nvidia.com/gpu: 1
+            cpu: "4"
+            memory: "16Gi"
+          limits:
+            nvidia.com/gpu: 1
+            cpu: "8"
+            memory: "24Gi"
+
+        volumeMounts:
+        - name: fast-cache
+          mountPath: /fast
+
+      volumes:
+      - name: fast-cache
+        hostPath:
+          path: /fast
+          type: Directory

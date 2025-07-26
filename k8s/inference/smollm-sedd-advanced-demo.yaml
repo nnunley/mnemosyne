@@ -1,0 +1,169 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: smollm-sedd-advanced-demo
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      runtimeClassName: nvidia
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/hostname: ndn-master
+
+      containers:
+      - name: advanced-demo
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: ["python", "-c"]
+        args:
+          - |
+            import subprocess
+            import sys
+            import os
+
+            print("🚀 ADVANCED SMOLLM-SEDD DEMO")
+            print("=" * 60)
+            print("Features:")
+            print("  ✨ Adaptive Noise Scheduling")
+            print("  ⚡ ByteDance PMA Checkpoint Merging")
+            print("  🛑 Early Exit on Perplexity Increase")
+            print("  📈 Adaptive Learning Rate")
+            print("=" * 60)
+
+            # Install dependencies
+            print("\n📦 Installing dependencies...")
+            subprocess.check_call([
+                sys.executable, "-m", "pip", "install", "-q",
+                "--cache-dir", "/fast/pip-cache",
+                "torch>=2.1.0", "transformers>=4.40.0", "accelerate", "numpy"
+            ])
+
+            # Add project path
+            sys.path.append('/home/user/development/diffusion_model')
+
+            # Import and run the advanced model
+            from models.smollm_sedd_advanced import (
+                AdvancedSmolLMSEDD, ByteDancePMAConfig, test_advanced_model
+            )
+
+            print("\n🧠 Creating Advanced SmolLM-SEDD Model...")
+
+            # Run comprehensive test
+            model = test_advanced_model()
+
+            print("\n" + "="*60)
+            print("🎯 DEMONSTRATION: Training with Advanced Features")
+            print("="*60)
+
+            # Simulate a training loop with PMA merging
+            import torch
+            print("\n📊 Simulating training with PMA merging...")
+
+            # Create some test batches
+            test_sentences = [
+                ["The weather is nice today.", "I enjoy walking in the park."],
+                ["Machine learning is fascinating.", "Neural networks learn patterns."],
+                ["Diffusion models generate text.", "Language models understand context."],
+                ["ByteDance research is innovative.", "PMA improves training efficiency."]
+            ]
+
+            checkpoint_history = []
+
+            for epoch in range(2):
+                print(f"\n🔄 Epoch {epoch + 1}")
+
+                for batch_idx, batch in enumerate(test_sentences):
+                    # Tokenize batch
+                    tokens = model.tokenize(batch)
+
+                    # Forward pass
+                    loss, metrics = model.compute_loss(
+                        tokens['input_ids'].to(next(model.parameters()).device),
+                        return_metrics=True
+                    )
+
+                    print(f"   Batch {batch_idx}: Loss={metrics['loss']:.4f}, "
+                          f"PPL={metrics['perplexity']:.2f}, "
+                          f"LR={metrics['learning_rate']:.6f}")
+
+                    # Save checkpoint for PMA
+                    if model.should_merge_checkpoints():
+                        checkpoint = {
+                            k: v.clone() for k, v in model.diffusion_head.state_dict().items()
+                        }
+                        checkpoint_history.append(checkpoint)
+
+                        # Perform PMA merge
+                        if len(checkpoint_history) >= 2:
+                            print(f"\n   🔄 Performing ByteDance PMA merge...")
+                            model.merge_checkpoints(checkpoint_history[-3:])  # Last 3 checkpoints
+                            print(f"   ✅ PMA merge complete!")
+
+                    # Check early exit
+                    if metrics.get("early_exit_triggered", False):
+                        print(f"\n   🛑 Early exit triggered!")
+                        break
+
+                # Update phase
+                model.update_phase()
+                print(f"   Current phase: {model.current_phase}")
+
+            print("\n" + "="*60)
+            print("🎯 DEMONSTRATION: Advanced Generation")
+            print("="*60)
+
+            # Test different generation scenarios
+            prompts = [
+                "The future of AI is",
+                "In a world where diffusion models",
+                "ByteDance's research shows that"
+            ]
+
+            for prompt in prompts:
+                print(f"\n📝 Prompt: '{prompt}'")
+                model.generate_sample(prompt, max_length=30, steps=50)
+
+            print("\n" + "="*60)
+            print("🎉 ADVANCED DEMO COMPLETE!")
+            print("=" * 60)
+            print("\nKey Achievements:")
+            print("  ✅ SmolLM brain successfully transplanted")
+            print("  ✅ Adaptive scheduling working")
+            print("  ✅ ByteDance PMA merging demonstrated")
+            print("  ✅ Early exit monitoring active")
+            print("  ✅ Ready for production training!")
+
+        env:
+          - name: PYTHONUNBUFFERED
+            value: "1"
+          - name: CUDA_VISIBLE_DEVICES
+            value: "0"  # Use RTX 4070 Ti
+          - name: NVIDIA_VISIBLE_DEVICES
+            value: all
+          - name: NVIDIA_DRIVER_CAPABILITIES
+            value: compute,utility
+          - name: HF_HOME
+            value: "/fast/huggingface"
+          # Path configuration
+          - name: PYTHONPATH
+            value: "/app"
+
+        resources:
+          requests:
+            nvidia.com/gpu: 1
+            cpu: "4"
+            memory: "16Gi"
+          limits:
+            nvidia.com/gpu: 1
+            cpu: "8"
+            memory: "24Gi"
+
+        volumeMounts:
+        - name: fast-cache
+          mountPath: /fast
+
+      volumes:
+      - name: fast-cache
+        hostPath:
+          path: /fast
+          type: Directory

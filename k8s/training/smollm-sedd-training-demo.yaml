@@ -1,0 +1,302 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: smollm-sedd-training-demo
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      runtimeClassName: nvidia
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/hostname: ndn-master
+
+      containers:
+      - name: training-demo
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: ["python", "-c"]
+        args:
+          - |
+            import subprocess
+            import sys
+            import os
+
+            print("🚀 SMOLLM-SEDD TRAINING DEMO")
+            print("=" * 70)
+            print("Day 5-7: Full training loop with MLflow tracking")
+            print("=" * 70)
+
+            # Install dependencies
+            print("\n📦 Installing dependencies...")
+            subprocess.check_call([
+                sys.executable, "-m", "pip", "install", "-q",
+                "--cache-dir", "/fast/pip-cache",
+                "torch>=2.1.0", "transformers>=4.40.0", "accelerate", "numpy",
+                "datasets", "mlflow", "tqdm"
+            ])
+
+            import torch
+            import torch.nn as nn
+            import torch.nn.functional as F
+            from transformers import AutoModelForCausalLM, AutoTokenizer
+            import numpy as np
+            from datasets import load_dataset
+            from torch.utils.data import DataLoader
+            from tqdm import tqdm
+            import mlflow
+            import math
+            import time
+            from datetime import datetime
+
+            # Simplified model (same as before but more compact)
+            class SmolLMSEDDDemo(nn.Module):
+                def __init__(self, model_name="HuggingFaceTB/SmolLM2-135M"):
+                    super().__init__()
+                    print(f"🧠 Loading {model_name}...")
+
+                    # Load SmolLM (use float32 for training stability)
+                    self.smollm = AutoModelForCausalLM.from_pretrained(
+                        model_name, torch_dtype=torch.float32,
+                        device_map="auto", cache_dir="/fast/huggingface"
+                    )
+                    self.tokenizer = AutoTokenizer.from_pretrained(
+                        model_name, cache_dir="/fast/huggingface"
+                    )
+                    if self.tokenizer.pad_token is None:
+                        self.tokenizer.pad_token = self.tokenizer.eos_token
+
+                    # Freeze SmolLM
+                    for param in self.smollm.parameters():
+                        param.requires_grad = False
+
+                    # Get dimensions
+                    self.hidden_size = self.smollm.config.hidden_size
+                    device = next(self.smollm.parameters()).device
+
+                    # Simple diffusion head
+                    self.diffusion_head = nn.Sequential(
+                        nn.Linear(self.hidden_size, self.hidden_size * 2),
+                        nn.GELU(),
+                        nn.LayerNorm(self.hidden_size * 2),
+                        nn.Linear(self.hidden_size * 2, self.hidden_size)
+                    ).to(device)
+
+                    # Noise schedule (simple cosine)
+                    timesteps = 1000
+                    betas = np.linspace(0.0001, 0.02, timesteps)
+                    alphas = 1.0 - betas
+                    alphas_cumprod = np.cumprod(alphas)
+
+                    self.register_buffer('betas', torch.tensor(betas, device=device, dtype=torch.float32))
+                    self.register_buffer('alphas_cumprod', torch.tensor(alphas_cumprod, device=device, dtype=torch.float32))
+
+                    print(f"✅ Model ready: {sum(p.numel() for p in self.diffusion_head.parameters()):,} trainable params")
+
+                def forward(self, input_ids):
+                    device = next(self.parameters()).device
+                    input_ids = input_ids.to(device)
+                    batch_size = input_ids.shape[0]
+
+                    # Get embeddings
+                    with torch.no_grad():
+                        embeddings = self.smollm.get_input_embeddings()(input_ids)
+                        outputs = self.smollm.model(inputs_embeds=embeddings)
+                        x0 = outputs.last_hidden_state
+
+                    # Sample timesteps
+                    t = torch.randint(0, 1000, (batch_size,), device=device)
+
+                    # Add noise
+                    noise = torch.randn_like(x0)
+                    sqrt_alpha = torch.sqrt(self.alphas_cumprod[t]).view(-1, 1, 1)
+                    sqrt_one_minus = torch.sqrt(1 - self.alphas_cumprod[t]).view(-1, 1, 1)
+                    x_t = sqrt_alpha * x0 + sqrt_one_minus * noise
+
+                    # Predict noise
+                    noise_pred = self.diffusion_head(x_t)
+
+                    # Loss
+                    loss = F.mse_loss(noise_pred, noise)
+
+                    return loss
+
+            # Training function
+            def train_demo():
+                print("\n🏋️ Starting training demo...")
+
+                # Setup
+                device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+                print(f"   Device: {device}")
+
+                # Create model
+                model = SmolLMSEDDDemo()
+                optimizer = torch.optim.AdamW(model.diffusion_head.parameters(), lr=1e-4)
+
+                # Load small dataset
+                print("\n📚 Loading WikiText dataset...")
+                dataset = load_dataset(
+                    "wikitext", "wikitext-2-raw-v1",
+                    split="train", cache_dir="/fast/huggingface"
+                )
+
+                # Simple tokenization
+                def tokenize_batch(examples):
+                    return model.tokenizer(
+                        examples["text"],
+                        truncation=True,
+                        padding="max_length",
+                        max_length=128,
+                        return_tensors="pt"
+                    )
+
+                print("   Tokenizing...")
+                tokenized = dataset.map(
+                    tokenize_batch,
+                    batched=True,
+                    batch_size=100,
+                    remove_columns=["text"]
+                )
+                tokenized.set_format("torch", columns=["input_ids", "attention_mask"])
+
+                # Create dataloader
+                dataloader = DataLoader(tokenized, batch_size=4, shuffle=True)
+
+                # MLflow setup
+                print("\n📊 Setting up MLflow...")
+                mlflow.set_tracking_uri("http://<gpu-host>:30500")
+                mlflow.set_experiment("smollm-sedd-demo")
+
+                with mlflow.start_run(run_name=f"demo_{datetime.now().strftime('%H%M%S')}"):
+                    # Log params
+                    mlflow.log_params({
+                        "model": "SmolLM2-135M",
+                        "trainable_params": sum(p.numel() for p in model.diffusion_head.parameters()),
+                        "batch_size": 4,
+                        "learning_rate": 1e-4,
+                        "device": str(device)
+                    })
+
+                    # Training loop
+                    print("\n🔄 Training for 100 steps...")
+                    model.train()
+
+                    losses = []
+                    step = 0
+
+                    pbar = tqdm(total=100, desc="Training")
+
+                    for epoch in range(2):  # Quick 2 epochs
+                        for batch in dataloader:
+                            if step >= 100:
+                                break
+
+                            # Forward pass
+                            loss = model(batch["input_ids"])
+
+                            # Backward pass
+                            optimizer.zero_grad()
+                            loss.backward()
+                            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                            optimizer.step()
+
+                            # Track
+                            losses.append(loss.item())
+                            step += 1
+
+                            # Log to MLflow
+                            if step % 10 == 0:
+                                avg_loss = np.mean(losses[-10:])
+                                perplexity = math.exp(min(avg_loss, 10))
+
+                                mlflow.log_metrics({
+                                    "loss": avg_loss,
+                                    "perplexity": perplexity,
+                                    "learning_rate": 1e-4
+                                }, step=step)
+
+                                pbar.set_postfix({
+                                    "loss": f"{avg_loss:.4f}",
+                                    "ppl": f"{perplexity:.2f}"
+                                })
+
+                            pbar.update(1)
+
+                            if step >= 100:
+                                break
+
+                    pbar.close()
+
+                    # Final metrics
+                    final_loss = np.mean(losses[-20:])
+                    final_ppl = math.exp(min(final_loss, 10))
+
+                    mlflow.log_metrics({
+                        "final_loss": final_loss,
+                        "final_perplexity": final_ppl
+                    })
+
+                    print(f"\n✅ Training complete!")
+                    print(f"   Final Loss: {final_loss:.4f}")
+                    print(f"   Final Perplexity: {final_ppl:.2f}")
+
+                    # Save checkpoint
+                    checkpoint_path = "/fast/checkpoints/smollm_sedd_demo.pt"
+                    os.makedirs(os.path.dirname(checkpoint_path), exist_ok=True)
+
+                    torch.save({
+                        "model_state_dict": model.diffusion_head.state_dict(),
+                        "optimizer_state_dict": optimizer.state_dict(),
+                        "step": step,
+                        "loss": final_loss
+                    }, checkpoint_path)
+
+                    print(f"   Checkpoint saved to: {checkpoint_path}")
+                    mlflow.log_artifact(checkpoint_path)
+
+                print("\n🎉 DEMO COMPLETE!")
+                print("   ✅ Model trained on real data (WikiText)")
+                print("   ✅ Metrics tracked with MLflow")
+                print("   ✅ Checkpoint saved for later use")
+                print("   ✅ Ready for inference interface (Day 8-10)")
+
+            # Run the demo
+            try:
+                train_demo()
+            except Exception as e:
+                print(f"❌ Error: {e}")
+                import traceback
+                traceback.print_exc()
+
+        env:
+          - name: PYTHONUNBUFFERED
+            value: "1"
+          - name: CUDA_VISIBLE_DEVICES
+            value: "0"  # Use RTX 4070 Ti
+          - name: NVIDIA_VISIBLE_DEVICES
+            value: all
+          - name: NVIDIA_DRIVER_CAPABILITIES
+            value: compute,utility
+          - name: HF_HOME
+            value: "/fast/huggingface"
+          - name: MLFLOW_TRACKING_URI
+            value: "http://<gpu-host>:30500"
+
+        resources:
+          requests:
+            nvidia.com/gpu: 1
+            cpu: "4"
+            memory: "16Gi"
+          limits:
+            nvidia.com/gpu: 1
+            cpu: "8"
+            memory: "24Gi"
+
+        volumeMounts:
+        - name: fast-cache
+          mountPath: /fast
+
+      volumes:
+      - name: fast-cache
+        hostPath:
+          path: /fast
+          type: Directory

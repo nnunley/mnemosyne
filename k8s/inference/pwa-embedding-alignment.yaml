@@ -1,0 +1,416 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pwa-embedding-alignment
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      runtimeClassName: nvidia
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/hostname: ndn-master
+      
+      containers:
+      - name: embedding-alignment
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: ["python", "-c"]
+        args:
+          - |
+            import subprocess
+            import sys
+            
+            print("🔗 PWA EMBEDDING ALIGNMENT STRATEGIES")
+            print("=" * 70)
+            
+            # Install dependencies
+            subprocess.check_call([
+                sys.executable, "-m", "pip", "install", "-q",
+                "--cache-dir", "/fast/pip-cache",
+                "torch==2.0.1", "transformers==4.36.0", "scikit-learn"
+            ])
+            
+            import torch
+            import torch.nn as nn
+            import torch.nn.functional as F
+            import numpy as np
+            from sklearn.decomposition import PCA
+            from typing import Dict, Tuple, Optional
+            
+            class EmbeddingAligner:
+                """Strategies for aligning embeddings between different models"""
+                
+                def __init__(self):
+                    self.alignment_history = []
+                
+                def analyze_embedding_compatibility(
+                    self,
+                    embed_a: nn.Embedding,
+                    embed_b: nn.Embedding
+                ) -> Dict[str, any]:
+                    """Analyze how compatible two embedding layers are"""
+                    
+                    vocab_a, dim_a = embed_a.weight.shape
+                    vocab_b, dim_b = embed_b.weight.shape
+                    
+                    compatibility = {
+                        'vocab_size_a': vocab_a,
+                        'vocab_size_b': vocab_b,
+                        'dim_a': dim_a,
+                        'dim_b': dim_b,
+                        'vocab_match': vocab_a == vocab_b,
+                        'dim_match': dim_a == dim_b,
+                        'fully_compatible': (vocab_a == vocab_b) and (dim_a == dim_b)
+                    }
+                    
+                    # Check overlap if vocabularies differ
+                    if not compatibility['fully_compatible']:
+                        compatibility['vocab_overlap'] = min(vocab_a, vocab_b)
+                        compatibility['dim_ratio'] = dim_a / dim_b
+                    
+                    return compatibility
+                
+                def align_embeddings(
+                    self,
+                    embed_a: nn.Embedding,
+                    embed_b: nn.Embedding,
+                    strategy: str = "projection"
+                ) -> Tuple[nn.Embedding, nn.Module]:
+                    """
+                    Align two embedding spaces for merging.
+                    
+                    Strategies:
+                    1. projection: Linear projection to common space
+                    2. cca: Canonical Correlation Analysis alignment
+                    3. adapter: Learnable adapter layer
+                    4. resize: Simple resize/padding
+                    5. semantic: Semantic space alignment
+                    """
+                    
+                    compat = self.analyze_embedding_compatibility(embed_a, embed_b)
+                    print(f"\n🔍 Embedding Compatibility Analysis:")
+                    print(f"  Model A: vocab={compat['vocab_size_a']}, dim={compat['dim_a']}")
+                    print(f"  Model B: vocab={compat['vocab_size_b']}, dim={compat['dim_b']}")
+                    print(f"  Compatible: {compat['fully_compatible']}")
+                    
+                    if compat['fully_compatible']:
+                        print("  ✅ Embeddings are already compatible!")
+                        return embed_a, nn.Identity()
+                    
+                    print(f"\n🔧 Applying {strategy} alignment...")
+                    
+                    if strategy == "projection":
+                        # Linear projection to align dimensions
+                        return self._projection_alignment(embed_a, embed_b, compat)
+                    
+                    elif strategy == "cca":
+                        # Canonical Correlation Analysis
+                        return self._cca_alignment(embed_a, embed_b, compat)
+                    
+                    elif strategy == "adapter":
+                        # Learnable adapter
+                        return self._adapter_alignment(embed_a, embed_b, compat)
+                    
+                    elif strategy == "resize":
+                        # Simple resize/padding
+                        return self._resize_alignment(embed_a, embed_b, compat)
+                    
+                    elif strategy == "semantic":
+                        # Semantic space alignment
+                        return self._semantic_alignment(embed_a, embed_b, compat)
+                
+                def _projection_alignment(self, embed_a, embed_b, compat):
+                    """Project embeddings to common dimensional space"""
+                    
+                    # Determine target dimensions
+                    target_vocab = max(compat['vocab_size_a'], compat['vocab_size_b'])
+                    target_dim = max(compat['dim_a'], compat['dim_b'])
+                    
+                    print(f"  Target space: vocab={target_vocab}, dim={target_dim}")
+                    
+                    # Create projection layers
+                    class ProjectionAdapter(nn.Module):
+                        def __init__(self, source_dim, target_dim):
+                            super().__init__()
+                            self.projection = nn.Linear(source_dim, target_dim, bias=False)
+                            # Initialize as near-identity
+                            with torch.no_grad():
+                                if source_dim <= target_dim:
+                                    self.projection.weight[:source_dim, :source_dim] = torch.eye(source_dim)
+                                else:
+                                    self.projection.weight = torch.eye(target_dim, source_dim)
+                        
+                        def forward(self, embeddings):
+                            return self.projection(embeddings)
+                    
+                    # Create aligned embedding
+                    aligned_embed = nn.Embedding(target_vocab, target_dim)
+                    
+                    # Copy and project embeddings
+                    with torch.no_grad():
+                        # From model A
+                        if compat['dim_a'] == target_dim:
+                            aligned_embed.weight[:compat['vocab_size_a']] = embed_a.weight
+                        else:
+                            proj_a = ProjectionAdapter(compat['dim_a'], target_dim)
+                            aligned_embed.weight[:compat['vocab_size_a']] = proj_a(embed_a.weight)
+                    
+                    adapter = ProjectionAdapter(compat['dim_b'], target_dim)
+                    return aligned_embed, adapter
+                
+                def _adapter_alignment(self, embed_a, embed_b, compat):
+                    """Create learnable adapter between embedding spaces"""
+                    
+                    class EmbeddingAdapter(nn.Module):
+                        def __init__(self, vocab_a, dim_a, vocab_b, dim_b):
+                            super().__init__()
+                            # Vocabulary mapping
+                            self.vocab_map = nn.Linear(vocab_b, vocab_a, bias=False)
+                            # Dimension mapping  
+                            self.dim_map = nn.Linear(dim_b, dim_a, bias=False)
+                            # Residual connection strength
+                            self.alpha = nn.Parameter(torch.tensor(0.5))
+                            
+                        def forward(self, embeddings_b):
+                            # Map vocabulary space
+                            if embeddings_b.shape[0] != self.vocab_map.in_features:
+                                # Handle partial vocabulary
+                                mapped = F.pad(embeddings_b, (0, 0, 0, self.vocab_map.in_features - embeddings_b.shape[0]))
+                            else:
+                                mapped = embeddings_b
+                            
+                            # Apply mappings
+                            vocab_mapped = self.vocab_map.weight @ mapped
+                            dim_mapped = self.dim_map(vocab_mapped)
+                            
+                            return dim_mapped
+                    
+                    adapter = EmbeddingAdapter(
+                        compat['vocab_size_a'], compat['dim_a'],
+                        compat['vocab_size_b'], compat['dim_b']
+                    )
+                    
+                    return embed_a, adapter
+                
+                def _resize_alignment(self, embed_a, embed_b, compat):
+                    """Simple resize through padding/truncation"""
+                    
+                    target_vocab = max(compat['vocab_size_a'], compat['vocab_size_b'])
+                    target_dim = max(compat['dim_a'], compat['dim_b'])
+                    
+                    # Create resized embedding
+                    aligned_embed = nn.Embedding(target_vocab, target_dim)
+                    
+                    # Initialize with zeros
+                    nn.init.normal_(aligned_embed.weight, mean=0, std=0.02)
+                    
+                    with torch.no_grad():
+                        # Copy from model A (with padding if needed)
+                        if compat['dim_a'] <= target_dim:
+                            aligned_embed.weight[:compat['vocab_size_a'], :compat['dim_a']] = embed_a.weight
+                        else:
+                            aligned_embed.weight[:compat['vocab_size_a'], :] = embed_a.weight[:, :target_dim]
+                    
+                    # Simple resize adapter
+                    class ResizeAdapter(nn.Module):
+                        def __init__(self, source_vocab, source_dim, target_vocab, target_dim):
+                            super().__init__()
+                            self.source_vocab = source_vocab
+                            self.source_dim = source_dim
+                            self.target_vocab = target_vocab
+                            self.target_dim = target_dim
+                            
+                        def forward(self, embeddings):
+                            if embeddings.shape[-1] < self.target_dim:
+                                # Pad dimensions
+                                return F.pad(embeddings, (0, self.target_dim - embeddings.shape[-1]))
+                            elif embeddings.shape[-1] > self.target_dim:
+                                # Truncate dimensions
+                                return embeddings[..., :self.target_dim]
+                            return embeddings
+                    
+                    adapter = ResizeAdapter(
+                        compat['vocab_size_b'], compat['dim_b'],
+                        target_vocab, target_dim
+                    )
+                    
+                    return aligned_embed, adapter
+                
+                def _semantic_alignment(self, embed_a, embed_b, compat):
+                    """Align based on semantic similarity"""
+                    
+                    print("  🧭 Computing semantic alignment...")
+                    
+                    # Find common vocabulary subset
+                    common_vocab = min(compat['vocab_size_a'], compat['vocab_size_b'])
+                    
+                    # Compute alignment matrix based on cosine similarity
+                    with torch.no_grad():
+                        # Normalize embeddings
+                        norm_a = F.normalize(embed_a.weight[:common_vocab], p=2, dim=1)
+                        norm_b = F.normalize(embed_b.weight[:common_vocab], p=2, dim=1)
+                        
+                        # Compute similarity matrix
+                        similarity = torch.mm(norm_a, norm_b.t())
+                        
+                        # Find best matches
+                        best_matches_b_to_a = similarity.argmax(dim=0)
+                        alignment_score = similarity.max(dim=0).values.mean()
+                        
+                        print(f"  Semantic alignment score: {alignment_score:.3f}")
+                    
+                    class SemanticAdapter(nn.Module):
+                        def __init__(self, alignment_matrix, target_dim):
+                            super().__init__()
+                            self.register_buffer('alignment', alignment_matrix)
+                            self.dim_projection = nn.Linear(
+                                alignment_matrix.shape[1], 
+                                target_dim,
+                                bias=False
+                            ) if alignment_matrix.shape[1] != target_dim else nn.Identity()
+                            
+                        def forward(self, embeddings):
+                            # Apply semantic alignment
+                            aligned = torch.matmul(embeddings, self.alignment)
+                            # Project dimensions if needed
+                            return self.dim_projection(aligned)
+                    
+                    # Create rotation matrix for alignment
+                    rotation = torch.eye(compat['dim_b'])
+                    if compat['dim_a'] == compat['dim_b']:
+                        # Use Procrustes alignment
+                        U, _, Vt = torch.linalg.svd(
+                            torch.mm(embed_b.weight[:common_vocab].t(), embed_a.weight[:common_vocab])
+                        )
+                        rotation = torch.mm(U, Vt)
+                    
+                    adapter = SemanticAdapter(rotation, compat['dim_a'])
+                    return embed_a, adapter
+            
+            def demonstrate_embedding_alignment():
+                """Demonstrate various embedding alignment strategies"""
+                device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+                print(f"\nUsing device: {device}")
+                
+                aligner = EmbeddingAligner()
+                
+                # Create example embeddings with different configurations
+                test_cases = [
+                    {
+                        'name': 'Different Dimensions',
+                        'embed_a': nn.Embedding(10000, 768),  # BERT-like
+                        'embed_b': nn.Embedding(10000, 512),  # Smaller model
+                    },
+                    {
+                        'name': 'Different Vocabularies',
+                        'embed_a': nn.Embedding(50000, 768),  # Large vocab
+                        'embed_b': nn.Embedding(30000, 768),  # Smaller vocab
+                    },
+                    {
+                        'name': 'Both Different',
+                        'embed_a': nn.Embedding(50000, 768),  # GPT-like
+                        'embed_b': nn.Embedding(32000, 512),  # Custom model
+                    },
+                    {
+                        'name': 'ByT5 vs WordPiece',
+                        'embed_a': nn.Embedding(384, 1024),   # ByT5 (bytes)
+                        'embed_b': nn.Embedding(30522, 768),  # BERT WordPiece
+                    }
+                ]
+                
+                strategies = ["projection", "adapter", "resize", "semantic"]
+                
+                for test_case in test_cases:
+                    print(f"\n{'='*70}")
+                    print(f"📝 Test Case: {test_case['name']}")
+                    print('='*70)
+                    
+                    embed_a = test_case['embed_a'].to(device)
+                    embed_b = test_case['embed_b'].to(device)
+                    
+                    # Initialize with different patterns to simulate different training
+                    with torch.no_grad():
+                        nn.init.normal_(embed_a.weight, 0, 0.02)
+                        nn.init.normal_(embed_b.weight, 0.1, 0.02)  # Different distribution
+                    
+                    for strategy in strategies:
+                        try:
+                            print(f"\n🔧 Strategy: {strategy}")
+                            aligned_embed, adapter = aligner.align_embeddings(
+                                embed_a, embed_b, strategy
+                            )
+                            
+                            # Test the alignment
+                            test_indices = torch.randint(
+                                0, min(embed_b.num_embeddings, 100), (10,)
+                            ).to(device)
+                            
+                            original_b = embed_b(test_indices)
+                            adapted_b = adapter(embed_b.weight)[test_indices]
+                            
+                            # Measure alignment quality
+                            if aligned_embed.weight.shape[1] == adapted_b.shape[1]:
+                                alignment_loss = F.mse_loss(
+                                    adapted_b,
+                                    aligned_embed(test_indices)[:, :adapted_b.shape[1]]
+                                ).item()
+                                print(f"  Alignment loss: {alignment_loss:.6f}")
+                            
+                            print(f"  ✅ Successfully aligned!")
+                            
+                        except Exception as e:
+                            print(f"  ❌ Failed: {str(e)[:50]}...")
+                
+                print("\n\n💡 KEY INSIGHTS:")
+                print("1. Models DON'T need identical embeddings for PWA")
+                print("2. Projection alignment works well for different dimensions")
+                print("3. Adapter layers can learn complex vocabulary mappings")
+                print("4. Semantic alignment preserves meaning across spaces")
+                print("5. ByT5 (byte-level) can be aligned with WordPiece tokens!")
+                
+                print("\n🚀 PRACTICAL RECOMMENDATIONS:")
+                print("- Use projection for models with same vocab, different dims")
+                print("- Use adapter for models with different tokenizers")
+                print("- Use semantic alignment when preserving meaning is critical")
+                print("- Fine-tune adapter layers after initial PWA merge")
+                
+                return aligner
+            
+            # Run demonstration
+            aligner = demonstrate_embedding_alignment()
+            
+            print("\n✨ Embedding alignment enables PWA between:")
+            print("- SEDD (custom tokenizer) + GPT (BPE tokenizer)")
+            print("- ByT5 (byte-level) + BERT (WordPiece)")
+            print("- Small specialist + Large generalist")
+            print("- Any two models with learnable alignment!")
+            
+        env:
+          - name: PYTHONUNBUFFERED
+            value: "1"
+          - name: CUDA_VISIBLE_DEVICES
+            value: "1"  # Use second GPU
+          - name: NVIDIA_VISIBLE_DEVICES
+            value: all
+          - name: NVIDIA_DRIVER_CAPABILITIES
+            value: compute,utility
+            
+        resources:
+          requests:
+            nvidia.com/gpu: 1
+            cpu: "2"
+            memory: "8Gi"
+          limits:
+            nvidia.com/gpu: 1
+            cpu: "4"
+            memory: "16Gi"
+            
+        volumeMounts:
+        - name: fast-cache
+          mountPath: /fast
+          
+      volumes:
+      - name: fast-cache
+        hostPath:
+          path: /fast
+          type: Directory

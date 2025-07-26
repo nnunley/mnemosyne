@@ -58,9 +58,9 @@ spec:
                     self.memory_values = nn.Parameter(torch.randn(memory_size, hidden_size))
                     self.memory_gate = nn.Linear(hidden_size * 2, hidden_size)
 
-                    # Track memory usage
-                    self.memory_access_counts = torch.zeros(memory_size)
-                    self.memory_surprises = torch.zeros(memory_size)
+                    # Track memory usage (will be moved to device later)
+                    self.register_buffer('memory_access_counts', torch.zeros(memory_size))
+                    self.register_buffer('memory_surprises', torch.zeros(memory_size))
 
                 def forward(self, input_ids, use_memory=True):
                     # Embed

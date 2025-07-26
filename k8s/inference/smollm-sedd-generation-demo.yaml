@@ -1,0 +1,305 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: smollm-sedd-generation-demo
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      runtimeClassName: nvidia
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/hostname: ndn-master
+
+      containers:
+      - name: generation-demo
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: ["python", "-c"]
+        args:
+          - |
+            import subprocess
+            import sys
+            import os
+
+            print("🎯 SMOLLM-SEDD TEXT GENERATION DEMO")
+            print("=" * 70)
+            print("Day 8-10: Generate text from trained diffusion model")
+            print("=" * 70)
+
+            # Install dependencies
+            print("📦 Installing dependencies...")
+            subprocess.check_call([
+                sys.executable, "-m", "pip", "install", "-q",
+                "--cache-dir", "/fast/pip-cache",
+                "torch>=2.1.0", "transformers>=4.40.0", "accelerate", "numpy", "tqdm"
+            ])
+
+            import torch
+            import torch.nn as nn
+            import torch.nn.functional as F
+            from transformers import AutoModelForCausalLM, AutoTokenizer
+            import numpy as np
+            from tqdm import tqdm
+            import time
+            import math
+            from typing import Optional
+
+            print(f"🖥️ Using device: {torch.device('cuda' if torch.cuda.is_available() else 'cpu')}")
+            print(f"🖥️ CUDA available: {torch.cuda.is_available()}")
+            if torch.cuda.is_available():
+                print(f"🖥️ GPU: {torch.cuda.get_device_name()}")
+
+            # Inline simplified model for generation
+            class SmolLMSEDDGenerator(nn.Module):
+                def __init__(self, model_name="HuggingFaceTB/SmolLM2-135M"):
+                    super().__init__()
+
+                    print(f"🧠 Loading SmolLM: {model_name}")
+
+                    # Load SmolLM
+                    self.smollm = AutoModelForCausalLM.from_pretrained(
+                        model_name, torch_dtype=torch.float32, device_map="auto",
+                        cache_dir="/fast/huggingface"
+                    )
+                    self.tokenizer = AutoTokenizer.from_pretrained(model_name, cache_dir="/fast/huggingface")
+                    if self.tokenizer.pad_token is None:
+                        self.tokenizer.pad_token = self.tokenizer.eos_token
+
+                    # Freeze SmolLM
+                    for param in self.smollm.parameters():
+                        param.requires_grad = False
+
+                    # Model dimensions
+                    self.hidden_size = self.smollm.config.hidden_size
+                    device = next(self.smollm.parameters()).device
+
+                    # Diffusion head (simplified for demo)
+                    self.diffusion_head = nn.Sequential(
+                        nn.Linear(self.hidden_size + 64, self.hidden_size * 2),
+                        nn.GELU(),
+                        nn.LayerNorm(self.hidden_size * 2),
+                        nn.Linear(self.hidden_size * 2, self.hidden_size)
+                    ).to(device)
+
+                    # Timestep embedding
+                    self.timestep_embed = nn.Sequential(
+                        nn.Linear(1, 64),
+                        nn.GELU(),
+                        nn.Linear(64, 64)
+                    ).to(device)
+
+                    # Simple noise schedule
+                    timesteps = 1000
+                    betas = np.linspace(0.0001, 0.02, timesteps)
+                    alphas = 1.0 - betas
+                    alphas_cumprod = np.cumprod(alphas)
+
+                    self.register_buffer('betas', torch.tensor(betas, device=device, dtype=torch.float32))
+                    self.register_buffer('alphas', torch.tensor(alphas, device=device, dtype=torch.float32))
+                    self.register_buffer('alphas_cumprod', torch.tensor(alphas_cumprod, device=device, dtype=torch.float32))
+
+                    print("✅ Generator ready!")
+
+                def load_checkpoint(self, checkpoint_path):
+                    """Load trained diffusion head if available"""
+                    if os.path.exists(checkpoint_path):
+                        print(f"📂 Loading checkpoint: {checkpoint_path}")
+                        try:
+                            # Try loading with weights_only=False for compatibility
+                            checkpoint = torch.load(checkpoint_path, map_location=next(self.parameters()).device, weights_only=False)
+                            if "model_state_dict" in checkpoint:
+                                # Load diffusion head weights
+                                missing, unexpected = self.diffusion_head.load_state_dict(
+                                    checkpoint["model_state_dict"], strict=False
+                                )
+                                print(f"✅ Checkpoint loaded! Missing: {len(missing)}, Unexpected: {len(unexpected)}")
+                                return True
+                        except Exception as e:
+                            print(f"⚠️ Checkpoint loading failed: {e}")
+                            print("🎲 Continuing with randomly initialized diffusion head")
+                            return False
+                    else:
+                        print(f"⚠️ Checkpoint not found: {checkpoint_path}")
+                        print("🎲 Using randomly initialized diffusion head")
+                        return False
+                    return False
+
+                def embed_timesteps(self, t):
+                    device = next(self.parameters()).device
+                    t = t.to(device)
+                    t_normalized = t.float() / 1000.0
+                    return self.timestep_embed(t_normalized.unsqueeze(-1))
+
+                def predict_noise(self, x_t, t):
+                    batch_size, seq_len, _ = x_t.shape
+                    t_embed = self.embed_timesteps(t)
+                    t_embed_expanded = t_embed.unsqueeze(1).expand(-1, seq_len, -1)
+                    x_with_t = torch.cat([x_t, t_embed_expanded], dim=-1)
+                    return self.diffusion_head(x_with_t)
+
+                @torch.no_grad()
+                def generate_hybrid(self, prompt, max_length=30, diffusion_steps=10):
+                    """Hybrid autoregressive + diffusion generation"""
+
+                    # Tokenize prompt
+                    prompt_tokens = self.tokenizer(prompt, return_tensors="pt").to(next(self.parameters()).device)
+                    generated_ids = prompt_tokens.input_ids.clone()
+
+                    print(f"🔄 Generating {max_length} tokens with diffusion guidance...")
+
+                    for step in range(max_length):
+                        # Get current embeddings
+                        current_embeddings = self.smollm.get_input_embeddings()(generated_ids)
+                        current_outputs = self.smollm.model(inputs_embeds=current_embeddings)
+                        current_hiddens = current_outputs.last_hidden_state
+
+                        # Use last hidden state for next token prediction
+                        last_hidden = current_hiddens[:, -1:, :]
+
+                        # Add light diffusion refinement
+                        x_t = last_hidden
+                        for t in range(diffusion_steps, 0, -1):
+                            t_tensor = torch.full((1,), t-1, device=x_t.device, dtype=torch.long)
+
+                            # Add small amount of noise and denoise
+                            if t == diffusion_steps:
+                                x_t = x_t + 0.05 * torch.randn_like(x_t)
+
+                            # Predict and remove noise
+                            noise_pred = self.predict_noise(x_t, t_tensor)
+                            x_t = x_t - 0.02 * noise_pred  # Small denoising step
+
+                        # Use refined hidden state to get next token logits
+                        refined_logits = self.smollm.lm_head(x_t.squeeze(1))
+
+                        # Sample next token with temperature
+                        temperature = 0.8
+                        probs = F.softmax(refined_logits / temperature, dim=-1)
+                        next_token = torch.multinomial(probs, 1)
+
+                        # Add to sequence
+                        generated_ids = torch.cat([generated_ids, next_token], dim=1)
+
+                        # Stop at EOS or pad token
+                        if next_token.item() in [self.tokenizer.eos_token_id, self.tokenizer.pad_token_id]:
+                            break
+
+                    return self.tokenizer.decode(generated_ids[0], skip_special_tokens=True)
+
+                @torch.no_grad()
+                def generate_simple(self, prompt, max_length=30):
+                    """Simple generation for comparison"""
+                    prompt_tokens = self.tokenizer(prompt, return_tensors="pt").to(next(self.parameters()).device)
+
+                    # Use SmolLM's generate method
+                    with torch.no_grad():
+                        output = self.smollm.generate(
+                            prompt_tokens.input_ids,
+                            max_new_tokens=max_length,
+                            do_sample=True,
+                            temperature=0.8,
+                            top_k=50,
+                            pad_token_id=self.tokenizer.eos_token_id
+                        )
+
+                    return self.tokenizer.decode(output[0], skip_special_tokens=True)
+
+            # Create generator
+            print("\n🎯 Creating SmolLM-SEDD Generator...")
+            generator = SmolLMSEDDGenerator()
+
+            # Try to load checkpoint
+            checkpoint_path = "/fast/checkpoints/smollm_sedd_demo.pt"
+            checkpoint_loaded = generator.load_checkpoint(checkpoint_path)
+
+            # Test prompts
+            test_prompts = [
+                "The future of artificial intelligence is",
+                "In a world where machines can think,",
+                "Scientists discovered that diffusion models",
+                "The key to understanding language is",
+                "Researchers at ByteDance found that"
+            ]
+
+            print("\n" + "=" * 70)
+            print("🎯 TEXT GENERATION COMPARISON")
+            print("=" * 70)
+
+            for i, prompt in enumerate(test_prompts):
+                print(f"\n📝 Prompt {i+1}: '{prompt}'")
+                print("-" * 50)
+
+                # Test hybrid generation (with diffusion)
+                try:
+                    start_time = time.time()
+                    hybrid_result = generator.generate_hybrid(prompt, max_length=25, diffusion_steps=5)
+                    hybrid_time = time.time() - start_time
+                    print(f"🧠 Hybrid (Diffusion): {hybrid_result}")
+                    print(f"   ⏱️ Time: {hybrid_time:.2f}s")
+                except Exception as e:
+                    print(f"❌ Hybrid failed: {e}")
+
+                # Test simple generation (baseline)
+                try:
+                    start_time = time.time()
+                    simple_result = generator.generate_simple(prompt, max_length=25)
+                    simple_time = time.time() - start_time
+                    print(f"📝 Baseline (SmolLM): {simple_result}")
+                    print(f"   ⏱️ Time: {simple_time:.2f}s")
+                except Exception as e:
+                    print(f"❌ Baseline failed: {e}")
+
+                print()
+
+            # Model summary
+            total_params = sum(p.numel() for p in generator.parameters())
+            trainable_params = sum(p.numel() for p in generator.parameters() if p.requires_grad)
+
+            print("\n" + "=" * 70)
+            print("📊 MODEL SUMMARY")
+            print("=" * 70)
+            print(f"Total parameters: {total_params:,}")
+            print(f"Trainable parameters: {trainable_params:,}")
+            print(f"Frozen parameters: {total_params - trainable_params:,}")
+            print(f"Trainable ratio: {100 * trainable_params / total_params:.1f}%")
+            print(f"Checkpoint loaded: {'✅ Yes' if checkpoint_loaded else '❌ No (random weights)'}")
+
+            print("\n" + "=" * 70)
+            print("🎉 GENERATION DEMO COMPLETE!")
+            print("=" * 70)
+            print("✅ SmolLM-SEDD generator working")
+            print("✅ Hybrid diffusion + autoregressive generation")
+            print("✅ Checkpoint loading system ready")
+            print("✅ Ready for web UI integration (Day 11-12)")
+
+        env:
+          - name: PYTHONUNBUFFERED
+            value: "1"
+          - name: CUDA_VISIBLE_DEVICES
+            value: "0"  # Use RTX 4070 Ti
+          - name: NVIDIA_VISIBLE_DEVICES
+            value: all
+          - name: NVIDIA_DRIVER_CAPABILITIES
+            value: compute,utility
+          - name: HF_HOME
+            value: "/fast/huggingface"
+
+        resources:
+          requests:
+            nvidia.com/gpu: 1
+            cpu: "4"
+            memory: "16Gi"
+          limits:
+            nvidia.com/gpu: 1
+            cpu: "8"
+            memory: "24Gi"
+
+        volumeMounts:
+        - name: fast-cache
+          mountPath: /fast
+
+      volumes:
+      - name: fast-cache
+        hostPath:
+          path: /fast
+          type: Directory

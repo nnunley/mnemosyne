@@ -1,0 +1,372 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: smollm-kindergarten-tutor
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      runtimeClassName: nvidia
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/hostname: ndn-master
+      
+      containers:
+      - name: kindergarten-tutor
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: ["python", "-c"]
+        args:
+          - |
+            import subprocess
+            import sys
+            
+            print("🎓 SMOLLM KINDERGARTEN: SELF-DIRECTED LEARNING SYSTEM")
+            print("=" * 70)
+            
+            # Install dependencies
+            subprocess.check_call([
+                sys.executable, "-m", "pip", "install", "-q",
+                "--cache-dir", "/fast/pip-cache",
+                "torch==2.0.1", "transformers>=4.40.0", "accelerate", "sentencepiece"
+            ])
+            
+            import torch
+            import torch.nn as nn
+            from transformers import AutoModelForCausalLM, AutoTokenizer
+            import json
+            from typing import Dict, List, Optional, Tuple
+            import time
+            
+            class KindergartenLLMTutor:
+                """
+                Local LLM tutor using SmolLM2 for bounded, safe learning.
+                Perfect for our kindergarten AI that learns like a child.
+                """
+                
+                def __init__(self, model_size="135M"):
+                    self.model_size = model_size
+                    self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+                    print(f"🖥️  Using device: {self.device}")
+                    
+                    # Load SmolLM2 model (smallest for fast iteration)
+                    model_name = f"HuggingFaceTB/SmolLM2-{model_size}-Instruct"
+                    print(f"📚 Loading {model_name}...")
+                    
+                    self.tokenizer = AutoTokenizer.from_pretrained(
+                        model_name,
+                        cache_dir="/fast/huggingface"
+                    )
+                    self.model = AutoModelForCausalLM.from_pretrained(
+                        model_name,
+                        torch_dtype=torch.float16,
+                        device_map="auto",
+                        cache_dir="/fast/huggingface"
+                    )
+                    
+                    # Learning memory (persists across sessions)
+                    self.learning_history = []
+                    self.curiosity_topics = []
+                    self.mastered_concepts = []
+                    
+                def teach_concept(self, concept: str, explanation: str) -> Dict:
+                    """Teach the AI a new concept with guided exploration"""
+                    
+                    print(f"\n🧠 Teaching: {concept}")
+                    
+                    # Create teaching prompt
+                    prompt = f"""You are a curious AI student learning about {concept}.
+                    
+Teacher: Let me explain {concept}. {explanation}
+
+Now, ask me 3 curious questions about {concept} to deepen your understanding:"""
+                    
+                    # Generate curious questions
+                    inputs = self.tokenizer(prompt, return_tensors="pt").to(self.device)
+                    
+                    with torch.no_grad():
+                        outputs = self.model.generate(
+                            **inputs,
+                            max_new_tokens=150,
+                            temperature=0.7,
+                            do_sample=True,
+                            top_p=0.9,
+                            pad_token_id=self.tokenizer.eos_token_id
+                        )
+                    
+                    questions = self.tokenizer.decode(outputs[0], skip_special_tokens=True)
+                    questions_text = questions.split("Now, ask me 3 curious questions")[1].strip()
+                    
+                    # Store learning
+                    learning_entry = {
+                        'concept': concept,
+                        'explanation': explanation,
+                        'questions': questions_text,
+                        'timestamp': time.time()
+                    }
+                    self.learning_history.append(learning_entry)
+                    
+                    print(f"🤔 AI's Questions:\n{questions_text}")
+                    
+                    return learning_entry
+                
+                def explore_safely(self, topic: str, boundaries: List[str]) -> str:
+                    """Allow safe exploration within defined boundaries"""
+                    
+                    print(f"\n🔍 Exploring: {topic}")
+                    print(f"🛡️  Boundaries: {boundaries}")
+                    
+                    # Create bounded exploration prompt
+                    boundary_text = "\n".join([f"- {b}" for b in boundaries])
+                    
+                    prompt = f"""You are a young AI exploring {topic}. 
+                    
+Your exploration boundaries:
+{boundary_text}
+
+Generate a creative but safe exploration of {topic} that respects these boundaries:"""
+                    
+                    inputs = self.tokenizer(prompt, return_tensors="pt").to(self.device)
+                    
+                    with torch.no_grad():
+                        outputs = self.model.generate(
+                            **inputs,
+                            max_new_tokens=200,
+                            temperature=0.8,
+                            do_sample=True,
+                            top_p=0.9,
+                            pad_token_id=self.tokenizer.eos_token_id
+                        )
+                    
+                    exploration = self.tokenizer.decode(outputs[0], skip_special_tokens=True)
+                    exploration_text = exploration.split("that respects these boundaries:")[1].strip()
+                    
+                    # Add to curiosity topics
+                    self.curiosity_topics.append({
+                        'topic': topic,
+                        'exploration': exploration_text,
+                        'boundaries': boundaries
+                    })
+                    
+                    print(f"🌟 Exploration Result:\n{exploration_text}")
+                    
+                    return exploration_text
+                
+                def practice_with_feedback(self, task: str, attempts: int = 3) -> List[Dict]:
+                    """Practice a task with iterative improvement"""
+                    
+                    print(f"\n✏️  Practicing: {task}")
+                    
+                    practice_results = []
+                    
+                    for attempt in range(attempts):
+                        print(f"\n📝 Attempt {attempt + 1}/{attempts}")
+                        
+                        # Create practice prompt with previous feedback
+                        if practice_results:
+                            last_feedback = practice_results[-1]['feedback']
+                            prompt = f"""Task: {task}
+                            
+Previous attempt feedback: {last_feedback}
+
+Your improved attempt:"""
+                        else:
+                            prompt = f"""Task: {task}
+
+Your attempt:"""
+                        
+                        inputs = self.tokenizer(prompt, return_tensors="pt").to(self.device)
+                        
+                        with torch.no_grad():
+                            outputs = self.model.generate(
+                                **inputs,
+                                max_new_tokens=100,
+                                temperature=0.6,
+                                do_sample=True,
+                                pad_token_id=self.tokenizer.eos_token_id
+                            )
+                        
+                        response = self.tokenizer.decode(outputs[0], skip_special_tokens=True)
+                        attempt_text = response.split("Your")[-1].split("attempt:")[1].strip()
+                        
+                        # Generate self-assessment
+                        assessment_prompt = f"""Evaluate this attempt at {task}:
+"{attempt_text}"
+
+Provide constructive feedback for improvement:"""
+                        
+                        inputs = self.tokenizer(assessment_prompt, return_tensors="pt").to(self.device)
+                        
+                        with torch.no_grad():
+                            outputs = self.model.generate(
+                                **inputs,
+                                max_new_tokens=100,
+                                temperature=0.7,
+                                do_sample=True,
+                                pad_token_id=self.tokenizer.eos_token_id
+                            )
+                        
+                        feedback = self.tokenizer.decode(outputs[0], skip_special_tokens=True)
+                        feedback_text = feedback.split("improvement:")[1].strip()
+                        
+                        practice_results.append({
+                            'attempt': attempt + 1,
+                            'response': attempt_text,
+                            'feedback': feedback_text
+                        })
+                        
+                        print(f"Response: {attempt_text}")
+                        print(f"Feedback: {feedback_text}")
+                    
+                    return practice_results
+                
+                def consolidate_learning(self) -> Dict:
+                    """Consolidate learned concepts into understanding"""
+                    
+                    print("\n🌙 Consolidating learning (like sleep)...")
+                    
+                    if not self.learning_history:
+                        return {"status": "Nothing to consolidate yet"}
+                    
+                    # Summarize learning
+                    concepts = [entry['concept'] for entry in self.learning_history[-5:]]
+                    
+                    prompt = f"""You have been learning about: {', '.join(concepts)}
+
+Create a short summary connecting these concepts and what you've learned:"""
+                    
+                    inputs = self.tokenizer(prompt, return_tensors="pt").to(self.device)
+                    
+                    with torch.no_grad():
+                        outputs = self.model.generate(
+                            **inputs,
+                            max_new_tokens=150,
+                            temperature=0.5,
+                            do_sample=True,
+                            pad_token_id=self.tokenizer.eos_token_id
+                        )
+                    
+                    summary = self.tokenizer.decode(outputs[0], skip_special_tokens=True)
+                    consolidated = summary.split("learned:")[1].strip()
+                    
+                    # Mark concepts as mastered
+                    self.mastered_concepts.extend(concepts)
+                    
+                    print(f"💫 Consolidated Understanding:\n{consolidated}")
+                    
+                    return {
+                        'concepts': concepts,
+                        'understanding': consolidated,
+                        'total_mastered': len(self.mastered_concepts)
+                    }
+            
+            def demonstrate_kindergarten_learning():
+                """Demonstrate the kindergarten learning system"""
+                
+                print("\n🏫 KINDERGARTEN AI LEARNING DEMONSTRATION")
+                print("=" * 50)
+                
+                # Initialize tutor with smallest model for speed
+                tutor = KindergartenLLMTutor(model_size="135M")
+                
+                # 1. Teach basic concepts
+                print("\n📖 PHASE 1: TEACHING BASIC CONCEPTS")
+                
+                concepts = [
+                    ("colors", "Colors are properties of light that we see. Red is warm, blue is cool, yellow is bright."),
+                    ("shapes", "Shapes are forms with boundaries. Circles are round, squares have 4 equal sides, triangles have 3 sides."),
+                    ("numbers", "Numbers represent quantities. 1 is single, 2 is a pair, 3 is a small group.")
+                ]
+                
+                for concept, explanation in concepts:
+                    tutor.teach_concept(concept, explanation)
+                    time.sleep(1)  # Brief pause between lessons
+                
+                # 2. Safe exploration
+                print("\n\n🌈 PHASE 2: SAFE EXPLORATION")
+                
+                explorations = [
+                    ("mixing colors", ["Only mix primary colors", "Stay positive and creative", "No dangerous combinations"]),
+                    ("counting objects", ["Count up to 10", "Use familiar objects", "Make it fun and playful"])
+                ]
+                
+                for topic, boundaries in explorations:
+                    tutor.explore_safely(topic, boundaries)
+                    time.sleep(1)
+                
+                # 3. Practice with feedback
+                print("\n\n🎯 PHASE 3: PRACTICE WITH FEEDBACK")
+                
+                tasks = [
+                    "Create a simple pattern using shapes and colors",
+                    "Tell a very short story about three friendly animals"
+                ]
+                
+                for task in tasks:
+                    tutor.practice_with_feedback(task, attempts=2)
+                
+                # 4. Consolidate learning
+                print("\n\n💤 PHASE 4: LEARNING CONSOLIDATION")
+                consolidation = tutor.consolidate_learning()
+                
+                # 5. Show growth
+                print("\n\n📊 LEARNING SUMMARY")
+                print(f"Total concepts learned: {len(tutor.learning_history)}")
+                print(f"Topics explored: {len(tutor.curiosity_topics)}")
+                print(f"Concepts mastered: {len(tutor.mastered_concepts)}")
+                
+                print("\n✨ KEY ADVANTAGES OF SMOLLM FOR KINDERGARTEN:")
+                print("1. Small size (135M) = Fast iteration and learning")
+                print("2. Instruction-tuned = Natural teaching interaction")
+                print("3. Low resource = Can run many instances")
+                print("4. Safe boundaries = Controlled exploration")
+                print("5. Open weights = Full control and customization")
+                
+                return tutor
+            
+            # Run the demonstration
+            tutor = demonstrate_kindergarten_learning()
+            
+            print("\n\n🚀 NEXT STEPS:")
+            print("1. Integrate with Titans memory for persistence")
+            print("2. Use PWA to merge with diffusion model")
+            print("3. Deploy multiple tutors for different subjects")
+            print("4. Add multimodal learning with SmolVLM")
+            print("5. Scale to SmolLM3 for multilingual learning")
+            
+        env:
+          - name: PYTHONUNBUFFERED
+            value: "1"
+          - name: CUDA_VISIBLE_DEVICES
+            value: "0"
+          - name: NVIDIA_VISIBLE_DEVICES
+            value: all
+          - name: NVIDIA_DRIVER_CAPABILITIES
+            value: compute,utility
+          - name: HF_HOME
+            value: "/fast/huggingface"
+            
+        resources:
+          requests:
+            nvidia.com/gpu: 1
+            cpu: "2"
+            memory: "4Gi"  # SmolLM is tiny!
+          limits:
+            nvidia.com/gpu: 1
+            cpu: "4"
+            memory: "8Gi"
+            
+        volumeMounts:
+        - name: fast-cache
+          mountPath: /fast
+        - name: nfs-models
+          mountPath: /models
+          
+      volumes:
+      - name: fast-cache
+        hostPath:
+          path: /fast
+          type: Directory
+      - name: nfs-models
+        nfs:
+          server: as6604t-b9cb.local
+          path: /volume1/Public/kubernetes/models

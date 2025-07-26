@@ -1,0 +1,35 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: checkpoint-check
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: checkpoint-check
+        image: busybox
+        command: ["sh", "-c"]
+        args:
+          - |
+            echo "🔍 Checking for SmolLM-SEDD checkpoints..."
+            echo "📂 Contents of /fast/checkpoints/:"
+            ls -la /fast/checkpoints/ || echo "Directory doesn't exist"
+            echo ""
+            echo "📂 Contents of /fast/ (general):"
+            ls -la /fast/ | head -10
+            echo ""
+            echo "🔍 Looking for any .pt files:"
+            find /fast -name "*.pt" -type f 2>/dev/null | head -5 || echo "No .pt files found"
+            echo ""
+            echo "💾 Disk usage of /fast:"
+            du -sh /fast/* 2>/dev/null | head -10 || echo "Directory empty or no access"
+        volumeMounts:
+        - name: fast-cache
+          mountPath: /fast
+      volumes:
+      - name: fast-cache
+        hostPath:
+          path: /fast
+          type: Directory
