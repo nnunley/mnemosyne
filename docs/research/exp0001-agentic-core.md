@@ -129,3 +129,24 @@ Once ideation is complete, each hypothesis moves to `propose` stage for:
 3. Pilot plan with clear failure modes
 
 The 7B and 13B fine-tuning routes are expected to move quickly through propose (1–2 weeks); the diffusion route requires more design detail (2–3 weeks).
+
+## Stage Report: ideate
+
+- DONE: The data-scarcity premise is re-audited
+  Audit artifact at `_artifacts/exp0001-agentic-datasets-audit.md` surveys 8 datasets (50K–1M+ examples, 1–10GB total, permissive licenses, all publicly available as of 2026-07-31). Finding: 2024 scarcity assumption no longer holds.
+
+- DONE: 2–5 route hypothesis entities are filed, each with one independent variable
+  Four hypotheses filed: exp0001h1 (data-scarcity premise), exp0001h2 (fine-tune 13B), exp0001h3 (fine-tune 7B), exp0001h4 (bespoke diffusion). Each defines a single independent variable.
+
+- DONE: Route hypotheses have end-value-anchored acceptance criteria
+  All hypotheses define acceptance criteria tied to measured tok/s and task latency on actual GPUs (RTX 3090, RTX 4070 Ti). No proxy metrics (perplexity, loss) are used as primary acceptance criteria; tool-call accuracy and latency are primary.
+
+- DONE: Route hypotheses weigh fine-tune vs. bespoke architecture
+  exp0001h2/h3 establish fine-tuning as the baseline; exp0001h4 (diffusion) must demonstrate ≥2× latency advantage to justify engineering lift. Comparison table in updated exp0001 concept shows trade-offs explicitly.
+
+- DONE: Updated concept entity links all hypotheses
+  exp0001-agentic-core.md now contains "Ideation Results" section with audit summary, hypothesis list, and route comparison table. All hypotheses cite exp0001 in their source field.
+
+### Summary
+
+Ideation completed the data-scarcity premise re-audit (finding: datasets are now available in 2026) and generated 4 falsifiable route hypotheses, each testing one independent variable with end-value-anchored acceptance criteria (latency, tool-call accuracy, reliability). Fine-tuning routes (7B, 13B) are positioned as the low-risk baseline; diffusion route (exp0001h4) must justify engineering cost through measured latency improvements on actual hardware. Hypotheses are ready for gatekeeper review at `propose` stage.
