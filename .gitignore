@@ -301,3 +301,4 @@ temp_diffucoder/
 # Trained model directories
 models/*/
 !models/README.md
+.worktrees/
