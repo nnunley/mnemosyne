@@ -5,9 +5,10 @@ kind: concept
 source: commission seed
 started: 2026-07-30
 completed: 2026-07-31T14:27:24Z
-verdict: PASSED
+verdict: passed
 score: 0.9
 worktree:
+archived: 2026-07-31T14:27:24Z
 ---
 
 The root direction: everything else in this workflow serves it.
