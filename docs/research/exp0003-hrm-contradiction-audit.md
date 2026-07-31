@@ -125,9 +125,28 @@ Verified by: If full or partial trust on at least one metric, backfilled entitie
 - Cycle 1: REJECTED — captain gate (propose); Reason: adjudication took reported numbers at face value without inspecting implementations. "A lot of handwaving, in retrospect." Rework: define analysis protocol to inspect actual code, then execute.
 - Cycle 2 (current): hypothesis; Protocol defined with 5 rules (G9 discipline applied correctly this time). Ready for pilot execution.
 
-## Gatekeeper review
+## Gatekeeper review (cycle 2)
 
-N/A — this stage defines the inspection protocol; gating occurs after pilot results.
+**Recommendation: REVISE** — Core hypothesis (inspect code for measurement reality) remains sound; Rules 1–5 show significant improvement with specific evidence sources and acceptance criteria. However, bendability risk persists: rules do not pre-exclude measurement variants or prevent selective evidence gathering. Decision mapping from rule outcomes to trust verdicts remains vague, violating G9 discipline. Mechanical fixes suffice without changing hypothesis.
+
+Guideline: `_gatekeeper/propose-review-guideline.md` (last-updated 2026-06-29).
+Reviewed: 2026-07-31.
+
+| Rule | Verdict | Evidence |
+|------|---------|----------|
+| G1 single independent variable | PASS | Independent variable isolated: artifact inspection protocol with no changes to models, data, or environment. |
+| G2 provenance/leakage guard | PASS | Only committed and loose repo artifacts referenced; no external sources or answer keys. |
+| G3 controls held constant | PASS | Source documents and test artifacts explicitly frozen "as they exist on disk; no edits during adjudication." |
+| G4 pilot coverage | PASS | Rules 1–5 cover baseline definition, implementation completeness, workload characterization, mocking detection, metric definition—representative span for measurement-validity audit. |
+| G5 reproducibility | WARN | `hrm_vs_pwa_comparison.py` and `pwa_test_results.json` are loose artifacts; recommend git commit reference or timestamped archive for replayability. |
+| G6 measurement validity | FAIL | All five rules vulnerable to post-hoc evidence selection: (1) Rule 1 doesn't specify *which* baseline if multiple exist in code; (2) Rule 2 "search for RecurrentCell"—presence ≠ usage (code may contain component but not invoke it in test); (3) Rule 3 "identify what data/tasks"—if test file contains multiple workload configs, rule doesn't pre-exclude which one was active; (4) Rule 4 mock detection is whitelist-based (grep for `mock`, `stub`, `patch`) and misses implicit mocks (frozen-weight forward pass, disabled-gradient computation, monkeypatched loss function); (5) Rule 5 "timing code (start/stop markers)"—if file contains multiple timer pairs, no pre-spec for which one *counts*. Cycle 1 feedback (artifact-reconstruction spec, metric-variant pre-exclusion, component-usage verification) has not been implemented; confidence downgrade rules provide heuristic guidance only, not decision thresholds. Pilot risks executor finding multiple measurements and selecting whichever happens to validate the report. |
+| G7 actionability | WARN | "Verify RecurrentCell with time constants (τ=0.9, τ=0.1)"—unclear if exact match required, range acceptable, or fork variant counts. "Search for architectural components"—no grep pattern or code scope specified. Recommend: for each rule, name specific acceptance criteria (e.g., "RecurrentCell instantiation with `tau_slow=0.9 ± 0.05` in model.__init__; tau_fast=0.1 ± 0.02"). |
+| G8 safety/cost | PASS | Read-only code inspection; no resource, safety, or ethical risks. |
+| G9 analysis plan | FAIL | Rules 1–5 are pre-registered (G9 discipline correct). Acceptance criteria AC-1–4 are explicit. However, decision mapping is missing: confidence downgrade rules name conditions (e.g., "If only one artifact → downgrade confidence") but do not encode verdict boundaries. No explicit matrix mapping rule outcomes to trust levels (e.g., "All 5 rules evidence found + zero mocking → full-trust; 3-4 rules + minor mocking → partial-trust; <3 rules or code absent → no-trust"). Without this, pilot executor cannot objectively decide whether Rule 2 result that finds RecurrentCell but cannot verify execution warrants full-trust downgrade or crosses to no-trust. Recommendation: append decision matrix to Protocol section: for each rule, specify presence/absence/partial evidence → which consequence (full/partial/none trust or confidence downgrade N levels). |
+| G10 follow-up routing | PASS | Clear routing: full or partial trust → backfilled metrics; no-trust → metrics marked `kind: reported` with caveat; unresolved measurements tracked. |
+
+**Captain note:**
+Protocol v2 is materially better than v1: Rules 1–5 are specific, pre-registered, and testable. However, three core vulnerabilities remain unchanged from Cycle 1 feedback: (a) **metric-variant selection risk** — Rule 5 doesn't pre-exclude timing measurements (if code has `time.time()` at lines 42, 87, 156, executor could pick the one matching report); (b) **component-presence-vs-usage gap** — Rule 2 checks for RecurrentCell existence but cannot verify it actually ran in the test; (c) **missing artifact fallback** — if implementation code is deleted/refactored (common 2024-2025), protocol lacks explicit decision (does artifact absence = no-trust or partial-trust downgrade?). Fixes are mechanical and preserve hypothesis: (1) add metric-variant pre-spec (e.g., "use wall-clock time from first forward pass to last backward gradient update, excluding warmup"); (2) add execution-trace or git-blame check for Rule 2 (not just grep); (3) add artifact-reconstruction spec (e.g., "if code absent, check git log for deletion reason; mark as `kind: reported` if no code evidence found"). These can be added to Protocol or pilot execution checklist without changing core idea. Recommend implement before pilot to prevent post-hoc justification.
 
 ## Pilot result
 
