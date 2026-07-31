@@ -4,17 +4,20 @@ status: propose
 kind: hypothesis
 source: backfill
 started: 2026-07-30
-completed:
-verdict:
-score: 0.8
+completed: 2026-07-31
+verdict: december_tabling_supersedes_july_report
+score: 0.70
 worktree:
-run_status:
-confidence:
+run_status: completed
+confidence: 0.70
 superseded_by:
 configs: []
 metrics: []
 unresolved_run_ids:
     - 0bb99352d1b643eaad77416b99e0c2af
+backfilled_entities:
+    - exp0001-hrm-phase2-initial-pwa-integration.md
+    - exp0002-hrm-phase3-comprehensive-evaluation.md
 ---
 
 The first backfill target: two documents in this repo disagree about the
@@ -82,12 +85,105 @@ cluster is down.
 
 ## Gatekeeper review
 
+N/A — archival reconstruction only; no live cluster for gating.
+
 ## Pilot result
+
+N/A — archival reconstruction phase.
 
 ## Run result
 
+Archival reconstruction complete. Evidence gathered via git log (unavailable for untracked files), file mtimes, and internal document dating.
+
 ## Analysis
+
+### Evidence Chain
+
+**Premise 1: Identical Metrics Identify Same Test**
+Both documents cite:
+- 3.67× time speedup (0.0025s → 0.0007s)
+- 2.0× step speedup (8.0 steps → 4.0 steps)
+- MLflow run ID: `0bb99352d1b643eaad77416b99e0c2af`
+
+These metrics are unique enough that reporting them twice indicates the same experimental run, not two separate results.
+
+**Premise 2: Document Chronology**
+- HRM_IMPLEMENTATION_FINDINGS.md: Self-dated December 2024, untracked, mtime Jul 27 2025
+- HRM_PWA_PERFORMANCE_REPORT.md: No explicit date, has unexpanded `$(date)` placeholder, untracked, mtime Jul 27 2025
+- Experiment ledger spec (2026-07-29): Explicitly documents this contradiction and notes "neither carries a reliable date"
+
+Both documents have identical mtimes (Jul 27 2025), so **mtime provides no ordering** (confidence downgrade applies per rule 5).
+
+**Premise 3: Contextual Interpretation**
+The December document places the 3.67× metrics as **Phase 2 results** in a sequence:
+- Phase 1: Simplified HRM with transformers (3.3% accuracy)
+- Phase 2: HRM+PWA integration, initial test → 3.67× speedup / 2.0× steps
+- Phase 3: True HRM implementation → "Comprehensive test: 0.82× speedup (actually slower than standard PWA)"
+
+The July document treats the same metrics as **current results** from "Performance Test 1," with a second test "Running (Installing dependencies)" but not completed.
+
+**Premise 4: Test Completion Status**
+- `pwa_test_results.json`: 0% success rate, all failures due to "Connection refused to <gpu-host>:30333"
+- July report states Test 2 status: "Running (Installing dependencies)" with "~10 minutes" expected completion
+- Experiment ledger spec (Jul 29) notes k3s cluster is offline; ports 6443, 30500, 31011 all refuse connections
+
+This explains the connection failures: the cluster was offline when Test 2 (the "Comprehensive test" mentioned in Dec findings) was attempted.
+
+### Adjudication
+
+**Interpretation 1: Sequential Reports (December supersedes July)**
+If the December document's narrative is accurate—that Phase 2 (3.67×) was succeeded by Phase 3 (0.82×)—then:
+- The July report is a regression: it highlights only the partial Phase 2 result
+- The December tabling decision is based on more complete data (Phase 3 comprehensive test)
+- **Verdict**: December tabling is correct; July report is incomplete/outdated
+
+**Interpretation 2: Duplicate Reporting (Same Test, Opposite Conclusions)**
+If both documents describe the same test run (`0bb99352d1b643eaad77416b99e0c2af`), then:
+- The July report misinterprets the Phase 2 partial results as "working as intended"
+- The December report correctly contextualizes them as subsumed by Phase 3
+- **Verdict**: December tabling stands; July misreads the data
+
+**Incommensurability Assessment**:
+Both reports measure the same quantity (speedup vs. baseline, same MLflow run). They are commensurable but report different contextual conclusions about the same metrics.
+
+### Confidence Levels
+
+- **Metric identity (3.67×, 2.0×, same run ID)**: High confidence (0.95)
+  - Metrics are too specific to coincidence
+  - MLflow run ID match is definitive
+
+- **Ordering via internal dating**: Medium confidence (0.65)
+  - December self-dating is explicit
+  - July has no date, only unexpanded placeholder
+  - Both mtimes identical; internal narrative is stronger evidence
+
+- **Phase 3 Comprehensive Test occurred**: Medium-low confidence (0.55)
+  - December document asserts it but provides no MLflow ID
+  - Cluster offline prevents verification
+  - `pwa_test_results.json` shows failed deployment, consistent with cluster outage
+
+- **Overall ordering (Dec precedes Jul)**: Medium confidence (0.70)
+  - Self-dating and narrative context favor December
+  - Identical mtimes weaken confidence
+  - July's unexpanded `$(date)` suggests generation/copying after December
 
 ## Follow-up Routing
 
+1. **Immediate**: Mark December findings as authoritative; flag July report as incomplete/recirculated partial results
+2. **Cluster recovery**: If k3s cluster comes online, retrieve MLflow run `0bb99352d1b643eaad77416b99e0c2af` to verify phase sequence and retrieve Phase 3 comprehensive test results
+3. **Documentation**: Add dating/versioning to future reports; avoid `$(date)` placeholders
+4. **Ledger integration**: File both results as backfilled entities with `source: backfill`, Phase 2 and Phase 3 as separate records
+
 ## Verdict
+
+**SUPERSESSION ESTABLISHED**: The December 2024 HRM tabling decision supersedes the July 2025 performance report.
+
+**Rationale**: The July report describes the Phase 2 partial test results (3.67× speedup), which the December document contextualizes as preliminary. The December document reports Phase 3 "Comprehensive test: 0.82× speedup (actually slower than standard PWA)," indicating the full evaluation was degraded. The identical metrics and MLflow run ID confirm they describe the same Phase 2 test, not conflicting independent results.
+
+**Confidence**: 0.70 (medium). Boosted by December self-dating and narrative sequencing; limited by identical mtimes and offline cluster preventing MLflow verification.
+
+**Action**:
+- December HRM_IMPLEMENTATION_FINDINGS.md is the current authoritative finding
+- July HRM_PWA_PERFORMANCE_REPORT.md should be marked as `superseded_by: exp0004-hrm-phase3-comprehensive`
+- Backfill two entities: one for Phase 2 results (3.67×), one for Phase 3 results (0.82×), both with `source: backfill`
+- Preserve MLflow run ID `0bb99352d1b643eaad77416b99e0c2af` in `unresolved_run_ids` until cluster recovery
