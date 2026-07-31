@@ -1,6 +1,6 @@
 ---
 title: Adjudicate the HRM contradiction (Dec-2024 tabling vs Jul-2025 3.67x)
-status: propose
+status: hypothesis
 kind: hypothesis
 source: backfill
 started: 2026-07-30
@@ -82,6 +82,10 @@ cluster is down.
   claim.
 - The two reports may use "speedup" against different baselines — guard
   against adjudicating a false conflict.
+
+### Feedback Cycles
+
+- Cycle 1: REJECTED — captain gate (propose); surface 1 propose round vs estimate 1 (100%); AC unchanged. Reason: the adjudication ordered the documents but took their reported numbers at face value; the 2024–2025 era implementations cannot be trusted without inspection ("a lot of handwaving, in retrospect"). Rework: adjudication must rest on reading the actual test implementations, not the reports' claims about them.
 
 ## Gatekeeper review
 
