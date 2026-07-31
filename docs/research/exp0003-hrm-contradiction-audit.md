@@ -4,11 +4,11 @@ status: hypothesis
 kind: hypothesis
 source: backfill
 started: 2026-07-30
-completed: 2026-07-31
-verdict: december_tabling_supersedes_july_report
+completed:
+verdict:
 score: 0.70
 worktree:
-run_status: completed
+run_status:
 confidence: 0.70
 superseded_by:
 configs: []
