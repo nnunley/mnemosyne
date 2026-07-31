@@ -1,11 +1,11 @@
 ---
 title: A trustworthy, fast core agentic LLM on local hardware
-status: ideate
+status: expanded
 kind: concept
 source: commission seed
 started: 2026-07-30
-completed:
-verdict:
+completed: 2026-07-31T14:27:24Z
+verdict: PASSED
 score: 0.9
 worktree:
 ---
