@@ -22,7 +22,7 @@ Fine-tuning a quantized 13B open LLM on agentic data (tool-use, planning, multi-
 3. Achieving ≥85% tool-call correctness on a held-out test set of agent trajectories
 4. Running on local hardware (RTX 4070 Ti 12GB + RTX 3090 24GB) without external serving infrastructure
 
-The fine-tuned model is expected to meet these targets faster and more reliably than a bespoke diffusion-based route (exp0001h4) because it leverages pre-trained knowledge and only requires tuning on the agentic task distribution, reducing both implementation and training cost.
+The fine-tuned model is expected to meet these targets faster and more reliably than a bespoke diffusion-based route (exp0010) because it leverages pre-trained knowledge and only requires tuning on the agentic task distribution, reducing both implementation and training cost.
 
 ## Independent Variable
 
@@ -49,7 +49,7 @@ The **fine-tuning task and data composition**: a 13B base model is instruction-t
 
 ## Acceptance Criteria
 
-- **AC-1 — Fine-tuning runs and completes**: A supervised fine-tuning run on merged agentic data (≥50K examples from exp0001h1's audit) completes on RTX 3090 with quantization, reaching ≤6% convergence (VRAM usage <20GB, training time <7 days)
+- **AC-1 — Fine-tuning runs and completes**: A supervised fine-tuning run on merged agentic data (≥50K examples from exp0007's audit) completes on RTX 3090 with quantization, reaching ≤6% convergence (VRAM usage <20GB, training time <7 days)
   - Falsifiable by: committing the fine-tuning script and run logs showing successful convergence and peak memory usage.
 
 - **AC-2 — Latency requirement is met**: Inference on the fine-tuned model achieves ≥10 tok/s on RTX 3090 for agentic token sequences (non-cherry-picked; measured over 1K+ generated tokens across multiple prompts).
@@ -69,11 +69,11 @@ The **fine-tuning task and data composition**: a 13B base model is instruction-t
 
 ## Risk and Validity Notes
 
-- **Data quality dependency**: The hypothesis assumes agentic training data (sourced in exp0001h1) is of sufficient quality to transfer to real tool-use scenarios. Poor-quality or narrow data could invalidate the result without proving the approach unworkable (distinguishes "method failed" from "data inadequate").
+- **Data quality dependency**: The hypothesis assumes agentic training data (sourced in exp0007) is of sufficient quality to transfer to real tool-use scenarios. Poor-quality or narrow data could invalidate the result without proving the approach unworkable (distinguishes "method failed" from "data inadequate").
 
 - **Quantization overhead**: Aggressive quantization (4-bit) may reduce latency gains; this hypothesis should verify quantization is worth the memory savings or propose alternatives (e.g., 8-bit, or selective quantization).
 
-- **Tool-call grounding**: This hypothesis measures tool-call *generation* accuracy, not whether the model learns to *choose* the right tools. A later full-system test (exp0001h2-extended) would measure end-to-end task success, including tool-selection correctness.
+- **Tool-call grounding**: This hypothesis measures tool-call *generation* accuracy, not whether the model learns to *choose* the right tools. A later full-system test (exp0008-extended) would measure end-to-end task success, including tool-selection correctness.
 
 - **Confound: Model scale**: A 13B model is larger than many bespoke architectures; part of the latency improvement might be due to the larger model capacity, not the fine-tuning method itself. Controls (comparison to 7B baseline) are needed to isolate the effect.
 
@@ -94,6 +94,6 @@ The **fine-tuning task and data composition**: a 13B base model is instruction-t
 ## Related Entities
 
 - **exp0001**: A trustworthy, fast core agentic LLM on local hardware (concept)
-- **exp0001h1**: Data-scarcity premise re-audit (prior hypothesis; provides dataset sources)
-- **exp0001h4**: Bespoke diffusion agentic core (competing hypothesis)
-- **exp0001h3**: Fine-tune 7B model (sibling hypothesis; lighter-weight alternative)
+- **exp0007**: Data-scarcity premise re-audit (prior hypothesis; provides dataset sources)
+- **exp0010**: Bespoke diffusion agentic core (competing hypothesis)
+- **exp0009**: Fine-tune 7B model (sibling hypothesis; lighter-weight alternative)

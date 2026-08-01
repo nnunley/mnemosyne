@@ -72,13 +72,13 @@ Key datasets identified:
 
 The following 4 hypotheses were generated from this concept. Each tests one independent variable; acceptance criteria are anchored to measured tok/s and task latency on actual hardware (RTX 3090, RTX 4070 Ti).
 
-#### Hypothesis 1: Data-Scarcity Premise (exp0001h1)
+#### Hypothesis 1: Data-Scarcity Premise (exp0007)
 **Title:** The 2024 agentic data-scarcity assumption no longer holds in 2026
 **Independent Variable:** Audited availability of agentic datasets (2024 vs. 2026)
 **Status:** hypothesis
 **Purpose:** Establish the data landscape that subsequent routes depend on.
 
-#### Hypothesis 2: Fine-Tune 13B LLM (exp0001h2)
+#### Hypothesis 2: Fine-Tune 13B LLM (exp0008)
 **Title:** Fine-tune a quantized 13B LLM on agentic trajectories
 **Independent Variable:** 13B base model + agentic task tuning
 **Status:** hypothesis
@@ -90,7 +90,7 @@ The following 4 hypotheses were generated from this concept. Each tests one inde
 
 **Rationale:** Mid-scale open LLM with pre-trained knowledge; balances model capacity and VRAM footprint.
 
-#### Hypothesis 3: Fine-Tune 7B LLM (exp0001h3)
+#### Hypothesis 3: Fine-Tune 7B LLM (exp0009)
 **Title:** Fine-tune a quantized 7B LLM on agentic trajectories
 **Independent Variable:** 7B base model + agentic task tuning (testing model scale trade-off)
 **Status:** hypothesis
@@ -102,7 +102,7 @@ The following 4 hypotheses were generated from this concept. Each tests one inde
 
 **Rationale:** Smaller model for rapid iteration; tests whether capacity reduction impacts agentic performance.
 
-#### Hypothesis 4: Bespoke Diffusion Architecture (exp0001h4)
+#### Hypothesis 4: Bespoke Diffusion Architecture (exp0010)
 **Title:** Bespoke diffusion-based agentic LLM with parallel token denoising
 **Independent Variable:** Diffusion-based architecture (replacing Transformer LLM)
 **Status:** hypothesis
@@ -112,7 +112,7 @@ The following 4 hypotheses were generated from this concept. Each tests one inde
 - ≥95% syntax correctness
 - ≤10GB VRAM footprint
 
-**Rationale:** Tests whether parallel-denoising architecture provides latency advantage sufficient to justify engineering lift. Baseline comparison is fine-tuned 13B (exp0001h2).
+**Rationale:** Tests whether parallel-denoising architecture provides latency advantage sufficient to justify engineering lift. Baseline comparison is fine-tuned 13B (exp0008).
 
 ### Route Comparison Summary
 
@@ -137,17 +137,17 @@ The 7B and 13B fine-tuning routes are expected to move quickly through propose (
   Audit artifact at `_artifacts/exp0001-agentic-datasets-audit.md` surveys 8 datasets (50K–1M+ examples, 1–10GB total, permissive licenses, all publicly available as of 2026-07-31). Finding: 2024 scarcity assumption no longer holds.
 
 - DONE: 2–5 route hypothesis entities are filed, each with one independent variable
-  Four hypotheses filed: exp0001h1 (data-scarcity premise), exp0001h2 (fine-tune 13B), exp0001h3 (fine-tune 7B), exp0001h4 (bespoke diffusion). Each defines a single independent variable.
+  Four hypotheses filed: exp0007 (data-scarcity premise), exp0008 (fine-tune 13B), exp0009 (fine-tune 7B), exp0010 (bespoke diffusion). Each defines a single independent variable.
 
 - DONE: Route hypotheses have end-value-anchored acceptance criteria
   All hypotheses define acceptance criteria tied to measured tok/s and task latency on actual GPUs (RTX 3090, RTX 4070 Ti). No proxy metrics (perplexity, loss) are used as primary acceptance criteria; tool-call accuracy and latency are primary.
 
 - DONE: Route hypotheses weigh fine-tune vs. bespoke architecture
-  exp0001h2/h3 establish fine-tuning as the baseline; exp0001h4 (diffusion) must demonstrate ≥2× latency advantage to justify engineering lift. Comparison table in updated exp0001 concept shows trade-offs explicitly.
+  exp0008/h3 establish fine-tuning as the baseline; exp0010 (diffusion) must demonstrate ≥2× latency advantage to justify engineering lift. Comparison table in updated exp0001 concept shows trade-offs explicitly.
 
 - DONE: Updated concept entity links all hypotheses
   exp0001-agentic-core.md now contains "Ideation Results" section with audit summary, hypothesis list, and route comparison table. All hypotheses cite exp0001 in their source field.
 
 ### Summary
 
-Ideation completed the data-scarcity premise re-audit (finding: datasets are now available in 2026) and generated 4 falsifiable route hypotheses, each testing one independent variable with end-value-anchored acceptance criteria (latency, tool-call accuracy, reliability). Fine-tuning routes (7B, 13B) are positioned as the low-risk baseline; diffusion route (exp0001h4) must justify engineering cost through measured latency improvements on actual hardware. Hypotheses are ready for gatekeeper review at `propose` stage.
+Ideation completed the data-scarcity premise re-audit (finding: datasets are now available in 2026) and generated 4 falsifiable route hypotheses, each testing one independent variable with end-value-anchored acceptance criteria (latency, tool-call accuracy, reliability). Fine-tuning routes (7B, 13B) are positioned as the low-risk baseline; diffusion route (exp0010) must justify engineering cost through measured latency improvements on actual hardware. Hypotheses are ready for gatekeeper review at `propose` stage.

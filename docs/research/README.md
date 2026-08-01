@@ -113,6 +113,8 @@ This workflow uses `id-style: slug`: the filename slug IS the identity. The
 and hypotheses share one `exp<NNNN>` number space. Slugs are lowercase,
 hyphens, no spaces.
 
+- One shared `exp<NNNN>` number space for all entities. Never mint suffix conventions (`exp0001h1`) or reuse a taken number; take the next free `exp<NNNN>`.
+
 ## Schema
 
 Every experiment file has YAML frontmatter.

@@ -164,7 +164,7 @@ The 2024 assumption of data scarcity is **no longer accurate**. Between 2024–2
 
 2. **Fine-tuning is now a serious contender**: A quantized 7B–13B model fine-tuned on agentic data is likely faster to implement and debug than a bespoke architecture and should be the "null hypothesis" against which bespoke routes justify themselves.
 
-3. **Bespoke architecture must prove its case**: If exp0001h3 (bespoke diffusion) is to advance past ideate, it must show that parallel-denoising + recursion offer a measured latency or reliability advantage *on the actual hardware* that outweighs the engineering lift.
+3. **Bespoke architecture must prove its case**: If exp0010 (bespoke diffusion) is to advance past ideate, it must show that parallel-denoising + recursion offer a measured latency or reliability advantage *on the actual hardware* that outweighs the engineering lift.
 
 4. **Hybrid routes are possible but require careful isolation**: A hybrid should not conflate independent variables (e.g., "fine-tune + add a memory module" is two variables; each needs its own hypothesis or must be pre-verified as stable).
 
@@ -181,4 +181,4 @@ The 2024 assumption of data scarcity is **no longer accurate**. Between 2024–2
 ## Linked Entities
 
 **exp0001:** A trustworthy, fast core agentic LLM on local hardware
-**Related audit hypothesis:** exp0001h1-data-scarcity-premise.md (first route hypothesis, incorporating this audit)
+**Related audit hypothesis:** exp0007-data-scarcity-premise.md (first route hypothesis, incorporating this audit)

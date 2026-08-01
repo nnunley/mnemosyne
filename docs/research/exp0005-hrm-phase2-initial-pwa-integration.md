@@ -10,7 +10,7 @@ score: 0.7
 worktree:
 run_status: completed
 confidence: 0.70
-superseded_by: exp0002-hrm-phase3-comprehensive-evaluation
+superseded_by: exp0006-hrm-phase3-comprehensive-evaluation
 configs:
   - k8s/training/hrm-multi-domain-pwa-pipeline.yaml
 metrics:
@@ -41,7 +41,7 @@ unresolved_run_ids:
 
 Initial HRM + PWA integration test achieved 3.67× time speedup and 2.0× step reduction (8→4 steps). Domain-specific HRM models (arithmetic, word problems, algebra, geometry) merged with Progressive Weight Averaging showed balanced domain weights (~25% each).
 
-**Status**: Subsumed by Phase 3 comprehensive evaluation (exp0002), which showed degraded performance under full testing.
+**Status**: Subsumed by Phase 3 comprehensive evaluation (exp0006), which showed degraded performance under full testing.
 
 ## Key Results
 
@@ -86,7 +86,7 @@ This test validated:
 
 ## Interpretation
 
-This Phase 2 test showed promising initial speedup, leading to Phase 3 comprehensive evaluation. However, the comprehensive test (exp0002) revealed that under full validation, performance degraded to 0.82× (slower than standard PWA alone).
+This Phase 2 test showed promising initial speedup, leading to Phase 3 comprehensive evaluation. However, the comprehensive test (exp0006) revealed that under full validation, performance degraded to 0.82× (slower than standard PWA alone).
 
 **Lesson**: Initial partial speedups do not guarantee comprehensive performance gains. Phase 3 findings (convergence plateau at 0.5 vs 0.9 threshold, recurrent overhead) indicated architectural limitations.
 

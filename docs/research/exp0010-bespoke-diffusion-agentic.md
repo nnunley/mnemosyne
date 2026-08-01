@@ -12,7 +12,7 @@ worktree:
 
 **Concept:** exp0001 — A trustworthy, fast core agentic LLM on local hardware
 
-A custom diffusion-based LM (e.g., SEDD with agentic task tuning, or a discrete-diffusion approach) could theoretically generate agentic reasoning chains in fewer wall-clock steps than autoregressive decoding by denoising token distributions in parallel. This hypothesis tests whether parallel token generation + agentic data tuning achieves measured latency and reliability improvements sufficient to justify the engineering lift over fine-tuning an existing model (exp0001h2/h3).
+A custom diffusion-based LM (e.g., SEDD with agentic task tuning, or a discrete-diffusion approach) could theoretically generate agentic reasoning chains in fewer wall-clock steps than autoregressive decoding by denoising token distributions in parallel. This hypothesis tests whether parallel token generation + agentic data tuning achieves measured latency and reliability improvements sufficient to justify the engineering lift over fine-tuning an existing model (exp0008/h3).
 
 ## Hypothesis
 
@@ -24,11 +24,11 @@ The **model architecture**: switching from a standard Transformer LLM to a diffu
 
 ## Held Constant
 
-- **Training data**: Identical agentic trajectories as exp0001h2
+- **Training data**: Identical agentic trajectories as exp0008
 - **Hardware**: RTX 4070 Ti 12GB + RTX 3090 24GB (same constraints)
 - **Quantization method**: If needed, GPTQ or AWQ (but diffusion may not quantize as readily as dense LLMs)
 - **Evaluation set**: Same held-out agentic trajectories used for 13B/7B evaluation
-- **Baseline**: The fine-tuned 13B model (exp0001h2) as the reference for latency/accuracy trade-off
+- **Baseline**: The fine-tuned 13B model (exp0008) as the reference for latency/accuracy trade-off
 - **Task**: Identical agentic evaluation protocol (tool-use, multi-step reasoning)
 
 ## Target Outcomes
@@ -93,14 +93,14 @@ The **model architecture**: switching from a standard Transformer LLM to a diffu
 
 4. **Accuracy check** (1 day): Evaluate accuracy on held-out agentic trajectories; score tool-call correctness.
 
-5. **Compare to 13B** (1 day): Run the fine-tuned 13B model (from exp0001h2) on identical prompts; compare latency and accuracy.
+5. **Compare to 13B** (1 day): Run the fine-tuned 13B model (from exp0008) on identical prompts; compare latency and accuracy.
 
 6. **Decision** (1 day): If AC-1 through AC-7 are met, recommend full training run on 50K+ agentic examples. If latency >150ms or accuracy <85%, flag the route as not viable or needing architectural redesign before full investment.
 
 ## Related Entities
 
 - **exp0001**: A trustworthy, fast core agentic LLM on local hardware (concept)
-- **exp0001h1**: Data-scarcity premise re-audit (provides training data sources)
-- **exp0001h2**: Fine-tune 13B model (baseline for latency/accuracy comparison)
-- **exp0001h3**: Fine-tune 7B model (lighter-weight fine-tune alternative)
-- **exp0002**: Recursive-depth diffusion LM (related diffusion architecture, may share code/learnings)
+- **exp0007**: Data-scarcity premise re-audit (provides training data sources)
+- **exp0008**: Fine-tune 13B model (baseline for latency/accuracy comparison)
+- **exp0009**: Fine-tune 7B model (lighter-weight fine-tune alternative)
+- **exp0006**: Recursive-depth diffusion LM (related diffusion architecture, may share code/learnings)

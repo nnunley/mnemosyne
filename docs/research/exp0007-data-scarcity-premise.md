@@ -62,6 +62,6 @@ The **audited availability of agentic training datasets** (2024 vs. 2026). The s
 ## Related Entities
 
 - **exp0001**: A trustworthy, fast core agentic LLM on local hardware (concept)
-- **exp0001h2**: Fine-tune existing 13B model on agentic trajectories (sibling hypothesis)
-- **exp0001h3**: Bespoke diffusion agentic core (sibling hypothesis)
+- **exp0008**: Fine-tune existing 13B model on agentic trajectories (sibling hypothesis)
+- **exp0009**: Bespoke diffusion agentic core (sibling hypothesis)
 - **_artifacts/exp0001-agentic-datasets-audit.md**: The audit evidence for AC-1
