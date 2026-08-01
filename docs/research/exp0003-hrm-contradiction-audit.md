@@ -4,12 +4,12 @@ status: conclude
 kind: hypothesis
 source: backfill
 started: 2026-07-30
-completed:
-verdict:
+completed: 2026-08-01T17:07:19Z
+verdict: REJECTED
 score:
 worktree:
-run_status:
-confidence: medium
+run_status: completed
+confidence: high
 superseded_by:
 configs: []
 metrics: []
