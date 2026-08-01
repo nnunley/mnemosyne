@@ -21,14 +21,16 @@ metrics:
       unit: ratio
       comparison: standard_pwa
       source: docs/research/HRM_IMPLEMENTATION_FINDINGS.md:22
-      kind: reported
+      kind: theater
+      trust_caveat: "exp0003 audit found simplified stubs (not TrueHRM), hardcoded steps, no TrueHRM invocation"
     - name: true_hrm_speedup
       value: 0.4
       unit: ratio
       baseline: 0.0035s
       achieved: 0.101s
       source: docs/research/HRM_IMPLEMENTATION_FINDINGS.md:49
-      kind: reported
+      kind: theater
+      trust_caveat: "exp0003 audit found hardcoded steps and stubs instead of full TrueHRM implementation"
     - name: true_hrm_progress_toward_100x
       value: 0.4
       unit: percent
@@ -192,3 +194,7 @@ Despite faithful implementation:
 This Phase 3 comprehensive evaluation is the authoritative result that contextualizes Phase 2's initial speedup (3.67×). The July 2025 report highlighted Phase 2 results while omitting Phase 3's comprehensive test showing degraded performance (0.82×).
 
 **Verdict**: December 2024 tabling decision is correct and supported by comprehensive evidence. July 2025 report is incomplete/partial, highlighting only favorable Phase 2 metrics without context of Phase 3 degradation.
+
+## Audit Correction (exp0003)
+
+The metrics reported in this entity (0.82× comprehensive speedup, 0.4× true HRM speedup) underwent independent audit in exp0003 (pilot stage). The audit found that both measurements derive from **simplified stub models** (HRMPWAModel, not the full TrueHRM from models/hrm_true_implementation.py), **hardcoded step constants** (YAML lines 104, 112, 167) rather than convergence outputs, and **inference-only measurement** (`torch.no_grad()` context). The TrueHRM implementation exists but was not invoked in the "comprehensive test" that produced these numbers. Both metrics are marked `kind: theater` and represent measurement theater, not HRM performance. See exp0003 Verdict section for mechanism details.

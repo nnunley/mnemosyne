@@ -20,14 +20,16 @@ metrics:
       baseline: 0.0025s
       achieved: 0.0007s
       source: docs/research/HRM_IMPLEMENTATION_FINDINGS.md:21
-      kind: reported
+      kind: theater
+      trust_caveat: "exp0003 audit found hardcoded step counts and inference-only measurement (torch.no_grad())"
     - name: step_speedup
       value: 2.0
       unit: ratio
       baseline: 8.0
       achieved: 4.0
       source: docs/research/HRM_IMPLEMENTATION_FINDINGS.md:21
-      kind: reported
+      kind: theater
+      trust_caveat: "exp0003 audit found hardcoded step counts (lines 51, 59) not derived from algorithm"
     - name: progress_toward_100x
       value: 3.67
       unit: percent
@@ -99,3 +101,7 @@ This entity represents the metrics cited in both:
 The July report highlighted these Phase 2 results as "HRM is working as intended," but contextualized within the full December findings, they represent preliminary progress that was superseded by Phase 3's comprehensive evaluation.
 
 **Verdict**: Partial success, but insufficient for deployment. Subsumed by more complete Phase 3 analysis.
+
+## Audit Correction (exp0003)
+
+The metrics reported in this entity (3.67× time speedup, 2.0× step speedup) underwent independent audit in exp0003 (pilot stage). The audit found that both measurements derive from **hardcoded step constants** (hrm_vs_pwa_comparison.py lines 51, 59) rather than algorithm outputs, and **inference-only measurement** (`torch.no_grad()` context) rather than training dynamics. Both metrics are marked `kind: theater` and represent measurement theater, not HRM behavior. See exp0003 Verdict section for mechanism details.

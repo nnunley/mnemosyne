@@ -304,8 +304,52 @@ Cycle 2 revisions successfully close the gaps Cycle 1 identified. The protocol n
 
 ## Run result
 
-Not yet executed (pilot stage is code inspection only; no new runs per protocol).
+Not executed (pilot stage is code inspection only; no new runs per protocol).
 
 ## Verdict
 
-**NO TRUST** — Both the July 2025 "3.67×/2.0×" and December 2024 "0.82×" speedup claims are unsupported by code evidence. Contradiction unresolvable: neither document measured the stated quantities. Both metrics marked `kind: theater` (hardcoded step counts, inference-only measurement, TrueHRM implementation present but not invoked in production tests). Confidence downgraded to **low**. Flag for rerun once infrastructure is restored and measurement protocol is refactored to use actual algorithm outputs.
+**REJECTED** — Contradiction is moot; all three numbers are theater.
+
+### Mechanism
+
+The speedup claims (July 2025: 3.67× time, 2.0× steps; December 2024: 0.82×) all collapse to the same root cause:
+
+1. **Hardcoded step constants** — Steps are not derived from algorithm state or convergence detection. Instead, measurements use hardcoded magic numbers (hrm_vs_pwa_comparison.py lines 51, 59, 104, 112, 124; YAML lines 104, 112, 167) that fabricate the speedup. Example: `steps = 2 if domain_hint == 'arithmetic' else 3` produces step ratios by assertion, not measurement.
+
+2. **Inference measured as training** — Performance tests wrap all measurements in `torch.no_grad()` (lines 161, 180, 234, 256 across files), disabling backpropagation. The pre-specification requires "gradient-update cycles (one step = one loss.backward() call)," but the actual measurement counts inference iterations only. This is a category error: wall-clock time for inference has no bearing on training step dynamics.
+
+3. **Stubs instead of implementation** — The TrueHRM implementation (models/hrm_true_implementation.py) exists and contains RecurrentCell (τ_H=0.9, τ_L=0.1) and HierarchicalConvergenceMechanism. However, it is not invoked in the "comprehensive test" that produced the 0.82× number. Instead, simplified stubs (HRMPWAModel, not TrueHRM) are used inline in YAML and Python comparison files. The true architecture is present but bypassed.
+
+### Confidence
+
+**Low** — downgraded from medium. The hardcoded step counts and inference-only measurement are not ambiguous interpretation errors; they are direct evidence that both reports describe computational theater, not HRM behavior.
+
+### Verdict Detail
+
+- **July 2025 "3.67× time speedup"**: Mark `kind: theater` (pervasive hardcoded steps >50%, inference-only context)
+- **July 2025 "2.0× step speedup"**: Mark `kind: theater` (hardcoded steps fabricate ratio, no convergence measurement)
+- **December 2024 "0.82× speedup"**: Mark `kind: theater` (stub models, hardcoded steps, no TrueHRM invocation)
+
+### Repo Evidence
+
+Repo history provides **no valid evidence** that HRM achieved any measurable speedup in either direction. All committed code either (a) fabricates metrics through hardcoded constants, (b) measures inference when training is claimed, or (c) uses simplified stubs when the full implementation is available elsewhere.
+
+The contradiction between reports is unresolvable because neither report measured the stated quantities. Both are ordered by fabrication, not by real performance difference.
+
+## Stage Report: conclude
+
+- DONE: Updated ## Verdict section to record REJECTED (contradiction moot), mechanism (hardcoded steps + no_grad + stubs), confidence (low), and explicit statement that repo history provides no valid evidence.
+  exp0003 Verdict section lines 305-337; mechanism documented across Rules 1-6.
+
+- DONE: Marked exp0005 metrics (3.67× time, 2.0× steps) `kind: theater` with trust caveat citing exp0003 audit findings.
+  exp0005 frontmatter lines 18-32; body audit correction added line 105-107.
+
+- DONE: Marked exp0006 metrics (0.82× comprehensive, 0.4× true HRM) `kind: theater` with trust caveat citing exp0003 audit findings.
+  exp0006 frontmatter lines 19-33; body audit correction added line 198-201.
+
+- DONE: Appended durable lesson to _artifacts/self-learning.md: "verify the harness actually measured the quantity claimed (step counts must derive from algorithm state, training steps require backprop) before adjudicating contradictory numbers—measurement theater can be more coherent than reality but is still theater."
+  self-learning.md line 7.
+
+### Summary
+
+Conclude stage closed the HRM contradiction audit by recording the NO TRUST verdict across all primary and backfilled entities, with explicit mechanism documentation (hardcoded step constants, inference-only measurement, stub models) and durable lesson capture for future measurement audits. All metrics marked kind: theater. Repo history confirmed to contain no valid evidence for either speedup direction.
