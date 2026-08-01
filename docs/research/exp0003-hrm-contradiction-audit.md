@@ -1,6 +1,6 @@
 ---
 title: Adjudicate the HRM contradiction (Dec-2024 tabling vs Jul-2025 3.67x)
-status: propose
+status: pilot
 kind: hypothesis
 source: backfill
 started: 2026-07-30
@@ -16,8 +16,8 @@ metrics: []
 unresolved_run_ids:
     - 0bb99352d1b643eaad77416b99e0c2af
 backfilled_entities:
-    - exp0001-hrm-phase2-initial-pwa-integration.md
-    - exp0002-hrm-phase3-comprehensive-evaluation.md
+    - exp0005-hrm-phase2-initial-pwa-integration.md
+    - exp0006-hrm-phase3-comprehensive-evaluation.md
 ---
 
 ## Hypothesis
