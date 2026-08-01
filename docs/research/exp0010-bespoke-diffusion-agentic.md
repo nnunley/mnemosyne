@@ -103,4 +103,4 @@ The **model architecture**: switching from a standard Transformer LLM to a diffu
 - **exp0007**: Data-scarcity premise re-audit (provides training data sources)
 - **exp0008**: Fine-tune 13B model (baseline for latency/accuracy comparison)
 - **exp0009**: Fine-tune 7B model (lighter-weight fine-tune alternative)
-- **exp0006**: Recursive-depth diffusion LM (related diffusion architecture, may share code/learnings)
+- **exp0002**: Recursive-depth diffusion LM (related diffusion architecture, may share code/learnings)
