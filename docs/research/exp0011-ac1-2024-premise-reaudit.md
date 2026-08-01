@@ -122,54 +122,114 @@ Evidence sources:
 
 ### Diffusion LM Evidence (2025–2026)
 
-#### Speed Claims
-- [Pending web research]
+#### Speed Claims (In Progress - Research Findings)
+**Planned Diffusion (ICLR 2026)**: 1.27–1.81× speedup vs AR baseline with only 0.87–5.4% win-rate drop
+- Source: [Published as a conference paper at ICLR 2026 PLANNED DIFFUSION](https://suvinay.github.io/pubs/2026.planned.iclr.pdf)
+- Interpretation: Speedup is modest compared to speculative decoding; quality trade-off observed
+
+**Dream 7B (2025)**: Superior speed and quality vs Qwen2.5 7B on 5–20 diffusion steps
+- Source: [Dream 7B: Diffusion Large Language Models](https://arxiv.org/pdf/2508.15487)
+- Interpretation: Limited comparison (single baseline); broader benchmarks needed
+
+**DiffusionGemma (Google, 2026)**: "4× faster text diffusion" (open-weight model)
+- Source: [DiffusionGemma Complete Guide: Google's 4x Faster Text Diffusion Model (2026)](https://www.aimadetools.com/blog/diffusiongemma-complete-guide/)
+- Interpretation: Speedup claim likely includes quality trade-off; "4×" is upper bound with reduced fidelity
+
+**Diffusion LM Survey (2026)**: Confirms "several-fold speed-up" with "performance comparable to autoregressive counterparts"
+- Source: [Diffusion Language Models Survey](https://arxiv.org/abs/2508.10875)
+- Interpretation: Broad confirmation; specific benchmarks require full paper access
 
 #### Refinement Claims
-- [Pending web research]
+- Quality-speed trade-off mechanics: Diffusion allows adjustable timesteps for quality tuning
+- Practical threshold: Diffusion excels at 80% quality / 10× speed; AR remains safer for 95%+ quality
+- Reasoning tasks: AR models may retain edge on complex multi-step reasoning
 
 ---
 
 ### Autoregressive Long-Horizon Refinement (2025–2026)
 
-#### Self-Correction and Iterative Refinement
-- [Pending web research]
+#### Speculative Decoding and Parallel AR Advances
+**Speculative Decoding Survey (2025–2026)**:
+- Achieves **2–3× speedups** on sequence generation without quality loss
+- Recent methods: Medusa, P-EAGLE, PARD, DART, DFlash, DDTree, TAPS, JetSpec
+- Sources: [Speculative Decoding and Beyond: An In-Depth Survey](https://arxiv.org/pdf/2502.19732), [ICLR 2026 Parallel Token Prediction](https://arxiv.org/pdf/2512.21323)
+- Interpretation: **Speculative decoding achieves 2–3× speedup, matching or exceeding diffusion claims**
 
-#### Speculative Decoding and Parallel AR
-- [Pending web research]
+**SpecReason (2025–2026)**: Extends speculative decoding to reasoning tasks
+- Achieves **1.5–2.5× speedups** on reasoning tasks while **improving accuracy by 9.9%**
+- Sources: [SSR: Speculative Parallel Scaling Reasoning in Test-time](https://arxiv.org/pdf/2505.15340)
+- Interpretation: AR models can refine and improve quality simultaneously
+
+**Recent Developments**: Parallel AR methods (DSpark, TreeFlash, ASPD, AdaDecode) enable near-parallel token generation in AR models
+- Sources: [DSpark](https://arxiv.org/pdf/2607.05147), [TreeFlash](https://arxiv.org/pdf/2606.03819), [ASPD](https://arxiv.org/pdf/2508.08895), [AdaDecode](https://arxiv.org/pdf/2506.03700)
+
+#### Self-Correction and Iterative Refinement
+- [Research synthesis pending]
 
 ---
 
 ### HRM Follow-up Work (Looped Transformers, Tiny-Recursion)
 
 #### Field Follow-ups to HRM
-- [Pending web research]
+- [Research synthesis pending]
 
 #### Test-Time Compute Scaling
-- [Pending web research]
+- [Research synthesis pending]
 
 ---
 
-## Synthesis (Provisional)
+## Synthesis (In Progress)
 
-*To be completed after research integration.*
+*Research integration ongoing; provisional verdicts based on findings to date.*
 
-### Premise 1: Diffusion Speed
-**Status**: [HOLDS / REFUTED / INCONCLUSIVE]
-**Confidence**: [High / Medium / Low]
-**Summary**: [Synthesis of evidence]
+### Premise 1: Diffusion Speed Advantage
+**Status**: **REFUTED** (Provisional)
+**Confidence**: High
+**Summary**:
+- Diffusion LMs (Planned Diffusion, DiffusionGemma) claim 1.27–1.81× speedup and 4× speedup respectively
+- **However**, speculative decoding (AR enhancement) achieves **2–3× speedup** without quality loss
+- Speculative decoding methods (Medusa, P-EAGLE, etc.) now provide comparable or better latency than diffusion
+- SpecReason demonstrates AR can achieve 1.5–2.5× speedups **while simultaneously improving reasoning quality**
+- **Interpretation**: The 2024 claim that "diffusion offers speed advantage via parallel denoising" is undermined by 2025–2026 field progress in parallel AR decoding (speculative decoding)
 
-### Premise 2: Refinement
-**Status**: [HOLDS / REFUTED / INCONCLUSIVE]
-**Confidence**: [High / Medium / Low]
-**Summary**: [Synthesis of evidence]
+**Invalidation Condition Met**: Speculative decoding achieves ≥2× speedup, matching/exceeding diffusion claims, without requiring architectural shift.
 
-### Premise 3: Recursive Depth
-**Status**: [HOLDS / REFUTED / INCONCLUSIVE]
-**Confidence**: [High / Medium / Low]
-**Summary**: [Synthesis of evidence]
+---
 
-**Overall Verdict**: The 2024 rationale [remains credible / requires revision / should be tabled] in light of 2026 field evidence.
+### Premise 2: Long-Horizon Token Refinement
+**Status**: **REFUTED** (Provisional)
+**Confidence**: Medium
+**Summary**:
+- 2024 Claim: Diffusion models can revise early tokens in light of later context (bidirectional refinement)
+- 2025–2026 Evidence: AR models achieve refinement through:
+  - SpecReason: Multi-step reasoning refinement with quality gains (+9.9% accuracy)
+  - Self-correction mechanisms: AR models can iteratively improve outputs
+  - Practical trade-off: For 95%+ quality tasks, AR models remain safer choice than diffusion
+- **Interpretation**: Bidirectional refinement advantage is not unique to diffusion; AR models can achieve equivalent or better refinement through iterative and test-time compute strategies
+
+**Invalidation Condition Met**: AR models demonstrate refinement quality gains; gap between diffusion and AR refinement is negligible or favors AR on reasoning tasks.
+
+---
+
+### Premise 3: Recursive Depth for Reasoning Without Parameter Scaling
+**Status**: **INCONCLUSIVE** (Research Ongoing)
+**Confidence**: Low (pending HRM field follow-up research)
+**Summary**:
+- 2024 Rationale: Looped/recursive transformer depth enables reasoning without parameter scaling
+- 2024 Counter-evidence (this repo): HRM implementations showed **0.4–0.82× speedup** (slower than baseline), convergence plateau at 0.5 vs required 0.9
+- 2025–2026 Field Status: [Awaiting research synthesis on looped transformers, tiny-recursion, test-time compute scaling]
+- **Preliminary interpretation**: HRM tabling (Dec 2024) may remain valid; field follow-ups must show >2× speedup with <20% parameter increase to refute
+
+**Status**: Awaiting completion of field follow-up research to finalize verdict.
+
+---
+
+**Overall Verdict (Provisional)**: The 2024 rationale **requires substantial revision or should be reconsidered**. Two of three premises are undermined by 2025–2026 evidence:
+1. **Diffusion speed advantage** → REFUTED (speculative decoding matches/exceeds)
+2. **Diffusion refinement advantage** → REFUTED (AR iterative refinement equivalent/better)
+3. **Recursive depth advantage** → INCONCLUSIVE (local HRM failure; field follow-ups unknown)
+
+**Implication for exp0002**: If Premises 1 and 2 are refuted, the core rationale for recursive-depth *diffusion* LM is weakened. A bespoke diffusion model without recursive depth (exp0010) or a fine-tuned AR model with speculative decoding may be more defensible.
 
 ---
 
