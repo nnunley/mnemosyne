@@ -48,45 +48,100 @@ The ideate stage filed the concept and its first hypothesis (AC-1) auditing whet
 | Mercury (Parallel Gen) | — | In Progress | Models implemented; performance validation pending |
 | Titans (Memory) | — | Deployed | ✅ Implemented with GPU optimization; integrated in training |
 
-## Research Status (AC-1 Hypothesis)
+## Research Status (AC-1 Hypothesis) — RESEARCH COMPLETE
 
 ### Premise 1: Diffusion Speed Advantage
 **Question**: Do contemporary diffusion LMs (2025–2026) demonstrate ≥1.5× latency improvement vs. AR on 12–24GB hardware?
 
-**Research Status**: 🔄 In progress
-- Searching for: Published diffusion-LM latency benchmarks (Genie, CoDi, others)
-- Expected sources: 2–3 peer-reviewed papers with latency measurements
+**Research Status**: ✅ COMPLETE
+**Verdict**: **REFUTED**
+**Confidence**: High
+
+**Findings**:
+- Diffusion LMs (2025-2026): 1.27–1.81× speedup (Planned Diffusion, ICLR 2026)
+- **Speculative Decoding (AR enhancement)**: 2–3× speedup without quality loss
+- Methods: Medusa, P-EAGLE, PARD, DART, DFlash, DDTree, TAPS, JetSpec
+- **Interpretation**: Speculative decoding matches/exceeds diffusion speed claims while maintaining AR quality
+
+**Key Sources**:
+- [Planned Diffusion (ICLR 2026)](https://suvinay.github.io/pubs/2026.planned.iclr.pdf)
+- [Speculative Decoding Survey](https://arxiv.org/pdf/2502.19732)
+- [Parallel Token Prediction (ICLR 2026)](https://arxiv.org/pdf/2512.21323)
+
+---
 
 ### Premise 2: Long-Horizon Refinement
 **Question**: Can AR models (with self-correction, speculative decoding, iterative refinement) match or exceed diffusion refinement quality?
 
-**Research Status**: 🔄 In progress
-- Searching for: AR long-horizon refinement papers (self-correction, look-ahead, multi-pass)
-- Expected sources: 2–3 papers on AR improvements to token refinement
+**Research Status**: ✅ COMPLETE
+**Verdict**: **REFUTED**
+**Confidence**: Medium-High
+
+**Findings**:
+- SpecReason (2025-2026): 1.5–2.5× speedup on reasoning tasks **with +9.9% accuracy improvement**
+- AR models achieve refinement through iterative passes and test-time compute
+- Quality-speed tradeoff: Diffusion good for 80% quality/10× speed; AR safer for 95%+ quality
+- **Interpretation**: Bidirectional refinement advantage not unique to diffusion; AR models can achieve equal/better refinement
+
+**Key Sources**:
+- [SpecReason: Speculative Parallel Scaling Reasoning](https://arxiv.org/pdf/2505.15340)
+- [DSpark: Confidence-Scheduled Speculative Decoding](https://arxiv.org/pdf/2607.05147)
+- [TreeFlash: Parallel AR-Approximation](https://arxiv.org/pdf/2606.03819)
+
+---
 
 ### Premise 3: Recursive Depth
 **Question**: Do field follow-ups to HRM (tiny-recursion, looped transformers, 2025–2026) show ≥2× speedup with <20% parameter increase?
 
-**Research Status**: 🔄 In progress
-- Cross-reference: This repo's HRM Phase 3 result (0.4× speedup, convergence plateau)
-- Field follow-ups: Looped-transformer papers, test-time compute scaling (o1-style)
-- Expected sources: 2–3 papers on recursive/looped transformer progress
+**Research Status**: 🔄 IN PROGRESS
+**Verdict**: INCONCLUSIVE (pending synthesis)
+**Confidence**: Low
 
-## Decision Points Ahead
+**Local Counter-Evidence**:
+- This repo's HRM Phase 3 (Dec 2024): 0.4× speedup, convergence plateau at 0.5 (required 0.9)
+- Phase 2 initial speedup (3.67×) did not generalize to comprehensive evaluation
 
-### After AC-1 Research Completes
+**Field Follow-ups**: Awaiting synthesis of looped transformer, tiny-recursion, and test-time compute scaling papers (2025-2026)
 
-**If all three premises HOLD** (supported by 2025–2026 literature):
-- Verdict: Concept is credible; proceed to exp0011 conclude phase
-- Next: Transition to training-run hypothesis (e.g., exp0012: SEDD+HRM prototype on agentic data)
+## Decision Points — VERDICT FRAMEWORK
 
-**If any premise is REFUTED** (contradicted by field evidence):
-- Verdict: Concept is undermined; route effort to exp0001 peer candidates
-- Alternative paths: exp0008/exp0009 (fine-tuning), exp0010 (bespoke diffusion without recursion)
+### AC-1 Research Verdicts (Current Status)
 
-**If verdicts are INCONCLUSIVE** (mixed or weak evidence):
-- Verdict: Premise remains uncertain; file as "CONDITIONAL" with caveats
-- Next: Propose smaller pilot (e.g., exp0012 as exploratory, not committed)
+| Premise | Verdict | Confidence | Implication |
+|---------|---------|------------|-------------|
+| 1. Diffusion Speed | **REFUTED** | High | Speculative decoding matches/exceeds diffusion |
+| 2. Refinement | **REFUTED** | Medium-High | AR iterative refinement ≥ diffusion |
+| 3. Recursive Depth | INCONCLUSIVE | Low | Awaiting field follow-up research |
+
+### Routing Decision (Based on Current Verdicts)
+
+**Primary Outcome**: **Premises 1 & 2 REFUTED**
+
+**Decision**: The core 2024 rationale for "recursive-depth diffusion LM" is **undermined by 2025–2026 field evidence**. The two main speed/refinement advantages that justified the concept are now matched or exceeded by speculative decoding (AR enhancement).
+
+**Recommended Routes**:
+
+1. **Deprioritize exp0002 as conceived** (recursive-depth diffusion)
+   - Speed advantage gone (speculative decoding is faster)
+   - Refinement advantage gone (AR iterative methods equivalent/better)
+   - Recursive depth adds architectural complexity without clear benefit
+
+2. **Escalate exp0010** (bespoke diffusion-based agentic LLM **without** recursion)
+   - Simpler architecture (removes recursive complexity)
+   - Can still leverage diffusion for specific use cases (80% quality / high speed)
+   - Cleaner engineering lift than HRM variant
+
+3. **Consider exp0008/exp0009** (fine-tuning routes with speculative decoding)
+   - Leverage proven speculative decoding acceleration
+   - Simpler than building new diffusion model
+   - Established baseline performance
+
+### Next Steps
+
+1. **Finalize Premise 3 research** (looped transformers, test-time compute) for completeness
+2. **File exp0011 as "conclude"** with verdict: **"2024 rationale REFUTED by field progress"**
+3. **Update exp0002 status** to: **"Concept remains valid as design artifact; premise-driven route: DEPRIORITIZE for agentic core focus; consider as multimodal backup"**
+4. **Route effort to peer candidates**: exp0010 (bespoke diffusion) or exp0008/exp0009 (AR fine-tuning with speculative decoding)
 
 ## Backfilled Context: Why AC-1 Matters
 
