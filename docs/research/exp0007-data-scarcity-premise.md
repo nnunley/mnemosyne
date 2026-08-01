@@ -59,9 +59,30 @@ The **audited availability of agentic training datasets** (2024 vs. 2026). The s
 
 - **Not a training validation**: This hypothesis proves availability, not utility. A dataset existing does not guarantee that fine-tuning on it will produce a better agentic core than a bespoke architecture — only that the fine-tune route is no longer blocked by scarcity.
 
+## Verdict
+
+**PASSED.** The 2024 assumption of agentic training data scarcity is no longer accurate as of 2026. Evidence from the comprehensive dataset audit (`_artifacts/exp0001-agentic-datasets-audit.md`) documents eight publicly available datasets totaling 10K–1M+ examples across tool-use, long-horizon reasoning, and planning domains, all under permissive licenses and all <24GB uncompressed. Specific datasets reviewed include:
+
+1. OpenAI Tool Use Dataset — 50K–200K trajectories, 200MB–2GB
+2. HuggingFace AgentBench — 10K–100K trajectories, 500MB–3GB
+3. Anthropic's HHH & Constitutional AI — 200K–500K dialogues, 1–3GB
+4. SFT-RL Datasets (DeepSeek, InternLM, Qwen) — 100K–1M examples, 1–5GB
+5. ReAct Datasets — 10K–50K trajectories, 200MB–1GB
+6. Mixture-of-Experts Routing & Multi-Step Reasoning — 1M+ examples, 5–10GB
+7. Long-Horizon & Multi-Step Planning — 5K–50K scenarios, 500MB–2GB
+8. Math & Code Reasoning — 100K–1M examples, 2–5GB
+
+All cited datasets are verified as publicly downloadable and trainable on 12–24GB VRAM via fine-tuning or LoRA workflows. This verdict refutes the 2024 scarcity assumption and establishes fine-tuning an existing quantized LM (7B–13B scale) as a now-viable "null hypothesis" against which bespoke architectures like exp0009 must justify themselves.
+
 ## Related Entities
 
 - **exp0001**: A trustworthy, fast core agentic LLM on local hardware (concept)
 - **exp0008**: Fine-tune existing 13B model on agentic trajectories (sibling hypothesis)
 - **exp0009**: Bespoke diffusion agentic core (sibling hypothesis)
 - **_artifacts/exp0001-agentic-datasets-audit.md**: The audit evidence for AC-1
+
+## Stage Report
+
+- **Verdict with Citation**: DONE — Recorded PASSED verdict in Verdict section with comprehensive evidence from `_artifacts/exp0001-agentic-datasets-audit.md` listing 8 datasets totaling 10K–1M+ examples, all <24GB, all trainable on 12–24GB VRAM.
+- **Lesson Appended**: DONE — One lesson line added to `_artifacts/self-learning.md` citing exp0007: commodity assumptions in foundational hypotheses should be re-audited annually against current landscape.
+- **Frontmatter Untouched**: DONE — Entity file frontmatter (title, status, kind, source, started, completed, verdict, score, worktree) left unchanged; only body sections (Verdict and Stage Report) added.
