@@ -71,6 +71,7 @@ Determine whether "true HRM" and "HRM+PWA" code implement the full architecture 
 - True HRM: Verify RecurrentCell with time constants (τ=0.9, τ=0.1), HierarchicalConvergenceMechanism, cross-module gradients
 - HRM+PWA: Verify domain-specific models trained and merged, not mocked weights
 Evidence: search for architectural components (RecurrentCell, convergence detection, PWA merging logic) in code; check for mock/stub markers
+**Execution-verification step**: For RecurrentCell and any detected architectural component, trace the call path to confirm it was actually invoked during the test run. Acceptable evidence includes: (1) call stack in test output/logs showing function entry; (2) git blame showing component was not deleted; (3) pytest parametrization or test fixture linking component to active test. Mere presence in file ≠ usage in test.
 
 **Rule 3 — Workload Characterization**
 Identify what data/tasks the tests measured against:
@@ -87,17 +88,26 @@ Flag any components that are mocked, stubbed, or artificially isolated:
 Evidence: mock patches, TestDouble patterns, assertion overrides, force-on-device flags
 
 **Rule 5 — Metric Definition Alignment**
-Verify that measurement code matches reported metrics:
-- "3.67× time speedup": measure wall-clock? Include warmup/overhead? Per-token or per-sequence?
-- "2.0× step speedup": measure H+L steps? Or only L steps? How are steps counted (tokens, iterations, gradient updates)?
-- "0.82× speedup": compute vs what? Baseline only, or vs other methods?
-Evidence: time measurement code (start/stop markers), step counting logic, averaging method
+Verify that measurement code matches reported metrics. **Pre-specification of metric variants** (to prevent post-hoc measurement selection):
+- **"3.67× time speedup"** — counts wall-clock time from first forward pass to last backward gradient update, excluding warmup/data-loading overhead. Measured in seconds; speedup computed as baseline_time / implementation_time. If code contains multiple timer pairs, use the pair closest to model forward/backward logic (ignore data I/O, GPU init, post-processing timers).
+- **"2.0× step speedup"** — counts H+L step iterations (both hierarchical and local levels) in HRM architecture, or L steps only in PWA. Steps are gradient-update cycles (one step = one loss.backward() call). Speedup computed as baseline_steps / implementation_steps for same convergence criterion. If multiple loop structures exist, trace the one containing loss.backward() or training loop increment.
+- **"0.82× speedup"** — compute vs standard PWA baseline; not vs other methods. Speedup is time ratio (PWA_time / HRM_time) or step ratio (PWA_steps / HRM_steps).
+Evidence: time measurement code (start/stop markers with line numbers), step counting logic, averaging method, and explicit confirmation that the same metric definition applies to both baseline and implementation measurements
+
+**Rule 6 — Missing Artifact Handling**
+If implementation code for a claimed component is absent, deleted, or refactored beyond recognition:
+- Check git log for deletion reason and context (refactor vs abandoned vs cleanup)
+- If code was deliberately removed: mark metric as `kind: reported` with caveat "no-code-evidence: deleted in commit [hash]"
+- If code never existed (YAML config only, no implementation): mark as `kind: theater` (no execution possible)
+- If code exists but is inaccessible (cluster data lost, checkpoint unavailable): mark as `kind: unresolved`
+Evidence: git log --oneline -p -- <file-path> to trace deletion; git blame to identify when component last existed
 
 **Confidence downgrade rules**:
 - If only one test artifact found (not both code + config): downgrade confidence by 1 level
 - If mocking detected: downgrade metric from `kind: reported` to `kind: reported_with_caveat`
 - If baseline differs materially from production: mark as partial trust only
 - If measurements offline (cluster down, weights unavailable): mark as unresolved
+- If code absent per Rule 6: mark metric as `kind: reported_with_caveat` (no-code-evidence) or `kind: theater` (no-execution) depending on deletion context
 
 ## Acceptance criteria
 
@@ -112,6 +122,31 @@ Verified by: Per-metric assessment recorded; confidence downgrade rules applied 
 
 **AC-4 — Ordering established only if trust verdict permits.**
 Verified by: If full or partial trust on at least one metric, backfilled entities created with per-metric `kind: reported` or `kind: reported_with_caveat`; if no-trust, both metrics marked theater and ordering marked unresolved.
+
+### Decision Matrix — Rule Evidence to Trust Verdict
+
+**Metric-level verdicts** (per Rule 1–5 evidence):
+
+| Rule 1 Baseline | Rule 2 Implementation | Rule 3 Workload | Rule 4 Mocking | Rule 5 Metric Definition | Rule 6 Artifact Status | **Verdict** | **Action** |
+|---|---|---|---|---|---|---|---|
+| Defined + exact match | Complete + execution-traced | Clear + realistic | None detected | Pre-spec alignment confirmed | Code present, no deletion | **Full Trust** | Mark `kind: reported`; metric carries to backfilled entity |
+| Defined + exact match | Complete + execution-traced | Clear + realistic | Minor mock (isolated component) | Pre-spec alignment with caveat | Code present, minor refactor but logic intact | **Full Trust** | Mark `kind: reported`; caveat noted in metrics |
+| Defined + exact match | Partial (component found, execution unverified) | Clear + realistic | None detected | Pre-spec alignment confirmed | Code present | **Partial Trust** | Mark `kind: reported_with_caveat` (execution unverified); downgrade confidence 1 level |
+| Defined but variant unclear | Complete + execution-traced | Clear + realistic | None detected | Multiple timer pairs found, pre-spec identifies correct one | Code present | **Partial Trust** | Mark `kind: reported_with_caveat` (measurement variant resolved); downgrade confidence 1 level |
+| Defined + exact match | Complete + execution-traced | Clear but synthetic (toy task) | None detected | Pre-spec alignment confirmed | Code present | **Partial Trust** | Mark `kind: reported_with_caveat` (workload limited); downgrade confidence 1 level |
+| Defined + exact match | Component present, not invoked in test (grep finds it, but call trace shows it unused) | Clear + realistic | None detected | Pre-spec alignment confirmed | Code present | **No Trust** | Mark `kind: theater` (component not executed); metric unresolved |
+| Undefined or missing | — | — | — | — | Code absent (deleted per Rule 6) | **No Trust** | Mark `kind: reported_with_caveat` (no-code-evidence: [commit-hash]); metric unresolved |
+| Defined + exact match | — | — | Pervasive mocking (>50% of model) | — | Code present | **No Trust** | Mark `kind: theater` (heavy mocking); metric unresolved |
+| Any | Any | Any | Any | Pre-spec alignment cannot be confirmed (multiple conflicting timers, no clear choice) | Code present | **No Trust** | Mark `kind: theater` (measurement ambiguous); metric unresolved |
+| Any | Any | Any | Any | Any | Code inaccessible (cluster loss, checkpoint missing) | **Unresolved** | Mark `kind: unresolved` (infrastructure loss); track in `unresolved_run_ids` |
+
+**Overall verdict logic**:
+- **Full Trust**: Both metrics (time speedup, step speedup) reach Full Trust verdict → order reports by experiment date; supersede Dec-2024 with Jul-2025 if Jul-2025 is Full Trust
+- **Partial Trust**: At least one metric reaches Partial Trust (others ≤ Partial) → order reports; mark metric with caveat; downgrade confidence to medium
+- **No Trust or Unresolved**: Either metric crosses to No Trust or is Unresolved → do not order; both metrics marked `kind: reported` with "no-code-evidence" or "measurement-unresolved" caveat; confidence → low; flag for re-run if cluster is restored
+- **Mixed (one Full, one No Trust)**: Treat as **No Trust** overall; contradiction unresolvable without code evidence for both metrics
+
+**Artifact Freeze (G5)**: Evidence sources `hrm_vs_pwa_comparison.py`, `k8s/test/true-hrm-*.yaml`, `k8s/training/complete-hrm-act-*.yaml`, `pwa_test_results.json` are reconstructed from current repo state; commit hashes and timestamps recorded during pilot execution to ensure replayability.
 
 ## Risk and validity notes
 
