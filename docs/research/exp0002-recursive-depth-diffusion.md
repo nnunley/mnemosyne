@@ -130,10 +130,12 @@ The recursive-depth diffusion LM represents the research direction this repo pur
 - AR self-correction (DeepSeek-R1) matches diffusion capability
 - Refinement is not unique to diffusion
 
-**Premise 3 (Recursive Depth)**: Validated for quality-per-parameter (contrary to exp0006's speed focus)
+**Premise 3 (Recursive Depth)**: Validated for quality-per-parameter by field literature
+- Local HRM evidence (exp0006): EXCLUDED — exp0003 code inspection found all measurements were theater (hardcoded constants, implementations never invoked)
+- Field evidence (Loopie, HRM-Text, TRM, LoopFormer): Quality-per-parameter validation is credible and independent of our failed attempts
 - HRM-Text (1B): MATH 56.2%, ARC 81.9%, 1000× token efficiency
 - Loopie-20B-A2B: Matched 30B models on MMLU (81.28%) with 3.5T tokens (vs 15T+)
-- Field validated recursion for quality, not speed
+- Field validated recursion for quality-per-parameter, not speed
 
 ### Key Decision
 

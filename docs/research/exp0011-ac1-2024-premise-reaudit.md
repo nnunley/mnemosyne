@@ -239,9 +239,13 @@ Evidence sources:
 
 2024 Claim: "Looped/recursive transformer depth enables reasoning depth without parameter scaling"
 
-**This repo's counter-evidence (Dec 2024)**:
-- HRM Phase 3: 0.4–0.82× speedup (slower than baseline), convergence plateau at 0.5 vs required 0.9
-- **Interpretation**: Recursion for SPEED does not hold; exp0006 verdict stands
+**This repo's local evidence (Dec 2024)**:
+- HRM Phase 3 experiments: **EXCLUDED from analysis** per exp0003 code inspection verdict
+  - Step counts were hardcoded constants (`steps = 2 ... else 3`, `steps = 10`)
+  - Speedups computed under torch.no_grad() from those constants
+  - TrueHRM implementation was never invoked in test runs; claims lack empirical validity
+  - Reference: [exp0003-hrm-contradiction-audit.md](exp0003-hrm-contradiction-audit.md) — "kind: theater"
+- **Interpretation**: This repo provides no valid evidence on recursion speed in either direction. Premise 3 verdict rests on field literature alone.
 
 **What the field validated (2025–2026)**: Recursion for QUALITY PER PARAMETER:
 
@@ -271,9 +275,10 @@ Evidence sources:
 - [Fixed-Point Reasoners](https://arxiv.org/html/2606.18206v1) (2026)
 
 **Verdict Nuance**:
-- Recursion for SPEED: NOT validated (consistent with exp0006)
-- Recursion for QUALITY/PARAMETER EFFICIENCY: **VALIDATED at scale** (contrary to exp0006's narrow focus)
+- Recursion for SPEED: NOT supported by evidence (local evidence excluded per exp0003; field data shows no speed gains)
+- Recursion for QUALITY/PARAMETER EFFICIENCY: **VALIDATED at scale** by independent field work (Loopie, HRM-Text, TRM, LoopFormer)
 - The 2024 premise was under-specified; the field clarified that recursion trades speed for quality-per-parameter
+- **Local repo context**: exp0003 inspection found all HRM measurements were theater (hardcoded constants, no actual implementation invocation). This removes local speed/quality evidence but does not affect the field validation verdict.
 
 ---
 
@@ -290,18 +295,21 @@ Evidence sources:
 **For exp0002's Use Case (Agentic Reasoning on 12–24GB)**:
 
 1. If speed is paramount (e.g., <50ms latency): AR+EAGLE-3 is better
-2. If reasoning quality on constrained VRAM is paramount: Recursive depth (Loopie-style) is validated
-3. If combining both: Hybrid (recursive AR backbone + diffusion for refinement), not pure recursive-diffusion
+2. If reasoning quality on constrained VRAM is paramount: Recursive depth (Loopie-style, field-validated)
+3. If combining both: Hybrid (recursive AR backbone + optional diffusion for specific tasks), not pure recursive-diffusion
 
 **Routing Recommendation**:
-- **Do NOT deprioritize exp0002 entirely**; the recursion component is field-validated
-- **Revise the architecture**: Drop the "recursive-diffusion" frame (diffusion's advantages eroded); keep "recursive depth for quality-per-parameter"
+- **Do NOT deprioritize recursion** — field validation (Loopie, HRM-Text, LoopFormer) is credible
+- **Deprioritize recursive-*diffusion* framing** — diffusion's speed advantage is eroded; local HRM evidence corrupted (exp0003)
+- **Revise to**: Recursive-AR approaches with quality-per-parameter focus
 - **Consider alternatives**:
-  - exp0012a: Loopie-style recursive Transformer (no diffusion) on agentic data
-  - exp0012b: AR fine-tuning with speculative decoding (simpler, proven)
+  - exp0012a: Loopie-style recursive Transformer (no diffusion) on agentic data ← field-backed
+  - exp0012b: AR fine-tuning with EAGLE-3 speculative decoding (simpler, proven)
   - exp0010: Bespoke diffusion (without recursion) for specific high-speed use cases
 
-**The honest finding**: Recursion works; diffusion's speed advantage is obsolete; combine selectively, not as co-dependent assumptions.
+**Critical context from exp0003**: All local HRM measurements (3.67×, 2.0×, 0.82× speedups) were theater — hardcoded step counts and implementations never invoked. This removes local speed evidence but strengthens the field-validation reading: Loopie and HRM-Text succeed independently of our failed attempts. Recursion works for quality-per-parameter; our inability to demonstrate speed advantage is not field-refuting evidence.
+
+**The honest finding**: Recursion for quality-per-parameter is field-validated. Speed advantage is not. Diffusion's speed is also not uniquely advantageous in 2026. Combine selectively.
 
 ---
 
