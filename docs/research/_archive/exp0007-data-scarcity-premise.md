@@ -1,15 +1,16 @@
 ---
 title: The 2024 agentic data-scarcity assumption no longer holds in 2026
-status: conclude
+status: expanded
 kind: hypothesis
 source: exp0001 ideate
 started: 2026-07-31
 completed: 2026-08-01T17:11:29Z
-verdict: PASSED
+verdict: passed
 score: 0.95
 worktree:
 run_status: completed
 confidence: high
+archived: 2026-08-01T17:11:29Z
 ---
 
 **Concept:** exp0001 — A trustworthy, fast core agentic LLM on local hardware
