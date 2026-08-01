@@ -116,9 +116,9 @@ Evidence sources:
 
 ---
 
-## Research Notes (In Progress)
+## Research Notes (working notes — superseded by Synthesis below)
 
-*Research task launched 2026-08-01; results to be integrated below.*
+*Research task completed 2026-08-01; full synthesis integrated.*
 
 ### Diffusion LM Evidence (2025–2026)
 
@@ -164,17 +164,17 @@ Evidence sources:
 - Sources: [DSpark](https://arxiv.org/pdf/2607.05147), [TreeFlash](https://arxiv.org/pdf/2606.03819), [ASPD](https://arxiv.org/pdf/2508.08895), [AdaDecode](https://arxiv.org/pdf/2506.03700)
 
 #### Self-Correction and Iterative Refinement
-- [Research synthesis pending]
+See Synthesis §Premise 2 below.
 
 ---
 
 ### HRM Follow-up Work (Looped Transformers, Tiny-Recursion)
 
 #### Field Follow-ups to HRM
-- [Research synthesis pending]
+See Synthesis §Premise 3 below.
 
 #### Test-Time Compute Scaling
-- [Research synthesis pending]
+See Synthesis §Premise 3 below.
 
 ---
 
