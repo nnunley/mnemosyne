@@ -1,6 +1,6 @@
 ---
 title: Recursive-depth diffusion LM as the agentic core candidate
-status: concept
+status: ideate
 kind: concept
 source: commission seed
 started: 2026-07-30
