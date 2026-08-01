@@ -1,6 +1,6 @@
 ---
 title: Adjudicate the HRM contradiction (Dec-2024 tabling vs Jul-2025 3.67x)
-status: pilot
+status: conclude
 kind: hypothesis
 source: backfill
 started: 2026-07-30
