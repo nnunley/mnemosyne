@@ -1,11 +1,11 @@
 ---
 title: Graph representations and GNNs in the agentic core
-status: ideate
+status: expanded
 kind: concept
 source: commission seed
 started: 2026-07-30
-completed:
-verdict:
+completed: 2026-08-01T17:12:13Z
+verdict: PASSED
 score: 0.5
 worktree:
 ---
