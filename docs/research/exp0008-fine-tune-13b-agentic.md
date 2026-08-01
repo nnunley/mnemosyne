@@ -1,6 +1,6 @@
 ---
 title: Fine-tune a quantized 13B LLM on agentic trajectories
-status: hypothesis
+status: propose
 kind: hypothesis
 source: exp0001 ideate
 started: 2026-07-31

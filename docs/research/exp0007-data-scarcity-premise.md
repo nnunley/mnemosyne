@@ -1,6 +1,6 @@
 ---
 title: The 2024 agentic data-scarcity assumption no longer holds in 2026
-status: hypothesis
+status: conclude
 kind: hypothesis
 source: exp0001 ideate
 started: 2026-07-31
