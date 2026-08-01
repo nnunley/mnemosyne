@@ -1,11 +1,11 @@
 ---
 title: Adjudicate the HRM contradiction (Dec-2024 tabling vs Jul-2025 3.67x)
-status: conclude
+status: expanded
 kind: hypothesis
 source: backfill
 started: 2026-07-30
 completed: 2026-08-01T17:07:19Z
-verdict: REJECTED
+verdict: rejected
 score:
 worktree:
 run_status: completed
@@ -18,6 +18,7 @@ unresolved_run_ids:
 backfilled_entities:
     - exp0005-hrm-phase2-initial-pwa-integration.md
     - exp0006-hrm-phase3-comprehensive-evaluation.md
+archived: 2026-08-01T17:07:19Z
 ---
 
 ## Hypothesis
