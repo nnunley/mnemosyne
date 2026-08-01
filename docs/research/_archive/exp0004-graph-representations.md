@@ -5,9 +5,10 @@ kind: concept
 source: commission seed
 started: 2026-07-30
 completed: 2026-08-01T17:12:13Z
-verdict: PASSED
+verdict: passed
 score: 0.5
 worktree:
+archived: 2026-08-01T17:12:13Z
 ---
 
 A candidate direction under exp0001: structured reasoning via graphs rather
