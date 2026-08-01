@@ -1,11 +1,11 @@
 ---
 title: Recursive-depth diffusion LM as the agentic core candidate
-status: conclude
+status: expanded
 kind: concept
 source: commission seed
 started: 2026-07-30
 completed: 2026-08-01
-verdict: REVISED — Recursion validated; diffusion advantage eroded
+verdict: REJECTED
 score: 0.6
 worktree:
 ---
