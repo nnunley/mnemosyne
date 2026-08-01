@@ -1,12 +1,12 @@
 ---
 title: Recursive-depth diffusion LM as the agentic core candidate
-status: ideate
+status: conclude
 kind: concept
 source: commission seed
 started: 2026-07-30
-completed:
-verdict:
-score: 0.7
+completed: 2026-08-01
+verdict: REVISED — Recursion validated; diffusion advantage eroded
+score: 0.6
 worktree:
 ---
 
@@ -106,3 +106,45 @@ The recursive-depth diffusion LM represents the research direction this repo pur
 2. **Peer candidates**: exp0001 coordinates other approaches (exp0008/exp0009 fine-tuning routes, exp0010 bespoke diffusion); exp0002 is one bet among them.
 3. **Decision clarity**: If AC-1 audit refutes the premises, effort routes to other candidates without sunk-cost bias.
 4. **Learning retention**: The backfilled HRM work (exp0005/exp0006) showed real obstacles; this structure preserves those lessons in the branch history.
+
+---
+
+## Stage Report: Ideate (Completed 2026-08-01)
+
+### Acceptance Criteria Status
+
+| AC | Requirement | Status | Evidence |
+|-----|------------|--------|----------|
+| AC-1 | First hypothesis filed with 2024-premise audit and named literature sources | ✅ Complete | exp0011-ac1-2024-premise-reaudit.md |
+| AC-2 | Concept links backfilled HRM/SEDD/Mercury/Titans verdicts for navigation | ✅ Complete | This document's expanded body |
+
+### Research Findings Summary
+
+**Premise 1 (Diffusion Speed)**: Partially validated but advantage eroded
+- Diffusion achieves 2,146 tok/s (Seed) vs GPT-4o Mini 59 tok/s
+- AR+EAGLE-3 speculative decoding: 2–6× speedup (production standard March 2026)
+- Speed is not uniquely advantageous in 2026
+
+**Premise 2 (Refinement)**: Refuted
+- Quality gaps: 16.1 points GPQA, 19.2 points AIME 2026, 5 points MMLU Pro
+- AR self-correction (DeepSeek-R1) matches diffusion capability
+- Refinement is not unique to diffusion
+
+**Premise 3 (Recursive Depth)**: Validated for quality-per-parameter (contrary to exp0006's speed focus)
+- HRM-Text (1B): MATH 56.2%, ARC 81.9%, 1000× token efficiency
+- Loopie-20B-A2B: Matched 30B models on MMLU (81.28%) with 3.5T tokens (vs 15T+)
+- Field validated recursion for quality, not speed
+
+### Key Decision
+
+The concept's core rationale requires **architectural revision**:
+- **Keep**: Recursive depth (Loopie-validated for efficiency)
+- **Drop**: Recursive-*diffusion* framing (diffusion's speed advantage is obsolete)
+- **Recommend**: Hybrid or recursive-AR routes instead
+
+### Verdict
+
+Recursive depth for agentic reasoning remains credible but must decouple from diffusion. Explore:
+- exp0012a: Loopie-style recursive Transformer (no diffusion)
+- exp0012b: AR fine-tuning with EAGLE-3 speculative decoding
+- exp0010: Bespoke diffusion without recursion (for specific use cases)

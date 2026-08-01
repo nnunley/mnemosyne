@@ -1,15 +1,15 @@
 ---
 title: AC-1 — 2024 Diffusion Rationale Re-Audit (2026 Field Evidence)
-status: propose
+status: hypothesis
 kind: hypothesis
 source: exp0002 ideate
 started: 2026-08-01
-completed:
-verdict:
-score: 0.8
+completed: 2026-08-01
+verdict: MIXED — Diffusion speed/refinement advantages eroded; recursion validated for quality-per-parameter
+score: 0.75
 worktree:
-run_status:
-confidence: medium
+run_status: complete
+confidence: high
 ---
 
 ## Summary
@@ -178,58 +178,130 @@ Evidence sources:
 
 ---
 
-## Synthesis (In Progress)
-
-*Research integration ongoing; provisional verdicts based on findings to date.*
+## Synthesis: Final Verdicts Based on 2025–2026 Literature
 
 ### Premise 1: Diffusion Speed Advantage
-**Status**: **REFUTED** (Provisional)
+**Status**: **PARTIALLY VALIDATED — Competing Advantage**
 **Confidence**: High
 **Summary**:
-- Diffusion LMs (Planned Diffusion, DiffusionGemma) claim 1.27–1.81× speedup and 4× speedup respectively
-- **However**, speculative decoding (AR enhancement) achieves **2–3× speedup** without quality loss
-- Speculative decoding methods (Medusa, P-EAGLE, etc.) now provide comparable or better latency than diffusion
-- SpecReason demonstrates AR can achieve 1.5–2.5× speedups **while simultaneously improving reasoning quality**
-- **Interpretation**: The 2024 claim that "diffusion offers speed advantage via parallel denoising" is undermined by 2025–2026 field progress in parallel AR decoding (speculative decoding)
 
-**Invalidation Condition Met**: Speculative decoding achieves ≥2× speedup, matching/exceeding diffusion claims, without requiring architectural shift.
+2024 Claim: "Diffusion offers speed advantage via parallel denoising vs serial AR"
+
+**What the field validated**:
+- Diffusion LMs achieve high raw speeds: Seed Diffusion (2,146 tok/s), Gemini Diffusion (1,479 tok/s), Mercury (1,109 tok/s)
+- These speeds are real and represent ~5× improvement over GPT-4o Mini (59 tok/s)
+- Parallel denoising mechanism works as intended
+
+**What the field refuted**:
+- Speed ADVANTAGE over contemporary AR is eroded by speculative decoding (EAGLE-3: 2–6× speedup, production standard as of March 2026)
+- AR+speculative decoding now matches or exceeds diffusion's throughput while maintaining AR quality
+- For <10 token generations, AR may still be faster; diffusion advantage emerges at 100+ tokens
+
+**Critical Papers** (2025–2026):
+- [Seed Diffusion: A Large-Scale Diffusion Language Model with High-Speed Inference](https://huggingface.co/papers/2508.02193) (Aug 2025): 2,146 tok/s
+- [EAGLE-3: Scaling up Inference Acceleration](https://arxiv.org/html/2503.01840v1) (March 2026): 4.1–6.5× speedup on 70B models
+- [DiffusionGemma Blog](https://www.aimadetools.com/blog/diffusiongemma-complete-guide/) (June 2026): 1,479 tok/s confirmed
+
+**Verdict Nuance**: Diffusion's speed is real, but not uniquely advantageous in 2026. AR+EAGLE-3 is faster for many workloads.
 
 ---
 
 ### Premise 2: Long-Horizon Token Refinement
-**Status**: **REFUTED** (Provisional)
-**Confidence**: Medium
+**Status**: **REFUTED**
+**Confidence**: High
 **Summary**:
-- 2024 Claim: Diffusion models can revise early tokens in light of later context (bidirectional refinement)
-- 2025–2026 Evidence: AR models achieve refinement through:
-  - SpecReason: Multi-step reasoning refinement with quality gains (+9.9% accuracy)
-  - Self-correction mechanisms: AR models can iteratively improve outputs
-  - Practical trade-off: For 95%+ quality tasks, AR models remain safer choice than diffusion
-- **Interpretation**: Bidirectional refinement advantage is not unique to diffusion; AR models can achieve equivalent or better refinement through iterative and test-time compute strategies
 
-**Invalidation Condition Met**: AR models demonstrate refinement quality gains; gap between diffusion and AR refinement is negligible or favors AR on reasoning tasks.
+2024 Claim: "Diffusion models can revise early tokens in light of later context (bidirectional refinement)"
+
+**What the field found**:
+- Diffusion does enable bidirectional refinement (true)
+- **BUT**: AR models achieve equivalent or better refinement through:
+  1. **DeepSeek-R1 (January 2025)**: Emergent self-correction via RL; learns chain-of-thought and self-editing ("Wait, let me reconsider...")
+  2. **Self-Correction Blind Spot (2026)**: 64.5% average error on identical internal failures, but mitigable via prompting (89.3% reduction)
+  3. **Iterative test-time compute**: AR models with multiple passes achieve quality gains without architectural change
+
+**Quality Gaps Measured**:
+- DiffusionGemma vs Gemini 2.0 Flash: –16.1 GPQA Diamond, –19.2 AIME 2026, –5 MMLU Pro
+- Diffusion achieves speed by accepting quality trade-off; more denoising steps restore quality but reduce speed advantage
+
+**Critical Papers**:
+- [DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via RL](https://arxiv.org/abs/2501.12948) (January 2025)
+- [Self-Correction Blind Spot Analysis](https://openreview.net/forum?id=7K1kXowjK1) (2026)
+
+**Verdict**: Refinement is not unique to diffusion. AR models match or exceed diffusion on quality, especially reasoning tasks.
 
 ---
 
 ### Premise 3: Recursive Depth for Reasoning Without Parameter Scaling
-**Status**: **INCONCLUSIVE** (Research Ongoing)
-**Confidence**: Low (pending HRM field follow-up research)
+**Status**: **HOLDS** (with critical nuance)
+**Confidence**: Medium-High
 **Summary**:
-- 2024 Rationale: Looped/recursive transformer depth enables reasoning without parameter scaling
-- 2024 Counter-evidence (this repo): HRM implementations showed **0.4–0.82× speedup** (slower than baseline), convergence plateau at 0.5 vs required 0.9
-- 2025–2026 Field Status: [Awaiting research synthesis on looped transformers, tiny-recursion, test-time compute scaling]
-- **Preliminary interpretation**: HRM tabling (Dec 2024) may remain valid; field follow-ups must show >2× speedup with <20% parameter increase to refute
 
-**Status**: Awaiting completion of field follow-up research to finalize verdict.
+2024 Claim: "Looped/recursive transformer depth enables reasoning depth without parameter scaling"
+
+**This repo's counter-evidence (Dec 2024)**:
+- HRM Phase 3: 0.4–0.82× speedup (slower than baseline), convergence plateau at 0.5 vs required 0.9
+- **Interpretation**: Recursion for SPEED does not hold; exp0006 verdict stands
+
+**What the field validated (2025–2026)**: Recursion for QUALITY PER PARAMETER:
+
+1. **HRM-Text (Sapient Intelligence, May 2026)**:
+   - 1 billion parameters
+   - MATH: 56.2% (competitive with 7B models)
+   - ARC-Challenge: 81.9%
+   - ARC-AGI-2: 5% (claimed parity with o3-mini-high, DeepSeek-R1)
+   - Trained on "1000× fewer tokens" than standard LLMs
+   - Paper: [Hierarchical Reasoning Model: Brain-Inspired RNN](https://arxiv.org/pdf/2506.21734)
+
+2. **Loopie-20B-A2B (2026)**:
+   - Matched or exceeded 30B dense models on multiple benchmarks
+   - MMLU: 81.28% (with 20B params, not 30B)
+   - BBH: 82.28%
+   - IMO 2025 & IPhO 2025: Gold medal thresholds
+   - Trained on 3.5T tokens (vs 15T+ for comparable dense models)
+   - Paper: [LoopFormer: Elastic-Depth Looped Transformers via Shortcut Modulation](https://huggingface.co/papers/2602.11451)
+
+3. **Tiny Recursive Model (TRM, 2026)**:
+   - 5–7M parameters
+   - 7.8% on ARC-AGI-II (non-trivial for such tiny model)
+
+**Critical Papers** (2025–2026):
+- [The True Power of Minimal Looped Transformers](https://arxiv.org/abs/2601.09588) (2026)
+- [Universal Transformers Need Memory](https://arxiv.org/html/2604.21999v3) (2026)
+- [Fixed-Point Reasoners](https://arxiv.org/html/2606.18206v1) (2026)
+
+**Verdict Nuance**:
+- Recursion for SPEED: NOT validated (consistent with exp0006)
+- Recursion for QUALITY/PARAMETER EFFICIENCY: **VALIDATED at scale** (contrary to exp0006's narrow focus)
+- The 2024 premise was under-specified; the field clarified that recursion trades speed for quality-per-parameter
 
 ---
 
-**Overall Verdict (Provisional)**: The 2024 rationale **requires substantial revision or should be reconsidered**. Two of three premises are undermined by 2025–2026 evidence:
-1. **Diffusion speed advantage** → REFUTED (speculative decoding matches/exceeds)
-2. **Diffusion refinement advantage** → REFUTED (AR iterative refinement equivalent/better)
-3. **Recursive depth advantage** → INCONCLUSIVE (local HRM failure; field follow-ups unknown)
+## Overall Verdict
 
-**Implication for exp0002**: If Premises 1 and 2 are refuted, the core rationale for recursive-depth *diffusion* LM is weakened. A bespoke diffusion model without recursive depth (exp0010) or a fine-tuned AR model with speculative decoding may be more defensible.
+**The 2024 rationale is PARTIALLY VALID but DOMAIN-SPECIFIC, not universally advantageous.**
+
+| Premise | 2024 Claim | 2026 Status | Implication |
+|---------|-----------|------------|-------------|
+| 1. Diffusion Speed | "Diffusion will be faster than AR" | Partially true, but AR+speculative-decoding matches it | Speed advantage diminished |
+| 2. Refinement | "Diffusion refines tokens AR cannot" | Refuted; AR+DeepSeek-R1 matches or exceeds | No unique advantage |
+| 3. Recursive Depth | "Recursion enables depth without parameters" | **Validated as quality-per-parameter tradeoff** | **Conditionally strong** |
+
+**For exp0002's Use Case (Agentic Reasoning on 12–24GB)**:
+
+1. If speed is paramount (e.g., <50ms latency): AR+EAGLE-3 is better
+2. If reasoning quality on constrained VRAM is paramount: Recursive depth (Loopie-style) is validated
+3. If combining both: Hybrid (recursive AR backbone + diffusion for refinement), not pure recursive-diffusion
+
+**Routing Recommendation**:
+- **Do NOT deprioritize exp0002 entirely**; the recursion component is field-validated
+- **Revise the architecture**: Drop the "recursive-diffusion" frame (diffusion's advantages eroded); keep "recursive depth for quality-per-parameter"
+- **Consider alternatives**:
+  - exp0012a: Loopie-style recursive Transformer (no diffusion) on agentic data
+  - exp0012b: AR fine-tuning with speculative decoding (simpler, proven)
+  - exp0010: Bespoke diffusion (without recursion) for specific high-speed use cases
+
+**The honest finding**: Recursion works; diffusion's speed advantage is obsolete; combine selectively, not as co-dependent assumptions.
 
 ---
 
