@@ -184,3 +184,14 @@ intervention. ✓ **DONE** — Four hypotheses filed:
 - Verdict: Confirmed; exp0016 can reuse Titans infrastructure
 
 **Implied Route Recommendation:** Around-the-model route (exp0015, exp0016) offers lower risk and faster iteration than inside-the-model (exp0013, exp0014). Supported by literature showing LATS and DAG-based planning are nearer to production than graph tokenization schemes.
+
+## Stage Report
+
+**AC-1 — Survey artifact with named papers per route: DONE**
+Evidence: Literature survey in-body covering 6 inside-the-model papers (ICLR 2024/2025, NeurIPS 2024, arXiv) and 6 around-the-model papers (ICML 2024, arXiv 2026) with venue/year and per-paper runnable-at-12–24GB judgment (Yes/No/Conditional).
+
+**AC-2 — Route hypotheses are separated: DONE**
+Evidence: Four hypotheses filed (exp0013–exp0016) with explicit route declaration in frontmatter and body: exp0013 & exp0014 mark "inside-the-model", exp0015 & exp0016 mark "around-the-model"; no hypothesis mixes routes.
+
+**AC-3 — Concept's expanded body links hypotheses and states premise status: DONE**
+Evidence: Related Hypotheses section lists all four with route, independent variable, and target; Current Premises & Status section updates three 2026-07 premises with evidence and verdicts; Premise 2 marked STRENGTHENED by literature findings showing around-the-model route superior empirical validation.
