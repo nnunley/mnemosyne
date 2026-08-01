@@ -5,9 +5,10 @@ kind: concept
 source: commission seed
 started: 2026-07-30
 completed: 2026-08-01
-verdict: REJECTED
+verdict: rejected
 score: 0.6
 worktree:
+archived: 2026-08-01T17:07:26Z
 ---
 
 The direction this repo has actually been pursuing since 2024, now filed
