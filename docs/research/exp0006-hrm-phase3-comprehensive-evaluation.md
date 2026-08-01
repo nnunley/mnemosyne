@@ -5,51 +5,51 @@ kind: hypothesis
 source: backfill
 started: 2024-12-10
 completed: 2024-12-25
-verdict: unsuitable_recommend_tabling
+verdict: INCONCLUSIVE
 score: 0.3
 worktree:
 run_status: completed
-confidence: 0.85
+confidence: low
 superseded_by:
 configs:
-  - models/hrm_with_act_supervision.py
-  - models/hrm_true_implementation.py
-  - scripts/validate_hrm_paper.py
+    - models/hrm_with_act_supervision.py
+    - models/hrm_true_implementation.py
+    - scripts/validate_hrm_paper.py
 metrics:
-  - name: comprehensive_speedup_vs_baseline
-    value: 0.82
-    unit: ratio
-    comparison: standard_pwa
-    source: docs/research/HRM_IMPLEMENTATION_FINDINGS.md:22
-    kind: reported
-  - name: true_hrm_speedup
-    value: 0.4
-    unit: ratio
-    baseline: 0.0035s
-    achieved: 0.101s
-    source: docs/research/HRM_IMPLEMENTATION_FINDINGS.md:49
-    kind: reported
-  - name: true_hrm_progress_toward_100x
-    value: 0.4
-    unit: percent
-    source: docs/research/HRM_IMPLEMENTATION_FINDINGS.md:50
-    kind: reported
-  - name: avg_steps_true_hrm
-    value: 15
-    unit: iterations
-    source: docs/research/HRM_IMPLEMENTATION_FINDINGS.md:47
-    kind: reported
-  - name: convergence_score_plateau
-    value: 0.5
-    unit: score
-    threshold: 0.9
-    source: docs/research/HRM_IMPLEMENTATION_FINDINGS.md:55
-    kind: reported
-  - name: model_parameters
-    value: 3.6
-    unit: millions
-    source: docs/research/HRM_IMPLEMENTATION_FINDINGS.md:46
-    kind: reported
+    - name: comprehensive_speedup_vs_baseline
+      value: 0.82
+      unit: ratio
+      comparison: standard_pwa
+      source: docs/research/HRM_IMPLEMENTATION_FINDINGS.md:22
+      kind: reported
+    - name: true_hrm_speedup
+      value: 0.4
+      unit: ratio
+      baseline: 0.0035s
+      achieved: 0.101s
+      source: docs/research/HRM_IMPLEMENTATION_FINDINGS.md:49
+      kind: reported
+    - name: true_hrm_progress_toward_100x
+      value: 0.4
+      unit: percent
+      source: docs/research/HRM_IMPLEMENTATION_FINDINGS.md:50
+      kind: reported
+    - name: avg_steps_true_hrm
+      value: 15
+      unit: iterations
+      source: docs/research/HRM_IMPLEMENTATION_FINDINGS.md:47
+      kind: reported
+    - name: convergence_score_plateau
+      value: 0.5
+      unit: score
+      threshold: 0.9
+      source: docs/research/HRM_IMPLEMENTATION_FINDINGS.md:55
+      kind: reported
+    - name: model_parameters
+      value: 3.6
+      unit: millions
+      source: docs/research/HRM_IMPLEMENTATION_FINDINGS.md:46
+      kind: reported
 unresolved_run_ids: []
 ---
 

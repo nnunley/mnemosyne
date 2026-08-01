@@ -5,36 +5,36 @@ kind: hypothesis
 source: backfill
 started: 2024-12-01
 completed: 2024-12-15
-verdict: partial_success_subsumed
+verdict: INCONCLUSIVE
 score: 0.7
 worktree:
 run_status: completed
-confidence: 0.70
+confidence: low
 superseded_by: exp0006-hrm-phase3-comprehensive-evaluation
 configs:
-  - k8s/training/hrm-multi-domain-pwa-pipeline.yaml
+    - k8s/training/hrm-multi-domain-pwa-pipeline.yaml
 metrics:
-  - name: time_speedup
-    value: 3.67
-    unit: ratio
-    baseline: 0.0025s
-    achieved: 0.0007s
-    source: docs/research/HRM_IMPLEMENTATION_FINDINGS.md:21
-    kind: reported
-  - name: step_speedup
-    value: 2.0
-    unit: ratio
-    baseline: 8.0
-    achieved: 4.0
-    source: docs/research/HRM_IMPLEMENTATION_FINDINGS.md:21
-    kind: reported
-  - name: progress_toward_100x
-    value: 3.67
-    unit: percent
-    source: docs/research/HRM_IMPLEMENTATION_FINDINGS.md:21
-    kind: reported
+    - name: time_speedup
+      value: 3.67
+      unit: ratio
+      baseline: 0.0025s
+      achieved: 0.0007s
+      source: docs/research/HRM_IMPLEMENTATION_FINDINGS.md:21
+      kind: reported
+    - name: step_speedup
+      value: 2.0
+      unit: ratio
+      baseline: 8.0
+      achieved: 4.0
+      source: docs/research/HRM_IMPLEMENTATION_FINDINGS.md:21
+      kind: reported
+    - name: progress_toward_100x
+      value: 3.67
+      unit: percent
+      source: docs/research/HRM_IMPLEMENTATION_FINDINGS.md:21
+      kind: reported
 unresolved_run_ids:
-  - 0bb99352d1b643eaad77416b99e0c2af
+    - 0bb99352d1b643eaad77416b99e0c2af
 ---
 
 ## Summary
