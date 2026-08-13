@@ -1,0 +1,72 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: true-hrm-test-direct
+  namespace: ray-cluster
+  labels:
+    app: true-hrm-test
+    phase: "performance-validation"
+spec:
+  template:
+    spec:
+      runtimeClassName: nvidia
+      nodeSelector:
+        kubernetes.io/hostname: ndn-master
+      containers:
+      - name: true-hrm-tester
+        image: rayproject/ray:2.47.1-py311-gpu
+        resources:
+          requests:
+            nvidia.com/gpu: 1
+            cpu: "2"
+            memory: "16Gi"
+          limits:
+            nvidia.com/gpu: 1
+            cpu: "4"
+            memory: "24Gi"
+        env:
+        - name: CUDA_VISIBLE_DEVICES
+          value: "0"
+        - name: NVIDIA_VISIBLE_DEVICES
+          value: all
+        - name: NVIDIA_DRIVER_CAPABILITIES
+          value: compute,utility
+        - name: MLFLOW_TRACKING_URI
+          value: "http://10.43.67.135:5000"
+        - name: PYTHONPATH
+          value: "/workspace"
+        volumeMounts:
+        - mountPath: /fast
+          name: fast-cache
+        - mountPath: /workspace
+          name: workspace
+        command: ["/bin/bash", "-c"]
+        args: 
+        - |
+          set -e
+          echo "🚀 True HRM Direct Test"
+          
+          # Install dependencies
+          pip install --no-cache-dir torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
+          pip install --no-cache-dir mlflow numpy
+          
+          # GPU check
+          python -c "import torch; print(f'CUDA: {torch.cuda.is_available()}')"
+          
+          # Run test
+          cd /workspace
+          python models/hrm_true_implementation.py
+          
+          echo "✅ Test completed!"
+          
+      volumes:
+      - name: fast-cache
+        hostPath:
+          path: /fast
+          type: Directory
+      - name: workspace
+        hostPath:
+          path: /home/user/development/diffusion_model
+          type: Directory
+      restartPolicy: Never
+  backoffLimit: 1

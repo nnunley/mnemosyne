@@ -1,0 +1,98 @@
+{
+  "success_rate": 0.0,
+  "average_quality": 0,
+  "average_reasoning": 0,
+  "domain_results": {
+    "arithmetic": [],
+    "word_problem": [],
+    "algebra": [],
+    "geometry": [],
+    "cross_domain": []
+  },
+  "detailed_results": [
+    {
+      "prompt": "What is 15 + 27?",
+      "description": "Arithmetic: Addition",
+      "success": false,
+      "error": "HTTPConnectionPool(host='<gpu-host>', port=30333): Max retries exceeded with url: /generate (Caused by NewConnectionError('<urllib3.connection.HTTPConnection object at 0x105080ed0>: Failed to establish a new connection: [Errno 61] Connection refused'))"
+    },
+    {
+      "prompt": "Calculate 84 - 39",
+      "description": "Arithmetic: Subtraction",
+      "success": false,
+      "error": "HTTPConnectionPool(host='<gpu-host>', port=30333): Max retries exceeded with url: /generate (Caused by NewConnectionError('<urllib3.connection.HTTPConnection object at 0x10555c910>: Failed to establish a new connection: [Errno 61] Connection refused'))"
+    },
+    {
+      "prompt": "What is 8 \u00d7 7?",
+      "description": "Arithmetic: Multiplication",
+      "success": false,
+      "error": "HTTPConnectionPool(host='<gpu-host>', port=30333): Max retries exceeded with url: /generate (Caused by NewConnectionError('<urllib3.connection.HTTPConnection object at 0x10555ec10>: Failed to establish a new connection: [Errno 61] Connection refused'))"
+    },
+    {
+      "prompt": "What is 96 \u00f7 12?",
+      "description": "Arithmetic: Division",
+      "success": false,
+      "error": "HTTPConnectionPool(host='<gpu-host>', port=30333): Max retries exceeded with url: /generate (Caused by NewConnectionError('<urllib3.connection.HTTPConnection object at 0x105570f90>: Failed to establish a new connection: [Errno 61] Connection refused'))"
+    },
+    {
+      "prompt": "A train leaves City A at 60 mph and another leaves City B at 40 mph. They are 200 miles apart. When do they meet?",
+      "description": "Word Problem: Train Meeting",
+      "success": false,
+      "error": "HTTPConnectionPool(host='<gpu-host>', port=30333): Max retries exceeded with url: /generate (Caused by NewConnectionError('<urllib3.connection.HTTPConnection object at 0x105573290>: Failed to establish a new connection: [Errno 61] Connection refused'))"
+    },
+    {
+      "prompt": "Sarah has 24 apples and gives away 9. How many does she have left?",
+      "description": "Word Problem: Subtraction Story",
+      "success": false,
+      "error": "HTTPConnectionPool(host='<gpu-host>', port=30333): Max retries exceeded with url: /generate (Caused by NewConnectionError('<urllib3.connection.HTTPConnection object at 0x105573410>: Failed to establish a new connection: [Errno 61] Connection refused'))"
+    },
+    {
+      "prompt": "A car travels 180 miles in 4 hours. What is its speed?",
+      "description": "Word Problem: Speed Calculation",
+      "success": false,
+      "error": "HTTPConnectionPool(host='<gpu-host>', port=30333): Max retries exceeded with url: /generate (Caused by NewConnectionError('<urllib3.connection.HTTPConnection object at 0x105571590>: Failed to establish a new connection: [Errno 61] Connection refused'))"
+    },
+    {
+      "prompt": "Solve for x: 3x + 7 = 19",
+      "description": "Algebra: Linear Equation",
+      "success": false,
+      "error": "HTTPConnectionPool(host='<gpu-host>', port=30333): Max retries exceeded with url: /generate (Caused by NewConnectionError('<urllib3.connection.HTTPConnection object at 0x10555f6d0>: Failed to establish a new connection: [Errno 61] Connection refused'))"
+    },
+    {
+      "prompt": "What is 40% of 150?",
+      "description": "Algebra: Percentage",
+      "success": false,
+      "error": "HTTPConnectionPool(host='<gpu-host>', port=30333): Max retries exceeded with url: /generate (Caused by NewConnectionError('<urllib3.connection.HTTPConnection object at 0x10555cf90>: Failed to establish a new connection: [Errno 61] Connection refused'))"
+    },
+    {
+      "prompt": "Find the area of a rectangle with length 12 and width 8",
+      "description": "Geometry: Rectangle Area",
+      "success": false,
+      "error": "HTTPConnectionPool(host='<gpu-host>', port=30333): Max retries exceeded with url: /generate (Caused by NewConnectionError('<urllib3.connection.HTTPConnection object at 0x105557250>: Failed to establish a new connection: [Errno 61] Connection refused'))"
+    },
+    {
+      "prompt": "Find the area of a triangle with base 10 and height 6",
+      "description": "Geometry: Triangle Area",
+      "success": false,
+      "error": "HTTPConnectionPool(host='<gpu-host>', port=30333): Max retries exceeded with url: /generate (Caused by NewConnectionError('<urllib3.connection.HTTPConnection object at 0x105581850>: Failed to establish a new connection: [Errno 61] Connection refused'))"
+    },
+    {
+      "prompt": "Find the circumference of a circle with radius 5 (use \u03c0 = 3.14)",
+      "description": "Geometry: Circle Circumference",
+      "success": false,
+      "error": "HTTPConnectionPool(host='<gpu-host>', port=30333): Max retries exceeded with url: /generate (Caused by NewConnectionError('<urllib3.connection.HTTPConnection object at 0x105556650>: Failed to establish a new connection: [Errno 61] Connection refused'))"
+    },
+    {
+      "prompt": "If a rectangular garden is 15 feet long and 8 feet wide, and you want to put a fence around it, how much fencing do you need?",
+      "description": "Cross-domain: Geometry + Word Problem",
+      "success": false,
+      "error": "HTTPConnectionPool(host='<gpu-host>', port=30333): Max retries exceeded with url: /generate (Caused by NewConnectionError('<urllib3.connection.HTTPConnection object at 0x10555c450>: Failed to establish a new connection: [Errno 61] Connection refused'))"
+    },
+    {
+      "prompt": "A pizza is cut into 8 equal slices. If you eat 3 slices, what percentage of the pizza did you eat?",
+      "description": "Cross-domain: Arithmetic + Algebra",
+      "success": false,
+      "error": "HTTPConnectionPool(host='<gpu-host>', port=30333): Max retries exceeded with url: /generate (Caused by NewConnectionError('<urllib3.connection.HTTPConnection object at 0x10555e250>: Failed to establish a new connection: [Errno 61] Connection refused'))"
+    }
+  ]
+}

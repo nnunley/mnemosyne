@@ -1,0 +1,383 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pwa-math-pipeline
+  namespace: ray-cluster
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      runtimeClassName: nvidia
+      nodeSelector:
+        kubernetes.io/hostname: ndn-master
+      containers:
+      - name: pwa-trainer
+        image: rayproject/ray:2.47.1-py311-gpu
+        command: ["python", "/app/pwa_pipeline.py"]
+        env:
+          - name: PYTHONUNBUFFERED
+            value: "1"
+          - name: CUDA_VISIBLE_DEVICES
+            value: "0"
+        resources:
+          requests:
+            nvidia.com/gpu: 1
+            cpu: "3"
+            memory: "20Gi"
+          limits:
+            nvidia.com/gpu: 1
+            cpu: "4"
+            memory: "24Gi"
+        volumeMounts:
+        - name: fast-cache
+          mountPath: /fast
+        - name: pwa-pipeline-script
+          mountPath: /app
+      volumes:
+      - name: fast-cache
+        hostPath:
+          path: /fast
+          type: Directory
+      - name: pwa-pipeline-script
+        configMap:
+          name: pwa-pipeline-script
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pwa-pipeline-script
+  namespace: ray-cluster
+data:
+  pwa_pipeline.py: |
+    #!/usr/bin/env python3
+    """
+    Complete PWA Math Training Pipeline
+    """
+    
+    import subprocess
+    import sys
+    import os
+    import json
+    import time
+    
+    # Install dependencies FIRST
+    print("📦 Installing dependencies...")
+    subprocess.check_call([
+        sys.executable, "-m", "pip", "install", "-q",
+        "--cache-dir", "/fast/pip-cache",
+        "torch==2.0.1", "transformers==4.36.0", "mlflow", "accelerate"
+    ])
+    
+    # Now import torch and other dependencies
+    import torch
+    import torch.nn as nn
+    import torch.optim as optim
+    from torch.utils.data import Dataset, DataLoader
+    import mlflow
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    
+    # Create directories
+    os.makedirs("/fast/checkpoints", exist_ok=True)
+    for domain in ["arithmetic", "word_problems", "algebra", "geometry"]:
+        os.makedirs(f"/fast/checkpoints/{domain}", exist_ok=True)
+    
+    # Datasets
+    DATASETS = {
+        "arithmetic": [
+            {"problem": "What is 2 + 2?", "solution": "2 + 2 = 4"},
+            {"problem": "What is 5 + 7?", "solution": "5 + 7 = 12"},
+            {"problem": "Calculate 15 - 8", "solution": "15 - 8 = 7"},
+            {"problem": "What is 6 × 4?", "solution": "6 × 4 = 24"},
+            {"problem": "What is 18 ÷ 3?", "solution": "18 ÷ 3 = 6"},
+            {"problem": "What is 9 + 6?", "solution": "9 + 6 = 15"},
+            {"problem": "Calculate 20 - 12", "solution": "20 - 12 = 8"},
+            {"problem": "What is 7 × 8?", "solution": "7 × 8 = 56"},
+            {"problem": "What is 45 ÷ 9?", "solution": "45 ÷ 9 = 5"},
+            {"problem": "What is 13 + 17?", "solution": "13 + 17 = 30"}
+        ],
+        "word_problems": [
+            {
+                "problem": "A train leaves Rock City at 50 mph heading towards Gnome City. Another train leaves Gnome City at 40 mph heading towards Rock City. The distance between the cities is 360 miles. How long will it take for the trains to meet?",
+                "solution": "Step 1: Combined speed = 50 + 40 = 90 mph. Step 2: Time = 360 ÷ 90 = 4 hours. Answer: 4 hours."
+            },
+            {
+                "problem": "Sarah has 15 apples. She gives away 6 apples. How many apples does she have left?",
+                "solution": "Step 1: Started with 15 apples. Step 2: Gave away 6 apples. Step 3: Remaining = 15 - 6 = 9 apples. Answer: 9 apples."
+            },
+            {
+                "problem": "A car travels 120 miles in 3 hours. What is its average speed?",
+                "solution": "Step 1: Distance = 120 miles, Time = 3 hours. Step 2: Speed = Distance ÷ Time = 120 ÷ 3 = 40 mph. Answer: 40 mph."
+            }
+        ],
+        "algebra": [
+            {
+                "problem": "Solve for x: 2x + 5 = 13",
+                "solution": "Step 1: 2x + 5 = 13. Step 2: 2x = 13 - 5 = 8. Step 3: x = 8 ÷ 2 = 4. Answer: x = 4"
+            },
+            {
+                "problem": "What is 30% of 80?",
+                "solution": "Step 1: 30% = 0.30. Step 2: 0.30 × 80 = 24. Answer: 24"
+            }
+        ],
+        "geometry": [
+            {
+                "problem": "Find the area of a rectangle with length 8 units and width 5 units.",
+                "solution": "Step 1: Area = length × width. Step 2: Area = 8 × 5 = 40 square units. Answer: 40 square units"
+            },
+            {
+                "problem": "Find the area of a triangle with base 10 units and height 6 units.",
+                "solution": "Step 1: Area = (base × height) ÷ 2. Step 2: Area = (10 × 6) ÷ 2 = 30 square units. Answer: 30 square units"
+            }
+        ]
+    }
+    
+    class SmolLMSEDDNeuroSymbolic(nn.Module):
+        def __init__(self):
+            super().__init__()
+            print("🧠 Loading SmolLM base model...")
+            self.smollm = AutoModelForCausalLM.from_pretrained(
+                "HuggingFaceTB/SmolLM2-135M",
+                torch_dtype=torch.float16,
+                device_map="auto",
+                cache_dir="/fast/huggingface"
+            )
+            
+            for param in self.smollm.parameters():
+                param.requires_grad = False
+            
+            self.tokenizer = AutoTokenizer.from_pretrained(
+                "HuggingFaceTB/SmolLM2-135M",
+                cache_dir="/fast/huggingface"
+            )
+            if self.tokenizer.pad_token is None:
+                self.tokenizer.pad_token = self.tokenizer.eos_token
+            
+            self.hidden_size = self.smollm.config.hidden_size
+            self.vocab_size = self.smollm.config.vocab_size
+            self.num_diffusion_steps = 1000
+            
+            # Enhanced diffusion head
+            self.diffusion_head = nn.Sequential(
+                nn.Linear(self.hidden_size, self.hidden_size * 2, dtype=torch.float32),
+                nn.GELU(),
+                nn.LayerNorm(self.hidden_size * 2, dtype=torch.float32),
+                nn.Dropout(0.1),
+                nn.Linear(self.hidden_size * 2, self.hidden_size, dtype=torch.float32),
+                nn.GELU(),
+                nn.Linear(self.hidden_size, self.vocab_size, dtype=torch.float32)
+            )
+            
+            print("✅ Model initialized")
+        
+        def get_embeddings(self, input_ids):
+            with torch.no_grad():
+                embeddings = self.smollm.get_input_embeddings()(input_ids)
+                outputs = self.smollm.model(inputs_embeds=embeddings)
+                return outputs.last_hidden_state.to(torch.float32)
+        
+        def forward(self, input_ids, timesteps, labels=None):
+            hidden_states = self.get_embeddings(input_ids)
+            logits = self.diffusion_head(hidden_states)
+            
+            loss = None
+            if labels is not None:
+                loss = nn.functional.cross_entropy(
+                    logits.view(-1, self.vocab_size),
+                    labels.view(-1),
+                    ignore_index=-100
+                )
+            
+            return {"loss": loss, "logits": logits}
+    
+    class MathDataset(Dataset):
+        def __init__(self, problems, tokenizer, max_length=256):
+            self.tokenizer = tokenizer
+            self.max_length = max_length
+            # Augment dataset
+            self.problems = problems * 20  # 20x repetition for better learning
+        
+        def __len__(self):
+            return len(self.problems)
+        
+        def __getitem__(self, idx):
+            problem_data = self.problems[idx]
+            text = f"Problem: {problem_data['problem']}\n\nSolution: {problem_data['solution']}"
+            
+            tokens = self.tokenizer(
+                text,
+                truncation=True,
+                padding='max_length',
+                max_length=self.max_length,
+                return_tensors='pt'
+            )
+            
+            return {
+                "input_ids": tokens['input_ids'].squeeze(0),
+                "labels": tokens['input_ids'].squeeze(0)
+            }
+    
+    def train_domain(domain, model, device):
+        """Train model on specific domain"""
+        print(f"\n🧮 Training {domain.replace('_', ' ').title()} Domain")
+        print("=" * 50)
+        
+        # Create dataset
+        dataset = MathDataset(DATASETS[domain], model.tokenizer)
+        train_loader = DataLoader(dataset, batch_size=3, shuffle=True)
+        
+        # Optimizer
+        trainable_params = [p for p in model.diffusion_head.parameters()]
+        lr_map = {
+            "arithmetic": 3e-5,
+            "word_problems": 1e-4,
+            "algebra": 2e-5,
+            "geometry": 8e-5
+        }
+        optimizer = optim.AdamW(trainable_params, lr=lr_map.get(domain, 1e-4))
+        
+        # Training
+        epochs = 8  # More epochs for better convergence
+        best_loss = float('inf')
+        
+        for epoch in range(epochs):
+            model.train()
+            total_loss = 0
+            step_count = 0
+            
+            for step, batch in enumerate(train_loader):
+                if step >= 50:  # Limit steps per epoch
+                    break
+                
+                input_ids = batch["input_ids"].to(device)
+                labels = batch["labels"].to(device)
+                timesteps = torch.randint(0, model.num_diffusion_steps, (input_ids.shape[0],), device=device)
+                
+                outputs = model(input_ids, timesteps, labels=labels)
+                loss = outputs["loss"]
+                
+                optimizer.zero_grad()
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(trainable_params, 1.0)
+                optimizer.step()
+                
+                total_loss += loss.item()
+                step_count += 1
+                
+                if step % 15 == 0:
+                    print(f"  Epoch {epoch+1}/{epochs}, Step {step}: Loss = {loss.item():.4f}")
+            
+            avg_loss = total_loss / step_count
+            print(f"  📊 Epoch {epoch + 1} Average Loss: {avg_loss:.4f}")
+            
+            if avg_loss < best_loss:
+                best_loss = avg_loss
+                # Save best checkpoint
+                torch.save(model.diffusion_head.state_dict(), f"/fast/checkpoints/{domain}/specialized_model.pt")
+        
+        print(f"  ✅ {domain.title()} training complete! Best loss: {best_loss:.4f}")
+        return best_loss
+    
+    def progressive_weight_averaging(models, weights):
+        """Perform PWA merging"""
+        print("\n🔄 Performing Progressive Weight Averaging...")
+        
+        first_model = next(iter(models.values()))
+        merged_model = {}
+        
+        for param_name, param_tensor in first_model.items():
+            merged_model[param_name] = torch.zeros_like(param_tensor)
+        
+        for domain, model_state in models.items():
+            weight = weights[domain]
+            print(f"  📊 {domain}: weight = {weight:.3f}")
+            
+            for param_name, param_tensor in model_state.items():
+                merged_model[param_name] += weight * param_tensor
+        
+        return merged_model
+    
+    def main():
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        print(f"🖥️  PWA Math Pipeline on: {device}")
+        
+        # MLflow setup
+        mlflow.set_tracking_uri("http://<gpu-host>:30500")
+        mlflow.set_experiment("PWA-Math-Specialized-Training")
+        
+        with mlflow.start_run():
+            print("\n🚀 Starting PWA Math Training Pipeline")
+            print("=" * 70)
+            
+            # Train each domain
+            domain_losses = {}
+            models = {}
+            
+            for domain in ["arithmetic", "word_problems", "algebra", "geometry"]:
+                # Fresh model for each domain
+                model = SmolLMSEDDNeuroSymbolic().to(device)
+                
+                # Train on domain
+                best_loss = train_domain(domain, model, device)
+                domain_losses[domain] = best_loss
+                
+                # Load trained weights
+                models[domain] = torch.load(f"/fast/checkpoints/{domain}/specialized_model.pt", map_location=device)
+                
+                # Log to MLflow
+                mlflow.log_metric(f"{domain}_best_loss", best_loss)
+                
+                time.sleep(2)  # Brief pause between domains
+            
+            # Calculate PWA weights (inverse of loss)
+            total_performance = sum(1.0 / (loss + 1e-6) for loss in domain_losses.values())
+            weights = {domain: (1.0 / (loss + 1e-6)) / total_performance 
+                      for domain, loss in domain_losses.items()}
+            
+            # Perform PWA
+            merged_model = progressive_weight_averaging(models, weights)
+            
+            # Save merged model
+            merged_path = "/fast/checkpoints/pwa_merged_math_best.pt"
+            torch.save(merged_model, merged_path)
+            
+            print(f"\n💾 PWA Merged Model saved to: {merged_path}")
+            
+            # Create comprehensive summary
+            summary = {
+                "training_complete": True,
+                "domains_trained": list(domain_losses.keys()),
+                "domain_losses": domain_losses,
+                "pwa_weights": weights,
+                "merged_model_path": merged_path,
+                "expected_capabilities": {
+                    "arithmetic": "Precise calculations (2+2=4)",
+                    "word_problems": "Multi-step reasoning (train problems)",
+                    "algebra": "Symbolic manipulation (solve for x)",
+                    "geometry": "Spatial reasoning (area calculations)"
+                },
+                "next_steps": [
+                    "Copy merged model to web deployment",
+                    "Test on comprehensive math problems",
+                    "Evaluate cross-domain performance"
+                ]
+            }
+            
+            with open("/fast/checkpoints/pwa_training_complete.json", 'w') as f:
+                json.dump(summary, f, indent=2)
+            
+            # Log final metrics
+            avg_loss = sum(domain_losses.values()) / len(domain_losses)
+            mlflow.log_metrics({
+                "average_domain_loss": avg_loss,
+                "total_domains_trained": len(domain_losses),
+                "pwa_merge_complete": 1.0
+            })
+            
+            print(f"\n🎉 PWA TRAINING PIPELINE COMPLETE!")
+            print(f"📊 Average Domain Loss: {avg_loss:.4f}")
+            print(f"🔗 PWA Weights: {weights}")
+            print(f"\n✨ Ready to test our PWA-enhanced math model!")
+    
+    if __name__ == "__main__":
+        main()

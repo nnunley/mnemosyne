@@ -1,5 +1,8 @@
 # YAML to Research Results Mapping
 
+> **Provenance note (2026-08).** This repository predates an internal audit programme (see `EXPERIMENTS-LOG.md`). Performance figures quoted in older documents are frequently the *source papers'* numbers, not measurements from this code; three speedup claims were retracted as measurement artifacts (`docs/evidence/hrm-exp0003/`). Treat any number in this file as unverified unless the experiments log or evidence directory backs it.
+
+
 This document maps working YAML configurations to their research outcomes and paper sections.
 
 ## Successful Configurations & Their Results

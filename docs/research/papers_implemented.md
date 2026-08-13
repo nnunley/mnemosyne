@@ -159,9 +159,13 @@ Research Papers → Implementation Modules
 
 ## Novel Contributions of Our Implementation
 
+> **Attribution note.** Numbers quoted in this section belong to the papers cited, not to this
+> implementation. Where this repo has its own measurements, they are in `EXPERIMENTS-LOG.md`, and
+> the audit that retracted three earlier speedup claims is in `docs/evidence/hrm-exp0003/`.
+
 ### 1. **Mercury + SEDD Integration**
 - **Innovation**: First known integration of Mercury's speed with SEDD's quality
-- **Benefit**: Achieves 25-75% perplexity reduction while maintaining 1000+ tokens/sec
+- **Benefit (as reported in the source papers, not measured here)**: SEDD reports 25-75% perplexity reduction; Mercury reports 1000+ tokens/sec. This implementation has not reproduced either number — see EXPERIMENTS-LOG.md.
 - **Implementation**: Complete unified architecture in `src/models/`
 
 ### 2. **Production-Ready Research Implementation**

@@ -1,0 +1,236 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: hrm-pwa-performance-test
+  namespace: ray-cluster
+  labels:
+    app: hrm-pwa-test
+    phase: "performance-comparison"
+spec:
+  template:
+    spec:
+      runtimeClassName: nvidia
+      nodeSelector:
+        kubernetes.io/hostname: ndn-master
+      containers:
+      - name: hrm-pwa-tester
+        image: rayproject/ray:2.47.1-py311-gpu
+        resources:
+          requests:
+            nvidia.com/gpu: 1
+            cpu: "2"
+            memory: "12Gi"
+          limits:
+            nvidia.com/gpu: 1
+            cpu: "4"
+            memory: "16Gi"
+        env:
+        - name: CUDA_VISIBLE_DEVICES
+          value: "0"
+        - name: NVIDIA_VISIBLE_DEVICES
+          value: all
+        - name: NVIDIA_DRIVER_CAPABILITIES
+          value: compute,utility
+        - name: MLFLOW_TRACKING_URI
+          value: "http://10.43.67.135:5000"
+        volumeMounts:
+        - mountPath: /fast
+          name: fast-cache
+        command: ["/bin/bash"]
+        args:
+        - -c
+        - |
+          echo "🚀 HRM+PWA Performance Test"
+          
+          # Install dependencies
+          pip install --no-cache-dir torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
+          pip install --no-cache-dir mlflow numpy
+          
+          # GPU check
+          python -c "import torch; print(f'CUDA: {torch.cuda.is_available()}')"
+          
+          # Create test script
+          cat > test_hrm_pwa.py << 'TESTEOF'
+          import torch
+          import torch.nn as nn
+          import time
+          import json
+          import mlflow
+          import os
+          
+          class TestModel(nn.Module):
+              def __init__(self, model_type="baseline"):
+                  super().__init__()
+                  self.model_type = model_type
+                  hidden_size = 256
+                  self.embedding = nn.Embedding(1000, hidden_size)
+                  
+                  if model_type == "hrm_pwa":
+                      # HRM modules
+                      self.h_module = nn.Sequential(
+                          nn.Linear(hidden_size, 256),
+                          nn.TransformerEncoderLayer(256, 4, 512, batch_first=True),
+                          nn.Linear(256, hidden_size)
+                      )
+                      self.l_module = nn.Sequential(
+                          nn.Linear(hidden_size, 192),
+                          nn.TransformerEncoderLayer(192, 3, 384, batch_first=True),
+                          nn.Linear(192, hidden_size)
+                      )
+                      self.steps_h = 2  # HRM reduced steps
+                      self.steps_l = 2  # HRM reduced steps
+                  else:
+                      # Baseline transformer
+                      self.transformer = nn.Sequential(
+                          nn.TransformerEncoderLayer(hidden_size, 8, hidden_size*2, batch_first=True),
+                          nn.TransformerEncoderLayer(hidden_size, 8, hidden_size*2, batch_first=True),
+                          nn.TransformerEncoderLayer(hidden_size, 8, hidden_size*2, batch_first=True),
+                          nn.TransformerEncoderLayer(hidden_size, 8, hidden_size*2, batch_first=True)
+                      )
+                      self.steps_baseline = 8  # Baseline full steps
+                  
+                  self.output = nn.Linear(hidden_size, 1000)
+              
+              def forward(self, x):
+                  x = self.embedding(x)
+                  
+                  if self.model_type == "hrm_pwa":
+                      h_out = self.h_module(x)
+                      l_out = self.l_module(x)
+                      x = (h_out + l_out) / 2
+                      actual_steps = self.steps_h + self.steps_l
+                  else:
+                      x = self.transformer(x)
+                      actual_steps = self.steps_baseline
+                  
+                  logits = self.output(x)
+                  return logits, actual_steps
+          
+          def run_performance_test():
+              print("🧮 HRM+PWA vs Baseline Performance Test")
+              
+              device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+              
+              # Load PWA weights
+              pwa_weights = {"arithmetic": 0.249, "word_problems": 0.251, "algebra": 0.250, "geometry": 0.250}
+              
+              mlflow.set_experiment('HRM-PWA-Performance-Test')
+              with mlflow.start_run():
+                  mlflow.log_params({
+                      'test_type': 'HRM+PWA vs Baseline',
+                      'device': str(device),
+                      'pwa_weights': json.dumps(pwa_weights)
+                  })
+                  
+                  # Test data
+                  test_input = torch.randint(0, 500, (10, 20), device=device)
+                  
+                  # Test baseline model
+                  print("Testing Baseline Model...")
+                  baseline_model = TestModel("baseline").to(device)
+                  baseline_times = []
+                  baseline_steps = []
+                  
+                  for i in range(50):
+                      start_time = time.time()
+                      with torch.no_grad():
+                          logits, steps = baseline_model(test_input)
+                      end_time = time.time()
+                      
+                      baseline_times.append(end_time - start_time)
+                      baseline_steps.append(steps)
+                  
+                  avg_baseline_time = sum(baseline_times) / len(baseline_times)
+                  avg_baseline_steps = sum(baseline_steps) / len(baseline_steps)
+                  
+                  # Test HRM+PWA model
+                  print("Testing HRM+PWA Model...")
+                  hrm_model = TestModel("hrm_pwa").to(device)
+                  hrm_times = []
+                  hrm_steps = []
+                  
+                  for i in range(50):
+                      start_time = time.time()
+                      with torch.no_grad():
+                          logits, steps = hrm_model(test_input)
+                      end_time = time.time()
+                      
+                      hrm_times.append(end_time - start_time)
+                      hrm_steps.append(steps)
+                  
+                  avg_hrm_time = sum(hrm_times) / len(hrm_times)
+                  avg_hrm_steps = sum(hrm_steps) / len(hrm_steps)
+                  
+                  # Calculate speedups
+                  time_speedup = avg_baseline_time / avg_hrm_time
+                  step_speedup = avg_baseline_steps / avg_hrm_steps
+                  
+                  # Results
+                  print(f"\\nPerformance Results:")
+                  print(f"Baseline - Time: {avg_baseline_time:.4f}s, Steps: {avg_baseline_steps}")
+                  print(f"HRM+PWA  - Time: {avg_hrm_time:.4f}s, Steps: {avg_hrm_steps}")
+                  print(f"Time Speedup: {time_speedup:.2f}x")
+                  print(f"Step Speedup: {step_speedup:.2f}x")
+                  
+                  # PWA Domain Analysis
+                  print(f"\\nPWA Domain Weights:")
+                  for domain, weight in pwa_weights.items():
+                      print(f"  {domain}: {weight:.1%}")
+                  
+                  # Log metrics
+                  mlflow.log_metrics({
+                      'baseline_avg_time': avg_baseline_time,
+                      'hrm_pwa_avg_time': avg_hrm_time,
+                      'baseline_avg_steps': avg_baseline_steps,
+                      'hrm_pwa_avg_steps': avg_hrm_steps,
+                      'time_speedup': time_speedup,
+                      'step_speedup': step_speedup,
+                      'arithmetic_weight': pwa_weights['arithmetic'],
+                      'word_problems_weight': pwa_weights['word_problems'],
+                      'algebra_weight': pwa_weights['algebra'],
+                      'geometry_weight': pwa_weights['geometry']
+                  })
+                  
+                  # Save results
+                  results = {
+                      'test_type': 'HRM+PWA vs Baseline',
+                      'baseline_time': avg_baseline_time,
+                      'hrm_pwa_time': avg_hrm_time,
+                      'time_speedup': time_speedup,
+                      'step_speedup': step_speedup,
+                      'pwa_weights': pwa_weights,
+                      'device': str(device)
+                  }
+                  
+                  os.makedirs('/fast/results', exist_ok=True)
+                  with open('/fast/results/hrm_pwa_performance_test.json', 'w') as f:
+                      json.dump(results, f, indent=2)
+                  
+                  print(f"\\n✅ Performance test completed!")
+                  print(f"📊 Results saved to /fast/results/hrm_pwa_performance_test.json")
+                  
+                  # Validate 100x speedup progress
+                  progress_toward_100x = (step_speedup / 100.0) * 100
+                  print(f"🎯 Progress toward 100x speedup: {progress_toward_100x:.1f}%")
+                  
+                  mlflow.log_metric('progress_toward_100x_speedup', progress_toward_100x)
+                  
+                  return results
+          
+          if __name__ == '__main__':
+              run_performance_test()
+          TESTEOF
+          
+          # Run the test
+          echo "🧪 Running HRM+PWA Performance Test..."
+          python test_hrm_pwa.py
+          
+          echo "✅ HRM+PWA Performance Test completed!"
+          
+      volumes:
+      - name: fast-cache
+        hostPath:
+          path: /fast
+          type: Directory
+      restartPolicy: Never
+  backoffLimit: 1

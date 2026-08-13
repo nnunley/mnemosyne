@@ -1,0 +1,683 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: hrm-multi-domain-pwa-pipeline
+  namespace: ray-cluster
+  labels:
+    app: hrm-pwa-pipeline
+    phase: "phase-1-hrm-pwa"
+    strategy: "multi-domain-specialist-merge"
+spec:
+  template:
+    spec:
+      runtimeClassName: nvidia
+      nodeSelector:
+        kubernetes.io/hostname: ndn-master
+      containers:
+      - name: hrm-pwa-trainer
+        image: rayproject/ray:2.47.1-py311-gpu
+        resources:
+          requests:
+            nvidia.com/gpu: 1
+            cpu: "3"
+            memory: "20Gi"
+          limits:
+            nvidia.com/gpu: 1
+            cpu: "6"
+            memory: "32Gi"
+        env:
+        - name: CUDA_VISIBLE_DEVICES
+          value: "1"  # Use RTX 3090 (24GB) for larger models
+        - name: NVIDIA_VISIBLE_DEVICES
+          value: all
+        - name: NVIDIA_DRIVER_CAPABILITIES
+          value: compute,utility
+        - name: PYTHONPATH
+          value: /workspace
+        - name: MLFLOW_TRACKING_URI
+          value: "http://10.43.67.135:5000"
+        volumeMounts:
+        - mountPath: /workspace
+          name: workspace-volume
+        - mountPath: /fast
+          name: fast-cache
+        command: ["/bin/bash"]
+        args:
+        - -c
+        - |
+          set -e
+          echo "🧠 HRM Multi-Domain PWA Pipeline"
+          echo "🎯 Strategy: Train 4 HRM specialists → PWA merge → Performance test"
+          
+          cd /workspace
+          
+          # Install dependencies
+          echo "📦 Installing dependencies..."
+          pip install --no-cache-dir torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
+          pip install --no-cache-dir transformers datasets accelerate mlflow boto3 numpy scipy
+          
+          # Verify GPU
+          echo "🔍 GPU verification..."
+          python -c "import torch; print(f'CUDA: {torch.cuda.is_available()}, GPU: {torch.cuda.get_device_name() if torch.cuda.is_available() else None}, Memory: {torch.cuda.get_device_properties(0).total_memory / 1e9:.1f}GB')"
+          
+          # Create multi-domain HRM pipeline
+          echo "🔧 Creating Multi-Domain HRM+PWA Pipeline..."
+          cat > hrm_multi_domain_pwa.py << 'EOF'
+          #!/usr/bin/env python3
+          """
+          HRM Multi-Domain PWA Pipeline
+          1. Train 4 specialized HRM models (arithmetic, word problems, algebra, geometry)
+          2. Use PWA to merge them into unified system
+          3. Test performance vs standard PWA
+          """
+          
+          import torch
+          import torch.nn as nn
+          import torch.nn.functional as F
+          import time
+          import json
+          import os
+          from typing import Dict, Any, Tuple, Optional, List
+          from dataclasses import dataclass
+          from transformers import AutoModelForCausalLM, AutoTokenizer
+          import mlflow
+          import torch.optim as optim
+          from torch.utils.data import Dataset, DataLoader
+          import numpy as np
+          
+          @dataclass
+          class HRMConfig:
+              # Optimized for specialized domains
+              h_hidden_size: int = 256
+              h_num_layers: int = 3
+              h_max_steps: int = 6
+              
+              l_hidden_size: int = 192
+              l_num_layers: int = 2
+              l_max_steps: int = 8
+              
+              # Fixed ACT parameters
+              act_threshold: float = 0.8
+              act_penalty: float = 0.1
+              supervision_weight: float = 0.2
+              final_weight: float = 0.8
+          
+          class DomainSpecificDataset:
+              """Domain-specific datasets for specialized HRM training"""
+              
+              def __init__(self, domain: str, size: int = 200):
+                  self.domain = domain
+                  self.examples = []
+                  self._generate_domain_data(size)
+              
+              def _generate_domain_data(self, size: int):
+                  if self.domain == "arithmetic":
+                      self._generate_arithmetic_data(size)
+                  elif self.domain == "word_problems":
+                      self._generate_word_problem_data(size)
+                  elif self.domain == "algebra":
+                      self._generate_algebra_data(size)
+                  elif self.domain == "geometry":
+                      self._generate_geometry_data(size)
+              
+              def _generate_arithmetic_data(self, size: int):
+                  """Pure arithmetic operations - benefits from L-module fast computation"""
+                  for i in range(size):
+                      a, b = torch.randint(1, 100, (2,)).tolist()
+                      ops = ['+', '-', '*']
+                      op = ops[i % 3]
+                      
+                      if op == '+':
+                          result = a + b
+                          problem = f"Calculate {a} + {b}"
+                      elif op == '-':
+                          a, b = max(a, b), min(a, b)  # Avoid negative
+                          result = a - b
+                          problem = f"Calculate {a} - {b}"
+                      else:  # multiplication
+                          a, b = min(a, 20), min(b, 20)  # Keep manageable
+                          result = a * b
+                          problem = f"Calculate {a} × {b}"
+                      
+                      self.examples.append({
+                          'problem': problem,
+                          'solution': f"The answer is {result}.",
+                          'domain': 'arithmetic',
+                          'complexity': 'low'  # Single-step computation
+                      })
+              
+              def _generate_word_problem_data(self, size: int):
+                  """Multi-step word problems - benefits from H-module planning"""
+                  templates = [
+                      # Shopping scenarios
+                      "Sarah buys {quantity} items at ${price} each. With {discount}% discount, what does she pay?",
+                      "Tom has ${start_money}. He buys {items} things costing ${cost} each. How much money does he have left?",
+                      
+                      # Time/distance scenarios  
+                      "A car travels {distance} miles in {time} hours. What is its average speed?",
+                      "If you walk {speed} mph for {time} hours, how many miles do you travel?",
+                      
+                      # Sharing scenarios
+                      "There are {total} candies shared equally among {people} children. How many does each child get?",
+                  ]
+                  
+                  for i in range(size):
+                      template = templates[i % len(templates)]
+                      
+                      if "discount" in template:
+                          quantity = torch.randint(2, 10, (1,)).item()
+                          price = torch.randint(10, 50, (1,)).item()
+                          discount = torch.randint(5, 30, (1,)).item()
+                          
+                          problem = template.format(quantity=quantity, price=price, discount=discount)
+                          subtotal = quantity * price
+                          total = subtotal - (subtotal * discount // 100)
+                          solution = f"Step 1: {quantity} × ${price} = ${subtotal}. Step 2: {discount}% discount = ${subtotal - total} off. Final: ${total}."
+                      
+                      elif "speed" in template:
+                          distance = torch.randint(50, 300, (1,)).item()
+                          time = torch.randint(2, 8, (1,)).item()
+                          
+                          problem = template.format(distance=distance, time=time)
+                          speed = distance // time
+                          solution = f"Speed = distance ÷ time = {distance} ÷ {time} = {speed} mph."
+                      
+                      elif "candies" in template:
+                          total = torch.randint(20, 100, (1,)).item()
+                          people = torch.randint(2, 10, (1,)).item()
+                          
+                          problem = template.format(total=total, people=people)
+                          per_person = total // people
+                          solution = f"Each child gets {total} ÷ {people} = {per_person} candies."
+                      
+                      else:
+                          # Fallback
+                          a, b = torch.randint(10, 50, (2,)).tolist()
+                          problem = f"A box has {a} items. Another box has {b} items. How many items total?"
+                          solution = f"Total = {a} + {b} = {a + b} items."
+                      
+                      self.examples.append({
+                          'problem': problem,
+                          'solution': solution,
+                          'domain': 'word_problems',
+                          'complexity': 'high'  # Multi-step reasoning
+                      })
+              
+              def _generate_algebra_data(self, size: int):
+                  """Algebraic equations - benefits from H-module abstract reasoning"""
+                  for i in range(size):
+                      if i % 3 == 0:  # Linear equations
+                          a, b, c = torch.randint(1, 10, (3,)).tolist()
+                          x = torch.randint(1, 15, (1,)).item()
+                          result = a * x + b
+                          
+                          problem = f"Solve for x: {a}x + {b} = {result}"
+                          solution = f"Step 1: {a}x = {result} - {b} = {result - b}. Step 2: x = {result - b} ÷ {a} = {x}."
+                      
+                      elif i % 3 == 1:  # Percentages
+                          percent = torch.randint(10, 90, (1,)).item()
+                          number = torch.randint(50, 200, (1,)).item()
+                          answer = (number * percent) // 100
+                          
+                          problem = f"What is {percent}% of {number}?"
+                          solution = f"{percent}% of {number} = {percent}/100 × {number} = {answer}."
+                      
+                      else:  # Simple factoring
+                          a, b = torch.randint(2, 12, (2,)).tolist()
+                          product = a * b
+                          
+                          problem = f"Factor {product} into two numbers"
+                          solution = f"{product} = {a} × {b}."
+                      
+                      self.examples.append({
+                          'problem': problem,
+                          'solution': solution,
+                          'domain': 'algebra',
+                          'complexity': 'medium'  # Abstract manipulation
+                      })
+              
+              def _generate_geometry_data(self, size: int):
+                  """Geometric calculations - benefits from both H and L modules"""
+                  for i in range(size):
+                      if i % 4 == 0:  # Rectangle area
+                          length = torch.randint(5, 20, (1,)).item()
+                          width = torch.randint(3, 15, (1,)).item()
+                          area = length * width
+                          
+                          problem = f"Find the area of a rectangle with length {length} and width {width}"
+                          solution = f"Area = length × width = {length} × {width} = {area} square units."
+                      
+                      elif i % 4 == 1:  # Rectangle perimeter
+                          length = torch.randint(5, 20, (1,)).item()
+                          width = torch.randint(3, 15, (1,)).item()
+                          perimeter = 2 * (length + width)
+                          
+                          problem = f"Find the perimeter of a rectangle with length {length} and width {width}"
+                          solution = f"Perimeter = 2 × (length + width) = 2 × ({length} + {width}) = {perimeter} units."
+                      
+                      elif i % 4 == 2:  # Triangle area
+                          base = torch.randint(4, 16, (1,)).item()
+                          height = torch.randint(3, 12, (1,)).item()
+                          area = (base * height) // 2
+                          
+                          problem = f"Find the area of a triangle with base {base} and height {height}"
+                          solution = f"Area = ½ × base × height = ½ × {base} × {height} = {area} square units."
+                      
+                      else:  # Circle circumference
+                          radius = torch.randint(2, 10, (1,)).item()
+                          circumference = round(2 * 3.14 * radius, 1)
+                          
+                          problem = f"Find the circumference of a circle with radius {radius} (use π = 3.14)"
+                          solution = f"Circumference = 2πr = 2 × 3.14 × {radius} = {circumference} units."
+                      
+                      self.examples.append({
+                          'problem': problem,
+                          'solution': solution,
+                          'domain': 'geometry',
+                          'complexity': 'medium'  # Spatial reasoning + computation
+                      })
+              
+              def __len__(self):
+                  return len(self.examples)
+              
+              def __getitem__(self, idx):
+                  return self.examples[idx]
+          
+          class DomainSpecializedHRM(nn.Module):
+              """HRM specialized for a specific math domain"""
+              
+              def __init__(self, domain: str, model_name: str = "HuggingFaceTB/SmolLM2-135M"):
+                  super().__init__()
+                  
+                  self.domain = domain
+                  print(f"🧠 Loading {domain.title()} HRM Specialist...")
+                  
+                  # Load base model
+                  try:
+                      self.smollm = AutoModelForCausalLM.from_pretrained(
+                          model_name,
+                          torch_dtype=torch.float16,
+                          device_map="auto",
+                          cache_dir="/fast/huggingface"
+                      )
+                      self.tokenizer = AutoTokenizer.from_pretrained(model_name, cache_dir="/fast/huggingface")
+                  except Exception as e:
+                      print(f"⚠️ Loading fallback model: {e}")
+                      self.smollm = AutoModelForCausalLM.from_pretrained("microsoft/DialoGPT-small", cache_dir="/fast/huggingface")
+                      self.tokenizer = AutoTokenizer.from_pretrained("microsoft/DialoGPT-small", cache_dir="/fast/huggingface")
+                  
+                  # Freeze base model
+                  for param in self.smollm.parameters():
+                      param.requires_grad = False
+                  
+                  if self.tokenizer.pad_token is None:
+                      self.tokenizer.pad_token = self.tokenizer.eos_token
+                  
+                  # Model dimensions
+                  self.hidden_size = self.smollm.config.hidden_size
+                  self.vocab_size = self.smollm.config.vocab_size
+                  
+                  # Domain-optimized HRM config
+                  self.config = HRMConfig()
+                  
+                  # Domain-specific module sizing
+                  if domain == "word_problems":
+                      # Emphasize H-module for planning
+                      self.config.h_hidden_size = 384  # Larger for planning
+                      self.config.h_num_layers = 4
+                  elif domain == "arithmetic":
+                      # Emphasize L-module for fast computation
+                      self.config.l_hidden_size = 256  # Larger for computation
+                      self.config.l_num_layers = 3
+                  
+                  # Build HRM modules (simplified but functional)
+                  self.h_module = self._build_module(self.config.h_hidden_size, self.config.h_num_layers, 'H')
+                  self.l_module = self._build_module(self.config.l_hidden_size, self.config.l_num_layers, 'L')
+                  
+                  # Diffusion head
+                  self.diffusion_head = nn.Sequential(
+                      nn.Linear(self.hidden_size, self.hidden_size),
+                      nn.GELU(),
+                      nn.Linear(self.hidden_size, self.vocab_size)
+                  )
+                  
+                  print(f"✅ {domain.title()} HRM Specialist initialized")
+                  print(f"📊 H-module: {self.config.h_hidden_size}d, L-module: {self.config.l_hidden_size}d")
+              
+              def _build_module(self, hidden_size: int, num_layers: int, module_type: str):
+                  """Build simplified HRM module"""
+                  return nn.ModuleDict({
+                      'input_proj': nn.Linear(self.hidden_size, hidden_size),
+                      'layers': nn.ModuleList([
+                          nn.TransformerEncoderLayer(
+                              d_model=hidden_size,
+                              nhead=max(1, hidden_size // 64),
+                              dim_feedforward=hidden_size * 2,
+                              dropout=0.1,
+                              batch_first=True
+                          ) for _ in range(num_layers)
+                      ]),
+                      'output_proj': nn.Linear(hidden_size, self.hidden_size),
+                      'act_module': nn.Sequential(
+                          nn.Linear(hidden_size, 1),
+                          nn.Sigmoid()
+                      )
+                  })
+              
+              def _forward_module(self, x: torch.Tensor, module: nn.ModuleDict, max_steps: int) -> Dict:
+                  """Forward pass through HRM module with ACT"""
+                  hidden = module['input_proj'](x)
+                  
+                  cumulative_prob = torch.zeros(x.shape[0], x.shape[1], 1, device=x.device)
+                  act_loss = torch.zeros(1, device=x.device)
+                  
+                  for step in range(max_steps):
+                      # Apply layers
+                      for layer in module['layers']:
+                          hidden = layer(hidden)
+                      
+                      # ACT
+                      halt_prob = module['act_module'](hidden)
+                      cumulative_prob += halt_prob
+                      act_loss += halt_prob.mean() * self.config.act_penalty
+                      
+                      # Check halt
+                      if cumulative_prob.mean() >= self.config.act_threshold:
+                          break
+                  
+                  output = module['output_proj'](hidden)
+                  
+                  return {
+                      'output': output,
+                      'num_steps': step + 1,
+                      'act_loss': act_loss,
+                      'convergence_rate': (cumulative_prob >= self.config.act_threshold).float().mean().item()
+                  }
+              
+              def get_embeddings(self, input_ids: torch.Tensor) -> torch.Tensor:
+                  with torch.no_grad():
+                      embeddings = self.smollm.get_input_embeddings()(input_ids)
+                      try:
+                          outputs = self.smollm.model(inputs_embeds=embeddings)
+                          return outputs.last_hidden_state.to(torch.float32)
+                      except:
+                          return embeddings.to(torch.float32)
+              
+              def forward(self, input_ids: torch.Tensor, labels: Optional[torch.Tensor] = None):
+                  # Get embeddings
+                  hidden_states = self.get_embeddings(input_ids)
+                  
+                  # H and L module processing
+                  h_result = self._forward_module(hidden_states, self.h_module, self.config.h_max_steps)
+                  l_result = self._forward_module(hidden_states, self.l_module, self.config.l_max_steps)
+                  
+                  # Combine outputs
+                  h_conf = h_result['convergence_rate']
+                  l_conf = l_result['convergence_rate']
+                  total_conf = h_conf + l_conf + 1e-8
+                  
+                  combined = (h_conf / total_conf) * h_result['output'] + (l_conf / total_conf) * l_result['output']
+                  
+                  # Final logits
+                  logits = self.diffusion_head(combined)
+                  
+                  # Compute loss
+                  total_loss = None
+                  if labels is not None:
+                      final_loss = F.cross_entropy(logits.view(-1, self.vocab_size), labels.view(-1), ignore_index=-100)
+                      act_penalty = h_result['act_loss'] + l_result['act_loss']
+                      total_loss = self.config.final_weight * final_loss + act_penalty
+                  
+                  return {
+                      'logits': logits,
+                      'loss': total_loss,
+                      'reasoning_stats': {
+                          'h_steps': h_result['num_steps'],
+                          'l_steps': l_result['num_steps'],
+                          'h_convergence': h_result['convergence_rate'],
+                          'l_convergence': l_result['convergence_rate'],
+                          'domain': self.domain
+                      }
+                  }
+          
+          class PWAMerger:
+              """Progressive Weight Averaging for HRM models"""
+              
+              def __init__(self):
+                  self.domain_weights = {}
+                  self.merged_state_dict = None
+              
+              def compute_domain_weights(self, domain_performances: Dict[str, float]) -> Dict[str, float]:
+                  """Compute PWA weights based on domain performance"""
+                  total_performance = sum(domain_performances.values())
+                  
+                  weights = {}
+                  for domain, performance in domain_performances.items():
+                      weights[domain] = performance / total_performance
+                  
+                  print(f"📊 PWA Domain Weights:")
+                  for domain, weight in weights.items():
+                      print(f"  {domain}: {weight:.1%}")
+                  
+                  return weights
+              
+              def merge_models(self, models: Dict[str, DomainSpecializedHRM], domain_weights: Dict[str, float]) -> Dict:
+                  """Merge multiple HRM models using PWA"""
+                  print("🔄 Merging HRM models with PWA...")
+                  
+                  # Get first model's state dict structure
+                  first_model = next(iter(models.values()))
+                  merged_state = {}
+                  
+                  # Initialize merged state
+                  for name, param in first_model.state_dict().items():
+                      if param.requires_grad:  # Only merge trainable parameters
+                          merged_state[name] = torch.zeros_like(param)
+                  
+                  # Weighted averaging
+                  for domain, model in models.items():
+                      weight = domain_weights.get(domain, 0.25)  # Default equal weight
+                      
+                      for name, param in model.state_dict().items():
+                          if name in merged_state:
+                              merged_state[name] += weight * param
+                  
+                  print("✅ PWA merge completed")
+                  return merged_state
+          
+          def train_domain_specialist(domain: str, num_epochs: int = 8) -> Tuple[DomainSpecializedHRM, float]:
+              """Train a single domain-specialized HRM model"""
+              print(f"\\n🎯 Training {domain.title()} HRM Specialist")
+              print("=" * 50)
+              
+              # Create model and data
+              model = DomainSpecializedHRM(domain)
+              device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+              model.to(device)
+              
+              # Domain-specific dataset
+              train_dataset = DomainSpecificDataset(domain, 150)
+              val_dataset = DomainSpecificDataset(domain, 50)
+              
+              def collate_fn(batch):
+                  return batch
+              
+              train_loader = DataLoader(train_dataset, batch_size=2, shuffle=True, collate_fn=collate_fn)
+              
+              # Optimizers
+              h_optimizer = optim.Adam(model.h_module.parameters(), lr=5e-5)
+              l_optimizer = optim.Adam(model.l_module.parameters(), lr=8e-5)
+              diffusion_optimizer = optim.Adam(model.diffusion_head.parameters(), lr=1e-4)
+              
+              # Training loop
+              best_accuracy = 0.0
+              model.train()
+              
+              for epoch in range(num_epochs):
+                  epoch_loss = 0.0
+                  epoch_h_steps = 0
+                  epoch_l_steps = 0
+                  num_batches = 0
+                  
+                  for batch in train_loader:
+                      h_optimizer.zero_grad()
+                      l_optimizer.zero_grad()
+                      diffusion_optimizer.zero_grad()
+                      
+                      total_loss = 0.0
+                      batch_count = 0
+                      
+                      for example in batch:
+                          text = example['problem'] + ' ' + example['solution']
+                          tokens = model.tokenizer(text, return_tensors='pt', truncation=True, max_length=64, padding='max_length').to(device)
+                          input_ids = tokens['input_ids']
+                          
+                          if input_ids.shape[1] > 1:
+                              outputs = model(input_ids[:, :-1], labels=input_ids[:, 1:])
+                              if outputs['loss'] is not None:
+                                  total_loss += outputs['loss']
+                                  batch_count += 1
+                                  
+                                  stats = outputs['reasoning_stats']
+                                  epoch_h_steps += stats['h_steps']
+                                  epoch_l_steps += stats['l_steps']
+                      
+                      if total_loss > 0 and batch_count > 0:
+                          total_loss = total_loss / batch_count
+                          total_loss.backward()
+                          
+                          torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+                          
+                          h_optimizer.step()
+                          l_optimizer.step()
+                          diffusion_optimizer.step()
+                          
+                          epoch_loss += total_loss.item()
+                          num_batches += 1
+                  
+                  avg_loss = epoch_loss / max(num_batches, 1)
+                  avg_h_steps = epoch_h_steps / max(num_batches * 2, 1)
+                  avg_l_steps = epoch_l_steps / max(num_batches * 2, 1)
+                  
+                  # Simple validation
+                  val_score = 1.0 / (1.0 + avg_loss)  # Convert loss to score
+                  
+                  print(f'  Epoch {epoch+1}: Loss={avg_loss:.4f}, Score={val_score:.3f}, H-steps={avg_h_steps:.1f}, L-steps={avg_l_steps:.1f}')
+                  
+                  if val_score > best_accuracy:
+                      best_accuracy = val_score
+              
+              # Save checkpoint
+              checkpoint_path = f'/fast/checkpoints/hrm-{domain}-specialist.pt'
+              os.makedirs('/fast/checkpoints', exist_ok=True)
+              torch.save({
+                  'model_state_dict': model.state_dict(),
+                  'domain': domain,
+                  'accuracy': best_accuracy,
+                  'config': model.config
+              }, checkpoint_path)
+              
+              print(f"💾 {domain.title()} specialist saved: {checkpoint_path}")
+              print(f"🏆 Best accuracy: {best_accuracy:.3f}")
+              
+              return model, best_accuracy
+          
+          def main():
+              print("🚀 HRM Multi-Domain PWA Pipeline")
+              print("=" * 70)
+              
+              # MLflow experiment
+              mlflow.set_experiment('HRM-Multi-Domain-PWA-Pipeline')
+              
+              with mlflow.start_run():
+                  mlflow.log_params({
+                      'strategy': 'Multi-Domain-HRM-PWA',
+                      'domains': 4,
+                      'target': 'Specialized HRM + PWA Merge'
+                  })
+                  
+                  # Phase 1: Train domain specialists
+                  domains = ['arithmetic', 'word_problems', 'algebra', 'geometry']
+                  models = {}
+                  performances = {}
+                  
+                  for domain in domains:
+                      model, accuracy = train_domain_specialist(domain, num_epochs=6)
+                      models[domain] = model
+                      performances[domain] = accuracy
+                      
+                      # Log individual domain performance
+                      mlflow.log_metric(f'{domain}_accuracy', accuracy)
+                  
+                  # Phase 2: PWA merge
+                  print("\\n🔄 Phase 2: PWA Merge")
+                  print("=" * 50)
+                  
+                  merger = PWAMerger()
+                  domain_weights = merger.compute_domain_weights(performances)
+                  merged_state = merger.merge_models(models, domain_weights)
+                  
+                  # Save merged model
+                  merged_path = '/fast/checkpoints/hrm-pwa-merged.pt'
+                  torch.save({
+                      'merged_state_dict': merged_state,
+                      'domain_weights': domain_weights,
+                      'domain_performances': performances,
+                      'model_type': 'HRM-PWA-Merged'
+                  }, merged_path)
+                  
+                  print(f"💾 Merged HRM+PWA model saved: {merged_path}")
+                  
+                  # Phase 3: Performance comparison
+                  print("\\n📊 Phase 3: Performance Summary")
+                  print("=" * 50)
+                  
+                  total_avg_performance = sum(performances.values()) / len(performances)
+                  
+                  print(f"Individual Specialists:")
+                  for domain, perf in performances.items():
+                      print(f"  {domain.title()}: {perf:.3f}")
+                  
+                  print(f"\\nPWA Weights:")
+                  for domain, weight in domain_weights.items():
+                      print(f"  {domain.title()}: {weight:.1%}")
+                  
+                  print(f"\\nOverall Performance: {total_avg_performance:.3f}")
+                  
+                  # Log final metrics
+                  mlflow.log_metrics({
+                      'overall_performance': total_avg_performance,
+                      'num_specialists': len(domains),
+                      'pwa_merge_success': 1.0
+                  })
+                  
+                  for domain, weight in domain_weights.items():
+                      mlflow.log_metric(f'pwa_weight_{domain}', weight)
+                  
+                  print("\\n✅ HRM Multi-Domain PWA Pipeline Complete!")
+                  print(f"🎯 Next: Test merged model vs standard PWA system")
+          
+          if __name__ == "__main__":
+              main()
+          EOF
+          
+          # Run the pipeline
+          echo "🚀 Starting HRM Multi-Domain PWA Pipeline..."
+          python hrm_multi_domain_pwa.py
+          
+          echo "✅ HRM Multi-Domain PWA Pipeline completed!"
+          
+          # List all checkpoints
+          echo "📋 Generated checkpoints:"
+          ls -la /fast/checkpoints/hrm-* /fast/checkpoints/*pwa* 2>/dev/null || echo "No checkpoints found"
+          
+        workingDir: /workspace
+      volumes:
+      - name: workspace-volume
+        emptyDir: {}
+      - name: fast-cache
+        hostPath:
+          path: /fast
+          type: Directory
+      restartPolicy: Never
+  backoffLimit: 2

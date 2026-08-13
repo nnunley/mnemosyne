@@ -1,5 +1,8 @@
 # Mercury Diffusion Language Model - Design Document
 
+> **Provenance note (2026-08).** This repository predates an internal audit programme (see `EXPERIMENTS-LOG.md`). Performance figures quoted in older documents are frequently the *source papers'* numbers, not measurements from this code; three speedup claims were retracted as measurement artifacts (`docs/evidence/hrm-exp0003/`). Treat any number in this file as unverified unless the experiments log or evidence directory backs it.
+
+
 ## Overview
 Based on the paper "Mercury: Ultra-Fast Language Models Based on Diffusion" by Inception Labs, we'll implement a simplified version of their diffusion-based language model architecture. Additionally, we'll integrate state-of-the-art techniques from the SEDD (Score Entropy Discrete Diffusion) paper to achieve GPT-2 level quality while maintaining Mercury's speed advantages.
 

@@ -1,5 +1,8 @@
 # Updated Architecture Recommendations: Integrating Titans Memory
 
+> **Provenance note (2026-08).** This repository predates an internal audit programme (see `EXPERIMENTS-LOG.md`). Performance figures quoted in older documents are frequently the *source papers'* numbers, not measurements from this code; three speedup claims were retracted as measurement artifacts (`docs/evidence/hrm-exp0003/`). Treat any number in this file as unverified unless the experiments log or evidence directory backs it.
+
+
 ## Overview
 
 The Titans paper introduces a game-changing concept: neural long-term memory that learns at test time. This fundamentally changes how we should think about context handling in diffusion models.

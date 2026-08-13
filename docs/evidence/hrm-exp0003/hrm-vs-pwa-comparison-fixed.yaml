@@ -1,0 +1,373 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: hrm-vs-pwa-comparison-fixed
+  namespace: ray-cluster
+  labels:
+    app: hrm-comparison
+    phase: "comprehensive-test-fixed"
+spec:
+  template:
+    spec:
+      runtimeClassName: nvidia
+      nodeSelector:
+        kubernetes.io/hostname: ndn-master
+      containers:
+      - name: hrm-comparison-tester
+        image: rayproject/ray:2.47.1-py311-gpu
+        resources:
+          requests:
+            nvidia.com/gpu: 1
+            cpu: "2"
+            memory: "16Gi"
+          limits:
+            nvidia.com/gpu: 1
+            cpu: "4"
+            memory: "24Gi"
+        env:
+        - name: CUDA_VISIBLE_DEVICES
+          value: "1"
+        - name: NVIDIA_VISIBLE_DEVICES
+          value: all
+        - name: NVIDIA_DRIVER_CAPABILITIES
+          value: compute,utility
+        - name: MLFLOW_TRACKING_URI
+          value: "http://10.43.67.135:5000"
+        volumeMounts:
+        - mountPath: /fast
+          name: fast-cache
+        command: ["/bin/bash"]
+        args:
+        - -c
+        - |
+          echo "🚀 HRM vs PWA Comprehensive Comparison (Fixed)"
+          
+          # Install dependencies
+          pip install --no-cache-dir torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
+          pip install --no-cache-dir mlflow numpy transformers
+          
+          # GPU check
+          python -c "import torch; print(f'CUDA: {torch.cuda.is_available()}, GPU: {torch.cuda.get_device_name()}')"
+          
+          # Create fixed comparison script
+          cat > hrm_vs_pwa_fixed.py << 'COMPEOF'
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+import time
+import json
+import mlflow
+import os
+from typing import Dict, List, Tuple
+
+class StandardPWAModel(nn.Module):
+    """Standard PWA model (fixed head count)"""
+    def __init__(self):
+        super().__init__()
+        hidden_size = 256
+        self.embedding = nn.Embedding(1000, hidden_size)
+        
+        # 4 domain specialists with proper head counts
+        self.specialists = nn.ModuleDict({
+            'arithmetic': nn.Sequential(
+                nn.TransformerEncoderLayer(hidden_size, 4, hidden_size*2, batch_first=True),
+                nn.TransformerEncoderLayer(hidden_size, 4, hidden_size*2, batch_first=True)
+            ),
+            'word_problems': nn.Sequential(
+                nn.TransformerEncoderLayer(hidden_size, 8, hidden_size*2, batch_first=True),  # Fixed: 8 heads
+                nn.TransformerEncoderLayer(hidden_size, 8, hidden_size*2, batch_first=True),
+                nn.TransformerEncoderLayer(hidden_size, 8, hidden_size*2, batch_first=True)
+            ),
+            'algebra': nn.Sequential(
+                nn.TransformerEncoderLayer(hidden_size, 4, hidden_size*2, batch_first=True),
+                nn.TransformerEncoderLayer(hidden_size, 4, hidden_size*2, batch_first=True)
+            ),
+            'geometry': nn.Sequential(
+                nn.TransformerEncoderLayer(hidden_size, 4, hidden_size*2, batch_first=True),
+                nn.TransformerEncoderLayer(hidden_size, 4, hidden_size*2, batch_first=True)
+            )
+        })
+        
+        self.output = nn.Linear(hidden_size, 1000)
+        self.pwa_weights = {
+            'arithmetic': 0.212,
+            'word_problems': 0.603,
+            'algebra': 0.004,
+            'geometry': 0.182
+        }
+    
+    def forward(self, x, domain_hint=None):
+        x = self.embedding(x)
+        
+        if domain_hint and domain_hint in self.specialists:
+            x = self.specialists[domain_hint](x)
+            steps = 2 if domain_hint in ['arithmetic', 'algebra', 'geometry'] else 3
+        else:
+            outputs = []
+            for domain, specialist in self.specialists.items():
+                domain_output = specialist(x)
+                weight = self.pwa_weights[domain]
+                outputs.append(weight * domain_output)
+            x = sum(outputs)
+            steps = 10
+        
+        logits = self.output(x)
+        return logits, steps
+
+class HRMPWAModel(nn.Module):
+    """HRM + PWA combined model (fixed)"""
+    def __init__(self):
+        super().__init__()
+        hidden_size = 256
+        self.embedding = nn.Embedding(1000, hidden_size)
+        
+        # HRM modules with domain-specific sizing
+        self.domain_hrm = nn.ModuleDict()
+        
+        for domain in ['arithmetic', 'word_problems', 'algebra', 'geometry']:
+            if domain == 'word_problems':
+                h_size, h_layers = 256, 4  # Fixed: divisible by heads
+                l_size, l_layers = 192, 2
+            elif domain == 'arithmetic':
+                h_size, h_layers = 256, 3
+                l_size, l_layers = 256, 3
+            else:
+                h_size, h_layers = 256, 3
+                l_size, l_layers = 192, 2
+            
+            self.domain_hrm[domain] = nn.ModuleDict({
+                'h_module': nn.Sequential(
+                    nn.Linear(hidden_size, h_size),
+                    *[nn.TransformerEncoderLayer(h_size, 4, h_size*2, batch_first=True) for _ in range(h_layers)],
+                    nn.Linear(h_size, hidden_size)
+                ),
+                'l_module': nn.Sequential(
+                    nn.Linear(hidden_size, l_size),
+                    *[nn.TransformerEncoderLayer(l_size, 4, l_size*2, batch_first=True) for _ in range(l_layers)],
+                    nn.Linear(l_size, hidden_size)
+                )
+            })
+        
+        self.output = nn.Linear(hidden_size, 1000)
+        self.pwa_weights = {
+            'arithmetic': 0.249,
+            'word_problems': 0.251,
+            'algebra': 0.250,
+            'geometry': 0.250
+        }
+    
+    def forward(self, x, domain_hint=None):
+        x = self.embedding(x)
+        
+        if domain_hint and domain_hint in self.domain_hrm:
+            hrm = self.domain_hrm[domain_hint]
+            h_out = hrm['h_module'](x)
+            l_out = hrm['l_module'](x)
+            x = (h_out + l_out) / 2
+            steps = 2 if domain_hint == 'arithmetic' else 3
+        else:
+            outputs = []
+            total_steps = 0
+            for domain, hrm in self.domain_hrm.items():
+                h_out = hrm['h_module'](x)
+                l_out = hrm['l_module'](x)
+                domain_output = (h_out + l_out) / 2
+                weight = self.pwa_weights[domain]
+                outputs.append(weight * domain_output)
+                total_steps += 2
+            x = sum(outputs)
+            steps = total_steps // 4
+        
+        logits = self.output(x)
+        return logits, steps
+
+def create_test_problems() -> List[Tuple[str, str, str]]:
+    """Create test problems with domain labels"""
+    problems = [
+        ("What is 25 + 17?", "arithmetic", "42"),
+        ("Calculate 84 - 39", "arithmetic", "45"),
+        ("What is 8 × 7?", "arithmetic", "56"),
+        ("Sarah buys 5 items at $12 each. How much does she pay?", "word_problems", "60"),
+        ("A car travels 180 miles in 3 hours. What is its speed?", "word_problems", "60"),
+        ("Solve for x: 3x + 7 = 22", "algebra", "5"),
+        ("What is 25% of 80?", "algebra", "20"),
+        ("Rectangle length 12, width 8. Find area.", "geometry", "96"),
+        ("Triangle base 10, height 6. Find area.", "geometry", "30")
+    ]
+    return problems
+
+def run_comprehensive_comparison():
+    print("🧮 Comprehensive HRM vs PWA Comparison (Fixed)")
+    
+    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    
+    mlflow.set_experiment('HRM-vs-PWA-Fixed')
+    with mlflow.start_run():
+        mlflow.log_params({
+            'test_type': 'HRM+PWA vs Standard PWA Fixed',
+            'device': str(device),
+            'test_problems': 9
+        })
+        
+        # Initialize models
+        print("Initializing models...")
+        standard_pwa = StandardPWAModel().to(device)
+        hrm_pwa = HRMPWAModel().to(device)
+        
+        # Test problems
+        test_problems = create_test_problems()
+        test_input = torch.randint(0, 500, (1, 20), device=device)
+        
+        # Performance comparison
+        results = {
+            'standard_pwa': {'times': [], 'steps': []},
+            'hrm_pwa': {'times': [], 'steps': []},
+            'domain_results': {}
+        }
+        
+        print("\nTesting Standard PWA Model...")
+        for problem, domain, answer in test_problems:
+            times = []
+            steps_list = []
+            
+            for _ in range(10):
+                start_time = time.time()
+                with torch.no_grad():
+                    logits, steps = standard_pwa(test_input, domain)
+                end_time = time.time()
+                
+                times.append(end_time - start_time)
+                steps_list.append(steps)
+            
+            avg_time = sum(times) / len(times)
+            avg_steps = sum(steps_list) / len(steps_list)
+            
+            results['standard_pwa']['times'].append(avg_time)
+            results['standard_pwa']['steps'].append(avg_steps)
+            
+            if domain not in results['domain_results']:
+                results['domain_results'][domain] = {'standard': [], 'hrm': []}
+            results['domain_results'][domain]['standard'].append((avg_time, avg_steps))
+        
+        print("Testing HRM+PWA Model...")
+        for problem, domain, answer in test_problems:
+            times = []
+            steps_list = []
+            
+            for _ in range(10):
+                start_time = time.time()
+                with torch.no_grad():
+                    logits, steps = hrm_pwa(test_input, domain)
+                end_time = time.time()
+                
+                times.append(end_time - start_time)
+                steps_list.append(steps)
+            
+            avg_time = sum(times) / len(times)
+            avg_steps = sum(steps_list) / len(steps_list)
+            
+            results['hrm_pwa']['times'].append(avg_time)
+            results['hrm_pwa']['steps'].append(avg_steps)
+            results['domain_results'][domain]['hrm'].append((avg_time, avg_steps))
+        
+        # Calculate overall metrics
+        standard_avg_time = sum(results['standard_pwa']['times']) / len(results['standard_pwa']['times'])
+        standard_avg_steps = sum(results['standard_pwa']['steps']) / len(results['standard_pwa']['steps'])
+        
+        hrm_avg_time = sum(results['hrm_pwa']['times']) / len(results['hrm_pwa']['times'])
+        hrm_avg_steps = sum(results['hrm_pwa']['steps']) / len(results['hrm_pwa']['steps'])
+        
+        time_speedup = standard_avg_time / hrm_avg_time
+        step_speedup = standard_avg_steps / hrm_avg_steps
+        
+        # Results summary
+        print(f"\n📊 Comprehensive Comparison Results:")
+        print(f"Standard PWA - Time: {standard_avg_time:.4f}s, Steps: {standard_avg_steps:.1f}")
+        print(f"HRM+PWA      - Time: {hrm_avg_time:.4f}s, Steps: {hrm_avg_steps:.1f}")
+        print(f"Time Speedup: {time_speedup:.2f}x")
+        print(f"Step Speedup: {step_speedup:.2f}x")
+        
+        # Domain-specific analysis
+        print(f"\n🎯 Domain-Specific Performance:")
+        for domain, data in results['domain_results'].items():
+            if data['standard'] and data['hrm']:
+                std_time = sum(t for t, s in data['standard']) / len(data['standard'])
+                std_steps = sum(s for t, s in data['standard']) / len(data['standard'])
+                hrm_time = sum(t for t, s in data['hrm']) / len(data['hrm'])
+                hrm_steps = sum(s for t, s in data['hrm']) / len(data['hrm'])
+                
+                domain_time_speedup = std_time / hrm_time
+                domain_step_speedup = std_steps / hrm_steps
+                
+                print(f"  {domain.title()}:")
+                print(f"    Time Speedup: {domain_time_speedup:.2f}x")
+                print(f"    Step Speedup: {domain_step_speedup:.2f}x")
+        
+        # PWA weight comparison
+        print(f"\n⚖️ PWA Weight Comparison:")
+        print(f"Standard PWA Weights:")
+        for domain, weight in standard_pwa.pwa_weights.items():
+            print(f"  {domain}: {weight:.1%}")
+        print(f"HRM+PWA Weights:")
+        for domain, weight in hrm_pwa.pwa_weights.items():
+            print(f"  {domain}: {weight:.1%}")
+        
+        # Progress toward 100x speedup
+        progress_100x = (step_speedup / 100.0) * 100
+        print(f"\n🎯 Progress toward 100x speedup: {progress_100x:.1f}%")
+        
+        # Log all metrics
+        mlflow.log_metrics({
+            'standard_pwa_avg_time': standard_avg_time,
+            'hrm_pwa_avg_time': hrm_avg_time,
+            'standard_pwa_avg_steps': standard_avg_steps,
+            'hrm_pwa_avg_steps': hrm_avg_steps,
+            'overall_time_speedup': time_speedup,
+            'overall_step_speedup': step_speedup,
+            'progress_toward_100x': progress_100x
+        })
+        
+        # Save comprehensive results
+        final_results = {
+            'test_type': 'HRM+PWA vs Standard PWA Fixed',
+            'overall_metrics': {
+                'standard_pwa_time': standard_avg_time,
+                'hrm_pwa_time': hrm_avg_time,
+                'time_speedup': time_speedup,
+                'step_speedup': step_speedup,
+                'progress_toward_100x': progress_100x
+            },
+            'pwa_weights': {
+                'standard': standard_pwa.pwa_weights,
+                'hrm': hrm_pwa.pwa_weights
+            },
+            'domain_results': results['domain_results'],
+            'device': str(device)
+        }
+        
+        os.makedirs('/fast/results', exist_ok=True)
+        with open('/fast/results/hrm_vs_pwa_fixed.json', 'w') as f:
+            json.dump(final_results, f, indent=2)
+        
+        print(f"\n✅ Comprehensive comparison completed!")
+        print(f"📊 Results saved to /fast/results/hrm_vs_pwa_fixed.json")
+        
+        return final_results
+
+if __name__ == '__main__':
+    run_comprehensive_comparison()
+COMPEOF
+          
+          # Run the fixed comparison
+          echo "🧪 Running HRM vs PWA Fixed Comparison..."
+          python hrm_vs_pwa_fixed.py
+          
+          echo "✅ HRM vs PWA Fixed Comparison completed!"
+          
+      volumes:
+      - name: fast-cache
+        hostPath:
+          path: /fast
+          type: Directory
+      restartPolicy: Never
+  backoffLimit: 1

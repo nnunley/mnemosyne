@@ -1,5 +1,8 @@
 # SEDD-Mercury Implementation Guide
 
+> **Provenance note (2026-08).** This repository predates an internal audit programme (see `EXPERIMENTS-LOG.md`). Performance figures quoted in older documents are frequently the *source papers'* numbers, not measurements from this code; three speedup claims were retracted as measurement artifacts (`docs/evidence/hrm-exp0003/`). Treat any number in this file as unverified unless the experiments log or evidence directory backs it.
+
+
 ## Overview
 
 This guide consolidates the implementation of SEDD (Score Entropy Discrete Diffusion) techniques with Mercury's parallel generation architecture, creating the Mnemosyne model that combines Titans memory with SEDD's optimal discrete diffusion.

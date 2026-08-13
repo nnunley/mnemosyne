@@ -1,0 +1,626 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: complete-hrm-act-training-fixed
+  namespace: ray-cluster
+  labels:
+    app: complete-hrm-training
+    phase: "phase-1-complete-hrm"
+    features: "act-deep-supervision"
+spec:
+  template:
+    spec:
+      runtimeClassName: nvidia
+      nodeSelector:
+        kubernetes.io/hostname: ndn-master
+      containers:
+      - name: complete-hrm-trainer
+        image: rayproject/ray:2.47.1-py311-gpu
+        resources:
+          requests:
+            nvidia.com/gpu: 1
+            cpu: "3"
+            memory: "20Gi"
+          limits:
+            nvidia.com/gpu: 1
+            cpu: "6"
+            memory: "32Gi"
+        env:
+        - name: CUDA_VISIBLE_DEVICES
+          value: "1"  # Use RTX 3090 (24GB) for complete HRM
+        - name: NVIDIA_VISIBLE_DEVICES
+          value: all
+        - name: NVIDIA_DRIVER_CAPABILITIES
+          value: compute,utility
+        - name: PYTHONPATH
+          value: /workspace
+        - name: MLFLOW_TRACKING_URI
+          value: "http://10.43.67.135:5000"
+        volumeMounts:
+        - mountPath: /workspace
+          name: workspace-volume
+        - mountPath: /fast
+          name: fast-cache
+        command: ["/bin/bash"]
+        args:
+        - -c
+        - |
+          set -e
+          echo "🧠 Starting Complete HRM Training (ACT + Deep Supervision)"
+          echo "📊 GPU: $(nvidia-smi --query-gpu=name --format=csv,noheader,nounits)"
+          
+          cd /workspace
+          
+          # Install dependencies faster
+          echo "📦 Installing dependencies..."
+          pip install --no-cache-dir torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
+          pip install --no-cache-dir transformers datasets accelerate
+          pip install --no-cache-dir mlflow boto3 numpy scipy
+          
+          # Verify GPU access
+          echo "🔍 Verifying GPU access..."
+          python -c "
+          import torch
+          print(f'CUDA available: {torch.cuda.is_available()}')
+          if torch.cuda.is_available():
+              print(f'GPU: {torch.cuda.get_device_name()}')
+              print(f'Memory: {torch.cuda.get_device_properties(0).total_memory / 1e9:.1f} GB')
+          "
+          
+          # Create checkpoint directory
+          mkdir -p /fast/checkpoints/complete-hrm
+          
+          # Create complete HRM model inline
+          echo "🔧 Creating Complete HRM with ACT + Deep Supervision..."
+          cat > complete_hrm_act.py << 'EOF'
+          #!/usr/bin/env python3
+          """
+          Complete HRM Implementation with ACT and Deep Supervision (Simplified for deployment)
+          """
+          
+          import torch
+          import torch.nn as nn
+          import torch.nn.functional as F
+          import time
+          from typing import Dict, Any, Tuple, Optional, List
+          from dataclasses import dataclass
+          from transformers import AutoModelForCausalLM, AutoTokenizer
+          
+          @dataclass
+          class HRMConfig:
+              # Simplified but complete HRM config
+              h_hidden_size: int = 256
+              h_num_layers: int = 3
+              l_hidden_size: int = 192
+              l_num_layers: int = 2
+              act_threshold: float = 0.95
+              act_penalty: float = 0.01
+              max_act_steps: int = 12
+              supervision_weight: float = 0.3
+              final_weight: float = 0.7
+          
+          class ACTModule(nn.Module):
+              """Adaptive Computation Time module"""
+              
+              def __init__(self, hidden_size: int):
+                  super().__init__()
+                  self.halt_predictor = nn.Sequential(
+                      nn.Linear(hidden_size, hidden_size // 2),
+                      nn.ReLU(),
+                      nn.Linear(hidden_size // 2, 1),
+                      nn.Sigmoid()
+                  )
+                  
+              def forward(self, hidden_state: torch.Tensor) -> torch.Tensor:
+                  return self.halt_predictor(hidden_state)
+          
+          class DeepSupervisionModule(nn.Module):
+              """Deep supervision for intermediate layers"""
+              
+              def __init__(self, hidden_size: int, vocab_size: int):
+                  super().__init__()
+                  self.supervision_head = nn.Sequential(
+                      nn.Linear(hidden_size, hidden_size // 2),
+                      nn.GELU(),
+                      nn.Linear(hidden_size // 2, vocab_size)
+                  )
+                  
+              def forward(self, hidden_state: torch.Tensor, labels: Optional[torch.Tensor] = None):
+                  logits = self.supervision_head(hidden_state)
+                  loss = None
+                  
+                  if labels is not None:
+                      loss = F.cross_entropy(
+                          logits.view(-1, logits.size(-1)),
+                          labels.view(-1),
+                          ignore_index=-100
+                      )
+                  
+                  return logits, loss
+          
+          class HierarchicalModuleWithACT(nn.Module):
+              """Complete hierarchical module with ACT and supervision"""
+              
+              def __init__(self, input_size: int, hidden_size: int, num_layers: int, vocab_size: int, module_type: str):
+                  super().__init__()
+                  self.input_size = input_size
+                  self.hidden_size = hidden_size
+                  self.num_layers = num_layers
+                  self.module_type = module_type
+                  
+                  # Core layers
+                  self.layers = nn.ModuleList([
+                      nn.TransformerEncoderLayer(
+                          d_model=hidden_size,
+                          nhead=max(1, hidden_size // 64),
+                          dim_feedforward=hidden_size * 2,
+                          dropout=0.1,
+                          batch_first=True
+                      ) for _ in range(num_layers)
+                  ])
+                  
+                  self.input_proj = nn.Linear(input_size, hidden_size)
+                  self.output_proj = nn.Linear(hidden_size, input_size)
+                  
+                  # ACT and supervision
+                  self.act_module = ACTModule(hidden_size)
+                  self.supervision = DeepSupervisionModule(hidden_size, vocab_size)
+                  
+                  # State memory
+                  self.register_buffer('prev_state', torch.zeros(1, 1, hidden_size))
+                  
+              def forward(self, x: torch.Tensor, labels: Optional[torch.Tensor] = None, config: HRMConfig = None):
+                  batch_size, seq_len, _ = x.shape
+                  device = x.device
+                  
+                  # Initialize state if needed
+                  if self.prev_state.shape[0] != batch_size or self.prev_state.shape[1] != seq_len:
+                      self.prev_state = torch.zeros(batch_size, seq_len, self.hidden_size, device=device)
+                  
+                  hidden = self.input_proj(x)
+                  
+                  # ACT variables
+                  cumulative_prob = torch.zeros(batch_size, seq_len, 1, device=device)
+                  act_loss = torch.zeros(1, device=device)
+                  supervision_losses = []
+                  
+                  # Recurrent processing with ACT
+                  step = 0
+                  max_steps = config.max_act_steps if config else 10
+                  
+                  while step < max_steps:
+                      # Apply layers
+                      for layer in self.layers:
+                          hidden = layer(hidden)
+                      
+                      # Deep supervision at middle layer
+                      if step == max_steps // 2:
+                          _, sup_loss = self.supervision(hidden, labels)
+                          if sup_loss is not None:
+                              supervision_losses.append(sup_loss)
+                      
+                      # ACT: Compute halt probability
+                      halt_prob = self.act_module(hidden)
+                      cumulative_prob += halt_prob
+                      
+                      # ACT penalty
+                      act_loss += halt_prob.mean() * (config.act_penalty if config else 0.01)
+                      
+                      # Check if should halt
+                      threshold = config.act_threshold if config else 0.95
+                      if cumulative_prob.mean() >= threshold:
+                          break
+                          
+                      step += 1
+                  
+                  # Update state
+                  self.prev_state = hidden.detach()
+                  
+                  # Project back
+                  output = self.output_proj(hidden)
+                  
+                  return {
+                      'output': output,
+                      'num_steps': step + 1,
+                      'act_loss': act_loss,
+                      'supervision_losses': supervision_losses,
+                      'convergence_rate': (cumulative_prob >= threshold).float().mean().item()
+                  }
+          
+          class CompleteHRMEnhancedSEDD(nn.Module):
+              """Complete HRM with ACT and Deep Supervision"""
+              
+              def __init__(self, model_name: str = "HuggingFaceTB/SmolLM2-135M"):
+                  super().__init__()
+                  
+                  print("🧠 Loading Complete HRM (ACT + Deep Supervision)...")
+                  
+                  # Load base model
+                  try:
+                      self.smollm = AutoModelForCausalLM.from_pretrained(
+                          model_name,
+                          torch_dtype=torch.float16,
+                          device_map="auto",
+                          cache_dir="/fast/huggingface"
+                      )
+                      self.tokenizer = AutoTokenizer.from_pretrained(model_name, cache_dir="/fast/huggingface")
+                  except Exception as e:
+                      print(f"⚠️ Loading fallback model: {e}")
+                      self.smollm = AutoModelForCausalLM.from_pretrained("microsoft/DialoGPT-small", cache_dir="/fast/huggingface")
+                      self.tokenizer = AutoTokenizer.from_pretrained("microsoft/DialoGPT-small", cache_dir="/fast/huggingface")
+                  
+                  # Freeze base model
+                  for param in self.smollm.parameters():
+                      param.requires_grad = False
+                  
+                  if self.tokenizer.pad_token is None:
+                      self.tokenizer.pad_token = self.tokenizer.eos_token
+                  
+                  # Model dimensions
+                  self.hidden_size = self.smollm.config.hidden_size
+                  self.vocab_size = self.smollm.config.vocab_size
+                  
+                  # HRM config
+                  self.config = HRMConfig()
+                  
+                  # Complete HRM modules
+                  self.h_module = HierarchicalModuleWithACT(
+                      self.hidden_size, self.config.h_hidden_size, 
+                      self.config.h_num_layers, self.vocab_size, 'H'
+                  )
+                  
+                  self.l_module = HierarchicalModuleWithACT(
+                      self.hidden_size, self.config.l_hidden_size,
+                      self.config.l_num_layers, self.vocab_size, 'L'
+                  )
+                  
+                  # Enhanced diffusion head
+                  self.diffusion_head = nn.Sequential(
+                      nn.Linear(self.hidden_size, self.hidden_size),
+                      nn.GELU(),
+                      nn.Linear(self.hidden_size, self.vocab_size)
+                  )
+                  
+                  self.early_stopping_threshold = 0.95
+                  
+                  print("✅ Complete HRM initialized")
+                  print(f"📊 H-module: {self.config.h_hidden_size}d, ACT threshold: {self.config.act_threshold}")
+                  print(f"📊 L-module: {self.config.l_hidden_size}d, Supervision weight: {self.config.supervision_weight}")
+              
+              def get_embeddings(self, input_ids: torch.Tensor) -> torch.Tensor:
+                  with torch.no_grad():
+                      embeddings = self.smollm.get_input_embeddings()(input_ids)
+                      try:
+                          outputs = self.smollm.model(inputs_embeds=embeddings)
+                          return outputs.last_hidden_state.to(torch.float32)
+                      except:
+                          return embeddings.to(torch.float32)
+              
+              def forward(self, input_ids: torch.Tensor, labels: Optional[torch.Tensor] = None):
+                  # Get embeddings
+                  hidden_states = self.get_embeddings(input_ids)
+                  
+                  # H-module with ACT and supervision
+                  h_result = self.h_module(hidden_states, labels, self.config)
+                  
+                  # L-module with ACT and supervision  
+                  l_result = self.l_module(hidden_states, labels, self.config)
+                  
+                  # Combine outputs
+                  h_conf = h_result['convergence_rate']
+                  l_conf = l_result['convergence_rate']
+                  total_conf = h_conf + l_conf + 1e-8
+                  
+                  combined = (h_conf / total_conf) * h_result['output'] + (l_conf / total_conf) * l_result['output']
+                  
+                  # Final logits
+                  logits = self.diffusion_head(combined)
+                  
+                  # Compute losses
+                  total_loss = None
+                  if labels is not None:
+                      final_loss = F.cross_entropy(logits.view(-1, self.vocab_size), labels.view(-1), ignore_index=-100)
+                      
+                      # Add supervision losses
+                      supervision_loss = 0.0
+                      for losses in h_result['supervision_losses'] + l_result['supervision_losses']:
+                          supervision_loss += losses
+                      
+                      # Add ACT penalties
+                      act_penalty = h_result['act_loss'] + l_result['act_loss']
+                      
+                      # Total loss
+                      total_loss = (
+                          self.config.final_weight * final_loss +
+                          self.config.supervision_weight * supervision_loss +
+                          act_penalty
+                      )
+                  
+                  return {
+                      'logits': logits,
+                      'loss': total_loss,
+                      'h_result': h_result,
+                      'l_result': l_result,
+                      'reasoning_stats': {
+                          'h_steps': h_result['num_steps'],
+                          'l_steps': l_result['num_steps'],
+                          'h_convergence': h_result['convergence_rate'],
+                          'l_convergence': l_result['convergence_rate'],
+                          'total_act_loss': (h_result['act_loss'] + l_result['act_loss']).item(),
+                          'supervision_count': len(h_result['supervision_losses']) + len(l_result['supervision_losses'])
+                      }
+                  }
+              
+              def should_early_stop(self, accuracy: float) -> bool:
+                  return accuracy >= self.early_stopping_threshold
+              
+              def save_checkpoint(self, path: str, step: int, accuracy: float):
+                  checkpoint = {
+                      'step': step,
+                      'accuracy': accuracy,
+                      'h_module_state_dict': self.h_module.state_dict(),
+                      'l_module_state_dict': self.l_module.state_dict(),
+                      'diffusion_head_state_dict': self.diffusion_head.state_dict(),
+                      'config': self.config,
+                      'model_type': 'Complete-HRM-ACT-DeepSupervision'
+                  }
+                  torch.save(checkpoint, path)
+                  print(f"💾 Complete HRM checkpoint saved: {path}")
+              
+              @torch.no_grad()
+              def generate_with_hrm(self, prompt: str, max_length: int = 30, temperature: float = 0.8):
+                  device = next(self.parameters()).device
+                  tokens = self.tokenizer(prompt, return_tensors="pt").to(device)
+                  input_ids = tokens["input_ids"]
+                  
+                  generated_ids = input_ids.clone()
+                  total_h_steps = 0
+                  total_l_steps = 0
+                  total_act_loss = 0
+                  
+                  for step in range(max_length):
+                      outputs = self.forward(generated_ids)
+                      
+                      logits = outputs['logits'][:, -1, :] / temperature
+                      probs = F.softmax(logits, dim=-1)
+                      next_token = torch.multinomial(probs, num_samples=1)
+                      
+                      generated_ids = torch.cat([generated_ids, next_token], dim=1)
+                      
+                      # Accumulate stats
+                      stats = outputs['reasoning_stats']
+                      total_h_steps += stats['h_steps']
+                      total_l_steps += stats['l_steps']
+                      total_act_loss += stats['total_act_loss']
+                      
+                      if next_token.item() == self.tokenizer.eos_token_id:
+                          break
+                  
+                  generated_text = self.tokenizer.decode(generated_ids[0], skip_special_tokens=True)
+                  
+                  return generated_text, {
+                      'total_h_steps': total_h_steps,
+                      'total_l_steps': total_l_steps,
+                      'avg_steps_per_token': (total_h_steps + total_l_steps) / max(generated_ids.shape[1] - input_ids.shape[1], 1),
+                      'act_efficiency': total_act_loss,
+                      'hrm_speedup': max_length * 2 / max(total_h_steps + total_l_steps, 1)
+                  }
+          EOF
+          
+          # Run complete HRM training
+          echo "🚀 Starting Complete HRM Training..."
+          python -c "
+          import sys
+          sys.path.insert(0, '.')
+          from complete_hrm_act import CompleteHRMEnhancedSEDD
+          
+          import torch
+          import torch.optim as optim
+          from torch.utils.data import Dataset, DataLoader
+          import mlflow
+          import os
+          
+          class MathDataset(Dataset):
+              def __init__(self, size=500):
+                  self.examples = []
+                  for i in range(size):
+                      a, b = torch.randint(1, 50, (2,)).tolist()
+                      op = ['+', '-', '*'][i % 3]
+                      if op == '+': result = a + b
+                      elif op == '-': result = max(a, b) - min(a, b)  
+                      else: result = a * b
+                      
+                      self.examples.append({
+                          'problem': f'What is {a} {op} {b}?',
+                          'solution': f'The answer is {result}.'
+                      })
+              
+              def __len__(self):
+                  return len(self.examples)
+              
+              def __getitem__(self, idx):
+                  return self.examples[idx]
+          
+          def train_complete_hrm():
+              print('🧠 Complete HRM Training with ACT + Deep Supervision')
+              
+              # Initialize model
+              model = CompleteHRMEnhancedSEDD()
+              device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+              model.to(device)
+              
+              # Datasets
+              train_dataset = MathDataset(400)
+              val_dataset = MathDataset(100)
+              train_loader = DataLoader(train_dataset, batch_size=2, shuffle=True)
+              
+              # Separate optimizers for complete HRM
+              h_optimizer = optim.Adam(model.h_module.parameters(), lr=3e-5)  # Slower for H-module
+              l_optimizer = optim.Adam(model.l_module.parameters(), lr=8e-5)  # Faster for L-module
+              diffusion_optimizer = optim.Adam(model.diffusion_head.parameters(), lr=1e-4)
+              
+              os.makedirs('/fast/checkpoints/complete-hrm', exist_ok=True)
+              
+              # Training with MLflow
+              mlflow.set_experiment('Complete-HRM-ACT-DeepSupervision')
+              with mlflow.start_run():
+                  mlflow.log_params({
+                      'model_type': 'Complete-HRM-ACT-DeepSupervision',
+                      'act_threshold': model.config.act_threshold,
+                      'supervision_weight': model.config.supervision_weight,
+                      'train_size': len(train_dataset)
+                  })
+                  
+                  best_accuracy = 0.0
+                  
+                  for epoch in range(15):  # More epochs for complete training
+                      model.train()
+                      epoch_loss = 0.0
+                      epoch_h_steps = 0
+                      epoch_l_steps = 0
+                      epoch_act_loss = 0
+                      num_batches = 0
+                      
+                      for batch in train_loader:
+                          h_optimizer.zero_grad()
+                          l_optimizer.zero_grad()
+                          diffusion_optimizer.zero_grad()
+                          
+                          total_loss = 0.0
+                          batch_count = 0
+                          
+                          # DataLoader returns a list, iterate through it
+                          for i in range(len(batch)):
+                              example = batch[i]
+                              text = example['problem'] + ' ' + example['solution']
+                              tokens = model.tokenizer(text, return_tensors='pt', truncation=True, max_length=64, padding='max_length').to(device)
+                              input_ids = tokens['input_ids']
+                              
+                              if input_ids.shape[1] > 1:
+                                  outputs = model(input_ids[:, :-1], labels=input_ids[:, 1:])
+                                  if outputs['loss'] is not None:
+                                      total_loss += outputs['loss']
+                                      batch_count += 1
+                                      
+                                      # Track HRM statistics
+                                      stats = outputs['reasoning_stats']
+                                      epoch_h_steps += stats['h_steps']
+                                      epoch_l_steps += stats['l_steps']
+                                      epoch_act_loss += stats['total_act_loss']
+                          
+                          if total_loss > 0 and batch_count > 0:
+                              total_loss = total_loss / batch_count
+                              total_loss.backward()
+                              
+                              # Gradient clipping for stability
+                              torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+                              
+                              h_optimizer.step()
+                              l_optimizer.step()
+                              diffusion_optimizer.step()
+                              
+                              epoch_loss += total_loss.item()
+                              num_batches += 1
+                      
+                      avg_loss = epoch_loss / max(num_batches, 1)
+                      avg_h_steps = epoch_h_steps / max(num_batches, 1)
+                      avg_l_steps = epoch_l_steps / max(num_batches, 1)
+                      avg_act_loss = epoch_act_loss / max(num_batches, 1)
+                      
+                      # Enhanced validation
+                      model.eval()
+                      val_correct = 0
+                      val_total = min(30, len(val_dataset))
+                      val_h_steps = 0
+                      val_l_steps = 0
+                      
+                      with torch.no_grad():
+                          for i in range(val_total):
+                              example = val_dataset[i]
+                              try:
+                                  generated, gen_stats = model.generate_with_hrm(
+                                      example['problem'], max_length=20, temperature=0.1
+                                  )
+                                  
+                                  val_h_steps += gen_stats['total_h_steps']
+                                  val_l_steps += gen_stats['total_l_steps']
+                                  
+                                  # Check correctness
+                                  import re
+                                  solution_numbers = re.findall(r'\d+', example['solution'])
+                                  if solution_numbers and solution_numbers[-1] in generated:
+                                      val_correct += 1
+                              except Exception as e:
+                                  print(f'Generation error: {e}')
+                      
+                      val_accuracy = val_correct / val_total
+                      val_avg_h_steps = val_h_steps / val_total
+                      val_avg_l_steps = val_l_steps / val_total
+                      speedup_estimate = 40 / max(val_avg_h_steps + val_avg_l_steps, 1)  # vs 20 max steps each
+                      
+                      print(f'Epoch {epoch+1}: Loss={avg_loss:.4f}, Val Acc={val_accuracy:.3f}')
+                      print(f'  H-steps: {avg_h_steps:.1f} (val: {val_avg_h_steps:.1f})')
+                      print(f'  L-steps: {avg_l_steps:.1f} (val: {val_avg_l_steps:.1f})')
+                      print(f'  ACT loss: {avg_act_loss:.4f}')
+                      print(f'  HRM speedup: {speedup_estimate:.1f}x')
+                      
+                      # Log comprehensive metrics
+                      mlflow.log_metrics({
+                          'train_loss': avg_loss,
+                          'val_accuracy': val_accuracy,
+                          'avg_h_steps': avg_h_steps,
+                          'avg_l_steps': avg_l_steps,
+                          'act_loss': avg_act_loss,
+                          'val_h_steps': val_avg_h_steps,
+                          'val_l_steps': val_avg_l_steps,
+                          'hrm_speedup_estimate': speedup_estimate
+                      }, step=epoch)
+                      
+                      # Save checkpoint
+                      model.save_checkpoint(f'/fast/checkpoints/complete-hrm/epoch_{epoch+1}.pt', epoch+1, val_accuracy)
+                      
+                      if val_accuracy > best_accuracy:
+                          best_accuracy = val_accuracy
+                          model.save_checkpoint(f'/fast/checkpoints/complete-hrm/best.pt', epoch+1, val_accuracy)
+                      
+                      if model.should_early_stop(val_accuracy):
+                          print(f'🛑 Early stopping at epoch {epoch+1}')
+                          break
+              
+              print('✅ Complete HRM training finished!')
+              print(f'🏆 Best accuracy: {best_accuracy:.3f}')
+              
+              # Final test with detailed statistics
+              print('\\n🧮 Final HRM testing...')
+              test_prompts = ['What is 25 + 17?', 'What is 9 * 7?', 'What is 84 - 29?']
+              
+              for prompt in test_prompts:
+                  try:
+                      generated, stats = model.generate_with_hrm(prompt, max_length=25, temperature=0.1)
+                      print(f'Prompt: {prompt}')
+                      print(f'Generated: {generated}')
+                      print(f'H-steps: {stats[\"total_h_steps\"]}, L-steps: {stats[\"total_l_steps\"]}')
+                      print(f'HRM Speedup: {stats[\"hrm_speedup\"]:.1f}x')
+                      print()
+                  except Exception as e:
+                      print(f'Error: {e}')
+          
+          train_complete_hrm()
+          "
+          
+          echo "✅ Complete HRM training completed!"
+          
+          # List checkpoints
+          echo "📋 Complete HRM checkpoints:"
+          ls -la /fast/checkpoints/complete-hrm/ || echo "No checkpoints created"
+          
+        workingDir: /workspace
+      volumes:
+      - name: workspace-volume
+        emptyDir: {}
+      - name: fast-cache
+        hostPath:
+          path: /fast
+          type: Directory
+      restartPolicy: Never
+  backoffLimit: 2
