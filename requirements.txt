@@ -12,7 +12,7 @@ torch-tb-profiler>=0.4.3
 tensorboardX>=2.6
 
 # Ray for distributed training
-ray[default,train,tune,serve]>=2.45.0,<2.48.0
+ray[default,train,tune,serve]>=2.45.0,<2.57.0
 
 # Tree-sitter for syntax-aware masking
 tree-sitter==0.21.3

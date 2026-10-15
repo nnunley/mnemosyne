@@ -31,7 +31,7 @@ dependencies = [
     "transformers>=4.30.0",
     "tokenizers>=0.13.0",
     "optuna>=4.4.0",
-    "ray==2.47.1",
+    "ray==2.56.0",
     "tree-sitter>=0.23.2",
     "tree-sitter-python>=0.23.6",
     "pyyaml>=6.0",
